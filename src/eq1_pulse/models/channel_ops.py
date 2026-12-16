@@ -14,7 +14,7 @@ from pydantic import model_validator
 from .base_models import LeanModel
 from .basic_types import Duration, Frequency, Magnitude, OpBase, OperationDiscriminator, Phase
 from .pulse_types import PulseType
-from .reference_types import ChannelTarget, PulseRef, VariableRef, VarName
+from .reference_types import ChannelRef, ChannelTarget, PulseRef, VariableRef, VarName
 
 if TYPE_CHECKING:
     from .basic_types import DurationLike, FrequencyLike, MagnitudeLike, PhaseLike
@@ -119,6 +119,9 @@ class Play(ChannelOpBase):
 
 class ChannelsOpBase(OpBase):
     """Base class for operations involving multiple channels."""
+
+    _channel_use_: ClassVar[Literal["out", "in"] | None] = None
+    """The direction this operation needs each of its channels to have, or :obj:`None` for either."""
 
     channels: list[ChannelTarget]
     """The channels involved in the operation."""
@@ -355,17 +358,24 @@ class Trace(ChannelOpBase):
         ): ...
 
 
-class CompensateDC(ChannelOpBase):
-    """Apply DC offset compensation to the channel.
+class CompensateDC(ChannelsOpBase):
+    """Apply DC offset compensation to one or more channels.
 
-    A square wave of specified duration is played on the channel. The amplitude of the wave is calculated to
-    result in a zero average value when integrated over the duration since the last reset.
+    Each channel has one accumulator: the area of everything played on it since its last reset,
+    counted over the **executed path** -- a play in a branch not taken counts nothing, and a play
+    in a loop counts once per pass. A compensation pulse is never itself accumulated.
 
-    A ``"reset"`` duration zeroes the accumulated value without playing a compensation pulse. An
-    ``"auto"`` duration is the shortest duration on the target's grid whose compensating amplitude
-    stays within ``max_amp``, which it therefore requires.
+    The listed channels are compensated together: they start aligned, as after a barrier on all of
+    them; each plays a square wave whose amplitude, from its own accumulator, brings its average
+    back to zero; and they end aligned, as after a barrier, so the next operation on any of them
+    starts after the longest compensation.
 
-    If ``max_amp`` is specified, the amplitude of the compensation pulse is limited to that value.
+    A ``"reset"`` duration zeroes the listed channels' accumulators. It plays nothing, takes no time
+    and aligns nothing. An ``"auto"`` duration is, for each channel, the shortest duration on the
+    target's grid whose compensating amplitude stays within ``max_amp``, which it therefore
+    requires.
+
+    If ``max_amp`` is specified, the amplitude of each compensation pulse is limited to that value.
     If the amplitude is calculated to be higher, the pulse area is subtracted from the accumulated value,
     leaving the possibility to compensate the rest in the following operations.
 
@@ -393,15 +403,37 @@ class CompensateDC(ChannelOpBase):
 
     if TYPE_CHECKING:
 
-        def __init__(  # noqa: D107
+        @overload
+        def __init__(
             self,
             /,
-            channel: ChannelRefLike,
             *,
+            channels: list[ChannelRefLike],
             duration: Literal["reset", "auto"] | DurationLike | ValueRefLike,
             max_amp: MagnitudeLike | ValueRefLike | None = None,
             **data,
         ): ...
+
+        @overload
+        def __init__(
+            self,
+            /,
+            *channels: ChannelRefLike,
+            duration: Literal["reset", "auto"] | DurationLike | ValueRefLike,
+            max_amp: MagnitudeLike | ValueRefLike | None = None,
+            **data,
+        ): ...
+
+        def __init__(self, *args, **data): ...  # noqa: D107
+
+    @model_validator(mode="after")
+    def _validate_channels(self) -> Self:
+        if not self.channels:
+            raise ValueError("dc_comp needs at least one channel")
+        names = [ch.root for ch in self.channels if isinstance(ch, ChannelRef)]
+        if len(names) != len(set(names)):
+            raise ValueError(f"dc_comp names a channel twice: {names}")
+        return self
 
     @model_validator(mode="after")
     def _validate_duration(self) -> Self:

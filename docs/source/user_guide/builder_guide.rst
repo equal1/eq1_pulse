@@ -304,39 +304,44 @@ Example:
 DC Compensation
 ~~~~~~~~~~~~~~~
 
-The ``compensate_dc()`` function plays a square wave sized so the channel's accumulated
-(integrated) output returns to a zero average since the last reset. This is used to cancel out DC
-offset built up by asymmetric pulse sequences, which can otherwise saturate AC-coupled readout
-or drive lines over many shots:
+The ``compensate_dc()`` function plays, on each channel it names, a square wave sized so the
+channel's accumulated (integrated) output returns to a zero average since its last reset. This is
+used to cancel out DC offset built up by asymmetric pulse sequences, which can otherwise saturate
+AC-coupled readout or drive lines over many shots:
 
 .. code-block:: python
 
-    compensate_dc(channel, *, duration, max_amp=None, rise_time=None, fall_time=None)
+    compensate_dc(*channels, duration, max_amp=None, rise_time=None, fall_time=None)
 
 Parameters:
 
-* ``channel`` - The channel to compensate
-* ``duration`` - Duration of the compensation pulse, or :obj:`None` to reset the accumulator to
-  zero *without* playing anything
-* ``max_amp`` - Optional cap on the compensation pulse amplitude. If the ideal amplitude would
+* ``channels`` - The channels to compensate, at least one. They start aligned and end aligned, as
+  between two barriers on all of them; each is compensated from its own accumulator
+* ``duration`` - Duration of the compensation pulses; ``"auto"``, for each channel the shortest
+  duration on the target's grid within ``max_amp``, which it then needs; or ``"reset"`` to zero
+  the accumulators *without* playing anything, taking no time and aligning nothing
+* ``max_amp`` - Optional cap on each compensation pulse's amplitude. If the ideal amplitude would
   exceed it, only part of the accumulated area is compensated, leaving the rest for a later call
-* ``rise_time`` / ``fall_time`` - Optional linear ramps at the start/end of the pulse
+* ``rise_time`` / ``fall_time`` - Optional linear ramps at the start/end of each pulse
+
+Accumulation follows the executed path: a play in a branch not taken counts nothing, a play in a
+loop counts once per pass, and a compensation pulse never counts.
 
 Example:
 
 .. code-block:: python
 
     with build_sequence():
-        play("qubit", square_pulse(duration="200ns", amplitude="100mV"))
+        with repeat(1000, var="shot"):
+            compensate_dc("p1", "p2", duration="reset")
+            play("p1", square_pulse(duration="200ns", amplitude="100mV"))
+            play("p2", square_pulse(duration="300ns", amplitude="-40mV"))
 
-        # Bring the accumulated DC offset back to zero, capped at 150mV
-        compensate_dc("qubit", duration="200ns", max_amp="150mV")
+            # Bring both gates' accumulated DC offset back to zero, capped at 150mV
+            compensate_dc("p1", "p2", duration="200ns", max_amp="150mV")
 
         # Or let the compiler pick the shortest duration within the cap
-        compensate_dc("qubit", duration="auto", max_amp="150mV")
-
-        # Elsewhere: reset the accumulator without playing anything
-        compensate_dc("qubit", duration="reset")
+        compensate_dc("p1", duration="auto", max_amp="150mV")
 
 Pulse Shapes
 ------------

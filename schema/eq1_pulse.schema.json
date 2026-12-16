@@ -342,13 +342,17 @@
     },
     "CompensateDC": {
       "additionalProperties": false,
-      "description": "Apply DC offset compensation to the channel.\n\nA square wave of specified duration is played on the channel. The amplitude of the wave is calculated to\nresult in a zero average value when integrated over the duration since the last reset.\n\nA ``\"reset\"`` duration zeroes the accumulated value without playing a compensation pulse. An\n``\"auto\"`` duration is the shortest duration on the target's grid whose compensating amplitude\nstays within ``max_amp``, which it therefore requires.\n\nIf ``max_amp`` is specified, the amplitude of the compensation pulse is limited to that value.\nIf the amplitude is calculated to be higher, the pulse area is subtracted from the accumulated value,\nleaving the possibility to compensate the rest in the following operations.\n\nIf ``rise_time`` and ``fall_time`` are specified, they define the duration of linear ramps\nat the beginning and end of the compensation pulse. The ramps are included in the area calculation.\nThe rise and fall times are also included in the total duration of the compensation pulse.",
+      "description": "Apply DC offset compensation to one or more channels.\n\nEach channel has one accumulator: the area of everything played on it since its last reset,\ncounted over the **executed path** -- a play in a branch not taken counts nothing, and a play\nin a loop counts once per pass. A compensation pulse is never itself accumulated.\n\nThe listed channels are compensated together: they start aligned, as after a barrier on all of\nthem; each plays a square wave whose amplitude, from its own accumulator, brings its average\nback to zero; and they end aligned, as after a barrier, so the next operation on any of them\nstarts after the longest compensation.\n\nA ``\"reset\"`` duration zeroes the listed channels' accumulators. It plays nothing, takes no time\nand aligns nothing. An ``\"auto\"`` duration is, for each channel, the shortest duration on the\ntarget's grid whose compensating amplitude stays within ``max_amp``, which it therefore\nrequires.\n\nIf ``max_amp`` is specified, the amplitude of each compensation pulse is limited to that value.\nIf the amplitude is calculated to be higher, the pulse area is subtracted from the accumulated value,\nleaving the possibility to compensate the rest in the following operations.\n\nIf ``rise_time`` and ``fall_time`` are specified, they define the duration of linear ramps\nat the beginning and end of the compensation pulse. The ramps are included in the area calculation.\nThe rise and fall times are also included in the total duration of the compensation pulse.",
       "properties": {
         "dc_comp": {
           "additionalProperties": false,
           "properties": {
-            "channel": {
-              "$ref": "#/$defs/ChannelTarget",
+            "channels": {
+              "items": {
+                "$ref": "#/$defs/ChannelTarget"
+              },
+              "title": "Channels",
+              "type": "array",
               "x-eq1-resource": "channel",
               "x-eq1-stage": "bind"
             },
@@ -425,7 +429,7 @@
             }
           },
           "required": [
-            "channel",
+            "channels",
             "duration"
           ],
           "type": "object"

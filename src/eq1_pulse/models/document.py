@@ -39,7 +39,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Final, Literal
 from pydantic import BaseModel, Field, RootModel, model_validator
 
 from .base_models import LeanModel, NoExtrasModel
-from .channel_ops import ChannelOpBase
+from .channel_ops import ChannelOpBase, ChannelsOpBase
 from .identifier_str import IdentifierStr
 from .reference_types import ChannelRef
 from .results import check_results
@@ -107,7 +107,7 @@ def channel_uses(node: Any) -> Iterator[tuple[str, Literal["out", "in"] | None]]
         elif isinstance(value, RootModel):
             yield from walk(value.root, use)
         elif isinstance(value, BaseModel):
-            if isinstance(value, ChannelOpBase):
+            if isinstance(value, ChannelOpBase | ChannelsOpBase):
                 use = type(value)._channel_use_
             for item in value.__dict__.values():
                 yield from walk(item, use)

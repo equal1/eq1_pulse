@@ -1376,29 +1376,34 @@ def trace(
 
 
 def compensate_dc(
-    channel: ChannelRefLike,
-    *,
+    *channels: ChannelRefLike,
     duration: Literal["reset", "auto"] | DurationLike | SymbolRefLike | ExprLike,
     max_amp: MagnitudeLike | SymbolRefLike | ExprLike | None = None,
     rise_time: DurationLike | SymbolRefLike | ExprLike | None = None,
     fall_time: DurationLike | SymbolRefLike | ExprLike | None = None,
 ) -> None:
-    """Apply DC offset compensation to a channel.
+    """Apply DC offset compensation to one or more channels.
 
-    Plays a square wave sized so the channel's accumulated (integrated) output returns to a zero
-    average since the last reset. Pass ``duration="reset"`` to reset the accumulator to zero without
-    playing anything, or ``duration="auto"`` with a ``max_amp`` to let the compiler pick the
-    shortest duration that stays within it.
+    Each channel plays a square wave sized so its accumulated (integrated) output since its last
+    reset returns to a zero average. Accumulation follows the executed path: a play in a branch not
+    taken counts nothing, a play in a loop counts once per pass, and a compensation pulse never
+    counts. The channels start aligned and end aligned, as between two barriers on all of them.
 
-    :param channel: Channel to compensate
-    :param duration: Duration of the compensation pulse; ``"auto"``, the shortest duration on the
-        target's grid within *max_amp*; or ``"reset"`` to reset the accumulator without playing
+    Pass ``duration="reset"`` to zero the channels' accumulators without playing anything or
+    aligning them, or ``duration="auto"`` with a ``max_amp`` to let the compiler pick, for each
+    channel, the shortest duration that stays within it.
+
+    :param channels: Channels to compensate, at least one
+    :param duration: Duration of the compensation pulses; ``"auto"``, the shortest duration on the
+        target's grid within *max_amp*; or ``"reset"`` to reset the accumulators without playing
         anything
-    :param max_amp: Optional cap on the compensation pulse amplitude. If the ideal amplitude would
+    :param max_amp: Optional cap on each compensation pulse's amplitude. If the ideal amplitude would
         exceed it, only part of the accumulated area is compensated, leaving the rest for a later
         ``compensate_dc()`` call
-    :param rise_time: Optional linear ramp-up duration at the start of the pulse
-    :param fall_time: Optional linear ramp-down duration at the end of the pulse
+    :param rise_time: Optional linear ramp-up duration at the start of each pulse
+    :param fall_time: Optional linear ramp-down duration at the end of each pulse
+
+    :raises ValueError: If no channel is given, or one is given twice
 
     Examples
 
@@ -1407,17 +1412,16 @@ def compensate_dc(
         from eq1_pulse.builder import build_sequence, compensate_dc, play, square_pulse
 
         with build_sequence() as seq:
-            play("qubit", square_pulse(duration="200ns", amplitude="100mV"))
-            # Bring the accumulated DC offset back to zero
-            compensate_dc("qubit", duration="200ns", max_amp="150mV")
+            compensate_dc("p1", "p2", duration="reset")
+            play("p1", square_pulse(duration="200ns", amplitude="100mV"))
+            play("p2", square_pulse(duration="300ns", amplitude="-40mV"))
+            # Bring both gates' accumulated DC offset back to zero, together
+            compensate_dc("p1", "p2", duration="200ns", max_amp="150mV")
 
-            # Let the compiler choose the duration, within a 150 mV cap
-            compensate_dc("qubit", duration="auto", max_amp="150mV")
-
-            # Reset the accumulator without playing anything
-            compensate_dc("qubit", duration="reset")
+            # Let the compiler choose each duration, within a 150 mV cap
+            compensate_dc("p1", duration="auto", max_amp="150mV")
     """
-    channel = as_channel_ref(channel)
+    channel_refs = [as_channel_ref(channel) for channel in channels]
     validated_duration = (
         duration
         if duration in ("reset", "auto")
@@ -1431,12 +1435,12 @@ def compensate_dc(
         fall_time, coerce=as_duration, param_name="fall_time", context="compensate_dc()"
     )
 
-    op = CompensateDC(
-        channel=channel,
-        duration=validated_duration,  # type: ignore[arg-type]
-        max_amp=validated_max_amp,  # type: ignore[arg-type]
-        rise_time=validated_rise_time,  # type: ignore[arg-type]
-        fall_time=validated_fall_time,  # type: ignore[arg-type]
+    op = CompensateDC(  # type: ignore[call-overload]
+        channels=channel_refs,
+        duration=validated_duration,  # pyright: ignore[reportArgumentType]
+        max_amp=validated_max_amp,  # pyright: ignore[reportArgumentType]
+        rise_time=validated_rise_time,
+        fall_time=validated_fall_time,
     )
 
     context = _current_context("compensate_dc()")

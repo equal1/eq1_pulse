@@ -749,6 +749,19 @@ class TestTraceAndCompensateDC:
         assert isinstance(seq.items[0], CompensateDC)
         assert seq.items[0].duration == "auto"
 
+    def test_compensate_dc_several_channels(self):
+        """Test compensate_dc() compensating several channels together."""
+        with build_sequence() as seq:
+            compensate_dc("p1", "p2", duration="reset")
+
+        assert isinstance(seq.items[0], CompensateDC)
+        assert seq.items[0].channels == ["p1", "p2"]
+
+    def test_compensate_dc_needs_a_channel(self):
+        """Test that compensate_dc() with no channel is refused."""
+        with build_sequence(), pytest.raises(ValueError, match="at least one channel"):
+            compensate_dc(duration="reset")
+
     def test_compensate_dc_outside_context_raises_error(self):
         """Test that compensate_dc() outside a sequence context raises RuntimeError."""
         with pytest.raises(RuntimeError, match="No active building context for compensate_dc\\(\\)"):

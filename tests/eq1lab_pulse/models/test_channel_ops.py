@@ -113,43 +113,45 @@ def test_trace_operation():
 
 
 def test_compensate_dc():
-    comp = CompensateDC(channel="ch1", duration=Duration(s=50e-9), max_amp=Magnitude(V=0.5))
-    assert comp.channel == "ch1"
+    comp = CompensateDC(channels=["ch1"], duration=Duration(s=50e-9), max_amp=Magnitude(V=0.5))
+    assert comp.channels == ["ch1"]
     assert isinstance(comp.duration, Duration)
     assert comp.duration.ns == 50
     assert isinstance(comp.max_amp, Magnitude)
     assert comp.max_amp.V == 0.5
 
     # Test reset case
-    reset_comp = CompensateDC(channel="ch1", duration="reset")
+    reset_comp = CompensateDC(channels=["ch1"], duration="reset")
     assert reset_comp.duration == "reset"
 
 
 def test_compensate_dc_alt():
     comp = CompensateDC("ch1", duration={"ns": 50}, max_amp={"V": 0.5})
-    assert comp.channel == "ch1"
+    assert comp.channels == ["ch1"]
     assert isinstance(comp.duration, Duration)
     assert comp.duration.ns == 50
     assert isinstance(comp.max_amp, Magnitude)
     assert comp.max_amp.V == 0.5
 
     # Test reset case
-    reset_comp = CompensateDC(channel="ch1", duration="reset")
+    reset_comp = CompensateDC(channels=["ch1"], duration="reset")
     assert reset_comp.duration == "reset"
 
 
 def test_compensate_dc_reset_and_auto():
     assert CompensateDC("ch1", duration="reset").model_dump(mode="json") == {
-        "dc_comp": {"channel": "ch1", "duration": "reset"}
+        "dc_comp": {"channels": ["ch1"], "duration": "reset"}
     }
     auto = CompensateDC("ch1", duration="auto", max_amp={"mV": 150})
-    assert auto.model_dump(mode="json") == {"dc_comp": {"channel": "ch1", "duration": "auto", "max_amp": {"mV": 150}}}
+    assert auto.model_dump(mode="json") == {
+        "dc_comp": {"channels": ["ch1"], "duration": "auto", "max_amp": {"mV": 150}}
+    }
     assert CompensateDC.model_validate(auto.model_dump(mode="json")) == auto
 
 
 def test_compensate_dc_none_is_no_longer_a_reset():
     with pytest.raises(ValidationError):
-        CompensateDC("ch1", duration=None)  # type: ignore[arg-type]
+        CompensateDC("ch1", duration=None)  # type: ignore[call-overload]
 
 
 def test_compensate_dc_auto_needs_max_amp():
@@ -162,9 +164,25 @@ def test_compensate_dc_reset_takes_nothing_else():
         CompensateDC("ch1", duration="reset", max_amp={"mV": 150})
 
 
+def test_compensate_dc_several_channels():
+    comp = CompensateDC("p1", "p2", duration={"ns": 200}, max_amp={"mV": 150})
+    assert comp.model_dump(mode="json")["dc_comp"]["channels"] == ["p1", "p2"]
+    assert CompensateDC.model_validate(comp.model_dump(mode="json")) == comp
+
+
+def test_compensate_dc_needs_a_channel():
+    with pytest.raises(ValidationError, match="at least one channel"):
+        CompensateDC(channels=[], duration="reset")
+
+
+def test_compensate_dc_names_each_channel_once():
+    with pytest.raises(ValidationError, match="names a channel twice"):
+        CompensateDC("p1", "p1", duration="reset")
+
+
 def test_compensate_dc_var():
     comp = CompensateDC("ch1", duration={"var": "dur"}, max_amp={"V": 0.5})
-    assert comp.channel == "ch1"
+    assert comp.channels == ["ch1"]
     assert isinstance(comp.duration, VariableRef)
     assert comp.duration.var == "dur"
     assert isinstance(comp.max_amp, Magnitude)
