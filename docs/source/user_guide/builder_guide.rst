@@ -1371,6 +1371,23 @@ leave early. A folded mean is over the passes that actually stored, not over the
 One key may be stored on both paths of an ``if_``/``else_``: under a loop that is an axis, a key
 must be stored on every path, since a pass that doesn't store it would leave its slot unfilled.
 
+A condition that reads only parameters, external constants and literals is decided before the
+run, when the arguments are bound, so its two branches never meet in one run. Each is checked as if
+it were the only one: the stores of one key may differ between the branches, and a key stored on
+one branch alone is fine under any loop. That key is then missing from the results of a run that
+takes the other branch.
+
+.. code-block:: python
+
+    param_decl("averaged", "bool")
+
+    with repeat(1000, var="shot"):
+        ...
+        with if_(var("averaged")):
+            store("p", "s", mode="average", fold=["shot"])
+        with else_():
+            store("p", "s")  # every shot
+
 Example:
 
 .. code-block:: python

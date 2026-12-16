@@ -21,6 +21,11 @@ is checked here, by walking the body once:
   paths: an ``if`` and its ``else``, or different bodies of one ``unrolled``. In an ``unrolled``, a key stored in every
   body has its axis, a key stored in exactly one body has none, and a key stored in some bodies but
   not all is refused.
+- **Branches fixed before the run.** A conditional whose condition reads no variable, loop
+  variable or sweep -- only literals, parameters and external constants -- is decided at the bind
+  step, so its branches never meet in one run. Each is checked as if it were the only one: stores
+  of one key on different branches of it may differ, and one under it is taken on every pass or on
+  none. A key stored only under such a conditional may be missing from a run's results.
 - **Sweeps are contracts.** A declared sweep must be read: iterated by a ``for``, or indexed inside
   a loop over its positions (``indices(len_(sweep("vg")))``). One nothing reads is a mistake.
 
@@ -84,6 +89,8 @@ class _Program:
     traced: set[str] = field(default_factory=set)
     sweeps: list[str] = field(default_factory=list)
     sites: list[_Site] = field(default_factory=list)
+    fixed: set[int] = field(default_factory=set)
+    """The conditionals whose condition is known before the run, by node."""
 
 
 def _sweeps_read(value: Any) -> Iterator[str]:
@@ -166,6 +173,8 @@ def _walk(
             for index, body in enumerate(item.bodies):
                 _walk(body, program, inner, (*branches, (id(item), index, len(inner))))
         elif isinstance(item, Conditional):
+            if not _is_runtime(item.cond, program) and not any(_sweeps_read(item.cond)):
+                program.fixed.add(id(item))
             _walk(item.body, program, loops, (*branches, (id(item), 0, len(loops))))
             if item.else_ is not None:
                 _walk(item.else_, program, loops, (*branches, (id(item), 1, len(loops))))
@@ -262,7 +271,7 @@ def _check_sites(program: _Program, unrolled_bodies: dict[int, int], conditional
             )
 
     for key, sites in by_key.items():
-        shapes = set()
+        shapes = []
         for site in sites:
             axes = _axes(site, single_body_unrolled)
             for loop in axes:
@@ -271,7 +280,7 @@ def _check_sites(program: _Program, unrolled_bodies: dict[int, int], conditional
                         f"store {key!r}: loop {loop.axis!r} {loop.must_fold}, "
                         f"so it can't be an axis: fold it (fold=[{loop.axis!r}])"
                     )
-            shapes.add(
+            shapes.append(
                 (
                     site.store.mode,
                     frozenset(site.store.fold),
@@ -279,8 +288,9 @@ def _check_sites(program: _Program, unrolled_bodies: dict[int, int], conditional
                     _array_axes(site, program),
                 )
             )
-        if len(shapes) > 1:
-            raise ValueError(f"store {key!r} is stored with different modes, folds or axes")
+        for (first, first_shape), (second, second_shape) in _pairs(list(zip(sites, shapes, strict=True))):
+            if first_shape != second_shape and not _split(first, second, program.fixed):
+                raise ValueError(f"store {key!r} is stored with different modes, folds or axes")
 
         # A slot of a buffered axis is filled once per pass. Below a folded loop that lies inside
         # every buffered one, a slot instead collects the passes that stored -- any number of them.
@@ -294,7 +304,7 @@ def _check_sites(program: _Program, unrolled_bodies: dict[int, int], conditional
         for site in buffered:
             fold_depth = _fold_depth(site, single_body_unrolled)
             for node, _, depth in site.branches:
-                if node in unrolled_bodies or node in covered:
+                if node in unrolled_bodies or node in covered or node in program.fixed:
                     continue
                 if fold_depth is None or depth <= fold_depth:
                     raise ValueError(
@@ -317,10 +327,16 @@ def _fold_depth(site: _Site, single_body_unrolled: set[tuple[str, int]]) -> int 
     return None
 
 
-def _pairs(sites: list[_Site]) -> Iterator[tuple[_Site, _Site]]:
-    for index, first in enumerate(sites):
-        for second in sites[index + 1 :]:
+def _pairs[T](items: list[T]) -> Iterator[tuple[T, T]]:
+    for index, first in enumerate(items):
+        for second in items[index + 1 :]:
             yield first, second
+
+
+def _split(first: _Site, second: _Site, fixed: set[int]) -> bool:
+    """Whether two stores are on different branches of a conditional fixed before the run."""
+    branches = {node: index for node, index, _ in first.branches}
+    return any(node in fixed and node in branches and branches[node] != index for node, index, _ in second.branches)
 
 
 def _exclusive(first: _Site, second: _Site) -> bool:

@@ -8,12 +8,17 @@ from eq1_pulse.builder import (
     assign,
     build_document,
     discriminate,
+    else_,
+    expr,
+    ext,
+    extern_decl,
     for_,
     full_integration,
     if_,
     indices,
     len_,
     measure,
+    param_decl,
     play,
     record,
     repeat,
@@ -235,6 +240,78 @@ class TestOneKeySeveralPaths:
             var_decl("s", "bool")
             store("p", "s")
             store("p", "s")
+
+
+class TestBranchesFixedBeforeTheRun:
+    """A conditional that reads only parameters, external constants and literals is decided at bind time."""
+
+    def test_branches_of_a_parameter_condition_may_store_differently(self):
+        with build_document():
+            param_decl("averaged", "bool")
+            var_decl("s", "bool")
+            with repeat(10, var="shot"):
+                with if_(var("averaged")):
+                    store("p", "s", mode="average", fold=["shot"])
+                with else_():
+                    store("p", "s")
+
+    def test_branches_of_a_run_time_condition_may_not(self):
+        with _refused("store 'p' is stored with different modes, folds or axes"):
+            with build_document():
+                var_decl("averaged", "bool")
+                var_decl("s", "bool")
+                with repeat(10, var="shot"):
+                    with if_(var("averaged")):
+                        store("p", "s", mode="average", fold=["shot"])
+                    with else_():
+                        store("p", "s")
+
+    def test_an_external_constant_condition_is_fixed(self):
+        with build_document():
+            extern_decl("q0.amp", "float", unit="mV")
+            var_decl("s", "bool")
+            with repeat(10, var="shot"):
+                with if_(expr(ext("q0.amp")) > 0):
+                    store("p", "s", mode="average", fold=["shot"])
+                with else_():
+                    store("p", "s")
+
+    def test_a_store_under_a_fixed_condition_needs_no_other_path(self):
+        with build_document():
+            param_decl("keep", "bool")
+            var_decl("s", "bool")
+            with repeat(100, var="shot"):
+                with if_(var("keep")):
+                    store("p", "s")
+
+    def test_a_loop_variable_makes_the_condition_run_time(self):
+        with _refused("store 'p' is on a path not always taken, under a buffered axis"):
+            with build_document():
+                var_decl("s", "bool")
+                with repeat(100, var="shot"):
+                    with if_(expr(var("shot")) > 50):
+                        store("p", "s")
+
+    def test_a_store_outside_the_fixed_conditional_must_match_both_branches(self):
+        with _refused("store 'p' is stored with different modes, folds or axes"):
+            with build_document():
+                param_decl("averaged", "bool")
+                var_decl("s", "bool")
+                with repeat(10, var="shot"):
+                    with if_(var("averaged")):
+                        store("p", "s", mode="average", fold=["shot"])
+                with repeat(10, var="shot"):
+                    store("p", "s")
+
+    def test_a_run_time_conditional_inside_a_fixed_one_is_still_checked(self):
+        with _refused("store 'p' is on a path not always taken, under a buffered axis"):
+            with build_document():
+                param_decl("keep", "bool")
+                var_decl("s", "bool")
+                with repeat(100, var="shot"):
+                    with if_(var("keep")):
+                        with if_(var("s")):
+                            store("p", "s")
 
 
 class TestUnrolled:
