@@ -18,12 +18,14 @@ inferring meaning from type names:
     The latest stage at which the field's value may become known: ``bind`` for a field that
     accepts an external (calibration) reference, ``run`` for one that also accepts a run-time
     variable or an expression over one. A consumer may support fewer stages than a field allows.
+    A field that accepts expressions but only over values known before the run -- a ``while``'s
+    ``max_passes`` -- is ``bind``, stated with :func:`stage`.
 
 The marks are derived from each field's annotation by :func:`field_marks`, which
 :meth:`~.base_models.LeanModel.__get_pydantic_json_schema__` applies to every field it publishes.
 Deriving them in one place means a new field cannot be left unmarked; a field whose meaning the
 annotation cannot tell -- the result stream a :class:`~.data_ops.Store` writes is a plain string --
-states its mark explicitly with :func:`resource`.
+states its mark explicitly with :func:`resource` or :func:`stage`.
 """
 
 from __future__ import annotations
@@ -42,6 +44,7 @@ __all__ = (
     "Stage",
     "field_marks",
     "resource",
+    "stage",
 )
 
 RESOURCE_KEY: Final = "x-eq1-resource"
@@ -68,6 +71,19 @@ def resource(kind: ResourceKind) -> Any:
     :return: A :func:`~pydantic.Field` to use as the field's default or in its ``Annotated``.
     """
     return Field(json_schema_extra={RESOURCE_KEY: kind})
+
+
+def stage(value: Stage) -> Any:
+    """Return field metadata marking a field's stage as *value*, over the one its annotation gives.
+
+    For a field whose annotation accepts more than its value may: a ``while``'s ``max_passes`` is
+    typed as a :data:`~.expressions.ValueRef`, but a document's checks refuse one reading a run-time
+    variable.
+
+    :param value: The stage.
+    :return: A :func:`~pydantic.Field` to use in the field's ``Annotated``.
+    """
+    return Field(json_schema_extra={STAGE_KEY: value})
 
 
 def _leaf_types(annotation: Any, seen: set[int] | None = None) -> list[Any]:
@@ -149,7 +165,7 @@ def field_marks(annotation: Any) -> dict[str, str]:
     dimensions = [dimension for cls, dimension in by_type if any(_is_subclass(leaf, cls) for leaf in leaves)]
     if len(set(dimensions)) == 1:
         marks[DIMENSION_KEY] = dimensions[0]
-    elif STAGE_KEY in marks and any(leaf in (int, float, complex) for leaf in leaves):
+    elif not dimensions and STAGE_KEY in marks and any(leaf in (int, float, complex) for leaf in leaves):
         marks[DIMENSION_KEY] = "none"
 
     return marks

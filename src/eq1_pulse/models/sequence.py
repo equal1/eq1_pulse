@@ -30,7 +30,7 @@ See :class:`~.channel_ops.Wait` for why both identities hold.
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import TYPE_CHECKING, Annotated, ClassVar, Literal, Self
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal
 
 from pydantic import model_validator
 
@@ -50,6 +50,7 @@ from .control_flow import (
 from .data_ops import DataOp
 from .external_block import ExternalBlock
 from .nd_array import NumpyArray
+from .reference_types import VarName
 from .sweeps import SweepOp
 
 if TYPE_CHECKING:
@@ -122,6 +123,11 @@ class Repetition(RepetitionBase[OpSequence]):
 
     _context_kind: ClassVar[Literal["sequence"]] = "sequence"
 
+    var: VarName  # type: ignore[assignment]  # required here; the experimental base keeps it optional
+    """The loop's counter: an integer variable running from 0 to ``count - 1``, declared by the loop.
+
+    Required: every loop is named, as the axis of the results stored inside it."""
+
     if TYPE_CHECKING:
 
         def __init__(
@@ -135,19 +141,17 @@ class Repetition(RepetitionBase[OpSequence]):
             **data,
         ): ...
 
-    @model_validator(mode="after")
-    def _require_var(self) -> Self:
-        if self.var is None:
+    @model_validator(mode="before")
+    @classmethod
+    def _require_var(cls, data: Any) -> Any:
+        if isinstance(data, dict) and data.get("var") is None:
             raise ValueError("A repeat loop needs a 'var': every loop is named, as the axis of the results inside it.")
-        return self
+        return data
 
     @property
     def axis_name(self) -> str:
         """The loop's axis name: :attr:`axis`, or the counter's name."""
-        if self.axis is not None:
-            return self.axis
-        assert self.var is not None
-        return self.var.var
+        return self.axis if self.axis is not None else self.var.var
 
 
 class Strict(StrictBase[OpSequence]):

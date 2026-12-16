@@ -125,3 +125,19 @@ def test_mark_values_are_from_their_sets(exported):
 def test_the_store_key_is_a_stream(exported):
     store = exported["$defs"]["Store"]["properties"]["store"]["properties"]
     assert store["key"][RESOURCE_KEY] == "stream"
+
+
+def test_external_params_have_no_dimension(exported):
+    params = exported["$defs"]["ExternalPulse"]["properties"]["params"]
+    assert DIMENSION_KEY not in params
+    assert params[STAGE_KEY] == "run"
+
+
+def test_max_passes_is_known_before_the_run(exported):
+    loop = exported["$defs"]["While"]["properties"]["while"]["properties"]
+    assert loop["max_passes"][STAGE_KEY] == "bind"
+
+
+def test_a_repeat_needs_a_var_in_the_schema(exported):
+    loop = exported["$defs"]["Repetition"]["properties"]["repeat"]
+    assert "var" in loop["required"]

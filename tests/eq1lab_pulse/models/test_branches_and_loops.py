@@ -17,7 +17,7 @@ from eq1_pulse.models.sequence import Conditional, OpSequence, OpSequenceItem, W
 ITEM: TypeAdapter[Any] = TypeAdapter(OpSequenceItem)
 
 
-def _doc(*body: Any) -> Document:
+def _doc(*body: Any, channels: dict[str, Any] | None = None) -> Document:
     decls = [
         {"var_decl": {"dtype": "complex", "unit": "mV", "name": "a"}},
         {"var_decl": {"dtype": "complex", "unit": "mV", "name": "b"}},
@@ -25,7 +25,7 @@ def _doc(*body: Any) -> Document:
         {"var_decl": {"dtype": "int", "name": "n"}},
         {"param_decl": {"dtype": "float", "name": "k"}},
     ]
-    return Document.model_validate({"eq1_pulse": "1.0", "channels": {}, "body": [*decls, *body]})
+    return Document.model_validate({"eq1_pulse": "1.0", "channels": channels or {}, "body": [*decls, *body]})
 
 
 def _sym(name: str) -> dict[str, Any]:
@@ -74,6 +74,15 @@ class TestWireForms:
     def test_while_max_passes_may_be_a_symbol(self) -> None:
         op = While(cond=True, axis="attempt", max_passes={"ext": "q1.attempts"}, body=OpSequence([]))
         assert op.max_passes is not None
+
+    def test_while_max_passes_may_read_a_parameter(self) -> None:
+        bound = {"binary_op": {"op": "*", "lhs": {"value": 2}, "rhs": _sym("k")}}
+        _doc({"while": {"cond": {"var": "s"}, "axis": "attempt", "max_passes": bound, "body": []}})
+
+    @pytest.mark.parametrize("bound", [{"var": "n"}, {"binary_op": {"op": "+", "lhs": _sym("n"), "rhs": {"value": 1}}}])
+    def test_while_max_passes_may_not_read_a_variable(self, bound: Any) -> None:
+        with pytest.raises(ValidationError, match="max_passes reads a variable"):
+            _doc({"while": {"cond": {"var": "s"}, "axis": "attempt", "max_passes": bound, "body": []}})
 
     def test_while_refuses_an_arithmetic_condition(self) -> None:
         with pytest.raises(ValidationError, match="not a predicate"):
@@ -155,6 +164,59 @@ class TestComplexValues:
         conj = {"function": {"name": "conj", "args": [_sym("a")]}}
         with pytest.raises(ValidationError, match="compares a complex value"):
             _doc({"if": {"cond": {"compare_op": {"op": ">", "lhs": conj, "rhs": {"value": 0}}}, "body": []}})
+
+    def test_an_item_of_a_complex_sweep_is_complex(self) -> None:
+        item = {"index_op": {"operand": {"sweep": "c"}, "indices": [_sym("n")]}}
+        with pytest.raises(ValidationError, match="compares a complex value"):
+            _doc(
+                {"sweep_decl": {"name": "c", "dtype": "complex", "unit": "mV"}},
+                {
+                    "for": {
+                        "var": "n",
+                        "items": {"count": {"len_op": {"operand": {"sweep": "c"}}}},
+                        "body": [
+                            {
+                                "assign": {
+                                    "target": "s",
+                                    "value": {"compare_op": {"op": ">", "lhs": item, "rhs": {"value": 0}}},
+                                }
+                            }
+                        ],
+                    }
+                },
+            )
+
+    def test_a_loop_variable_over_a_complex_sweep_is_complex(self) -> None:
+        with pytest.raises(ValidationError, match="compares a complex value"):
+            _doc(
+                {"sweep_decl": {"name": "c", "dtype": "complex", "unit": "mV"}},
+                {
+                    "for": {
+                        "var": "v",
+                        "items": {"sweep": "c"},
+                        "body": [
+                            {
+                                "assign": {
+                                    "target": "s",
+                                    "value": {"compare_op": {"op": ">", "lhs": _sym("v"), "rhs": {"value": 0}}},
+                                }
+                            }
+                        ],
+                    }
+                },
+            )
+
+    def test_expressions_in_external_pulse_params_are_checked(self) -> None:
+        params = {"x": {"function": {"name": "min", "args": [_sym("a"), _sym("b")]}}}
+        pulse = {
+            "pulse_type": "external",
+            "duration": {"ns": 20},
+            "amplitude": {"mV": 100},
+            "function": "lib.shape",
+            "params": params,
+        }
+        with pytest.raises(ValidationError, match="'min' compares complex values"):
+            _doc({"play": {"channel": "q1_drive", "pulse": pulse}}, channels={"q1_drive": {"direction": "out"}})
 
     def test_a_flag_assigned_from_a_comparison(self) -> None:
         real = {"function": {"name": "real", "args": [_sym("a")]}}

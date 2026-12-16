@@ -1,0 +1,77 @@
+{
+  "error": "is on a path not always taken, under a buffered axis",
+  "document": {
+    "eq1_pulse": "1.0",
+    "channels": {
+      "ro": {
+        "direction": "in"
+      }
+    },
+    "body": [
+      {
+        "param_decl": {
+          "dtype": "bool",
+          "name": "keep"
+        }
+      },
+      {
+        "var_decl": {
+          "dtype": "bool",
+          "name": "s"
+        }
+      },
+      {
+        "repeat": {
+          "count": 100,
+          "var": "shot",
+          "body": [
+            {
+              "record": {
+                "channel": "ro",
+                "var": "s",
+                "duration": {
+                  "us": 1
+                },
+                "integration": {
+                  "integration_type": "full"
+                }
+              }
+            },
+            {
+              "if": {
+                "cond": {
+                  "var": "s"
+                },
+                "body": [
+                  {
+                    "if": {
+                      "cond": {
+                        "var": "keep"
+                      },
+                      "body": [
+                        {
+                          "store": {
+                            "key": "p",
+                            "source": "s"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ],
+                "else": [
+                  {
+                    "store": {
+                      "key": "p",
+                      "source": "s"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

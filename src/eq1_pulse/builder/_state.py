@@ -153,8 +153,29 @@ def _push_context(context: BuilderContext) -> None:
 
 
 def _pop_context() -> None:
-    """Pop the innermost context off the builder stack, discarding its tracking state."""
+    """Pop the innermost context off the builder stack, discarding its tracking state.
+
+    An ``unrolled()`` copy pops its own body after taking it off :attr:`BuilderState.unrolled_bodies`.
+    One still listed when something else pops was left open: its iterator was kept past a
+    ``break``. It is popped too, so the stack stays whole, and the build is refused.
+
+    :raises RuntimeError: If an ``unrolled()`` copy was left open
+    """
     state = _get_state()
+    left_open = False
+    while state.context_stack and id(state.context_stack[-1]) in state.unrolled_bodies:
+        state.unrolled_bodies.discard(id(state.context_stack[-1]))
+        _drop_innermost(state)
+        left_open = True
+    _drop_innermost(state)
+    if left_open:
+        raise RuntimeError(
+            "unrolled(): a loop over it was left by break while its iterator was kept, so a copy stayed "
+            "open: write 'for x in unrolled(...)', or iterate what unrolled() returns, not an iterator over it"
+        )
+
+
+def _drop_innermost(state: BuilderState) -> None:
     state.context_stack.pop()
     state.unconsumed_blocks.pop()
     state.declared_variables.pop()

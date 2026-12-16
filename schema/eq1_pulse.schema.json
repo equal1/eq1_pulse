@@ -129,7 +129,6 @@
                 }
               ],
               "title": "Value",
-              "x-eq1-dimension": "none",
               "x-eq1-stage": "run"
             }
           },
@@ -1002,7 +1001,6 @@
               ],
               "default": null,
               "title": "Params",
-              "x-eq1-dimension": "none",
               "x-eq1-stage": "run"
             },
             "program": {
@@ -1216,7 +1214,6 @@
           ],
           "default": null,
           "title": "Params",
-          "x-eq1-dimension": "none",
           "x-eq1-stage": "run"
         },
         "pulse_type": {
@@ -2272,19 +2269,12 @@
               "x-eq1-stage": "run"
             },
             "var": {
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/VarName"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "default": null
+              "$ref": "#/$defs/VarName"
             }
           },
           "required": [
             "count",
+            "var",
             "body"
           ],
           "type": "object"
@@ -3562,7 +3552,7 @@
               "default": null,
               "title": "Max Passes",
               "x-eq1-dimension": "none",
-              "x-eq1-stage": "run"
+              "x-eq1-stage": "bind"
             }
           },
           "required": [

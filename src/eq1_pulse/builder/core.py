@@ -286,7 +286,7 @@ def build_document(
     document.check()
 
 
-def unrolled[T: str | int | float | bool](axis: str, values: Iterable[T]) -> Iterator[T]:
+def unrolled[T: str | int | float | bool](axis: str, values: Iterable[T]) -> Iterable[T]:
     """Mark a Python loop as an axis of the results stored inside it.
 
     Written ``for q in unrolled("qubit", ["q1", "q2"]):``.
@@ -299,11 +299,13 @@ def unrolled[T: str | int | float | bool](axis: str, values: Iterable[T]) -> Ite
 
     A key stored in exactly one copy has no such axis; one stored in some copies but not all is
     refused when the document is checked. Leaving the loop early with ``break`` keeps the copies
-    already written.
+    already written. Each ``for`` over the returned value makes its own iterator, which the
+    ``break`` closes; an iterator kept past the loop (``it = iter(unrolled(...))``) is not closed,
+    and the block around it refuses to close while it is open.
 
     :param axis: The axis name
     :param values: The coordinates, one per copy: strings, numbers or booleans, all different
-    :return: An iterator over *values*, each step building the next copy
+    :return: An iterable over *values*, each step building the next copy
 
     :raises RuntimeError: If not called within a sequence context
     :raises ValueError: If *values* is empty, or a value is not a JSON scalar
@@ -322,8 +324,7 @@ def unrolled[T: str | int | float | bool](axis: str, values: Iterable[T]) -> Ite
                     record(f"{q}_readout", "s", duration="1us", integration=full_integration())
                     store("p1", "s", mode="average", fold=["shot"])   # shape (qubit=3,)
     """
-    parent = _current_context("unrolled()")
-    if not _in_sequence(parent):
+    if not _in_sequence(_current_context("unrolled()")):
         raise _not_a_sequence_context("unrolled()")
 
     items = list(values)
@@ -335,7 +336,30 @@ def unrolled[T: str | int | float | bool](axis: str, values: Iterable[T]) -> Ite
                 f"unrolled({axis!r}): {item!r} is not a coordinate -- use strings, numbers or booleans, "
                 "and look the objects up inside the loop"
             )
+    return _UnrolledLoop(axis, items)
 
+
+class _UnrolledLoop[T]:
+    """What :func:`unrolled` returns: an iterable, so that the iterator a ``for`` makes is the loop's own.
+
+    A ``break`` drops the ``for``'s iterator, which closes it at once and pops the copy being built.
+    Returning the generator itself would let a caller keep it past a ``break``, leaving that copy
+    open for whatever is built next.
+    """
+
+    def __init__(self, axis: str, items: list[T]) -> None:
+        self._axis = axis
+        self._items = items
+
+    def __iter__(self) -> Iterator[T]:
+        return _unroll(self._axis, self._items)
+
+
+def _unroll[T](axis: str, items: list[T]) -> Iterator[T]:
+    """Build one :class:`Unrolled` copy per item, each while the caller's loop body runs."""
+    parent = _current_context("unrolled()")
+    if not _in_sequence(parent):
+        raise _not_a_sequence_context("unrolled()")
     op = Unrolled(axis=axis, values=items, bodies=[OpSequence([]) for _ in items])  # type: ignore[arg-type]
     _add_to_sequence(parent, op)
     entered = 0
@@ -347,8 +371,11 @@ def unrolled[T: str | int | float | bool](axis: str, values: Iterable[T]) -> Ite
             try:
                 yield item
             finally:
-                _get_state().unrolled_bodies.discard(id(body))
-                _pop_context()
+                # Still listed unless the block around it closed first and refused (see _pop_context).
+                state = _get_state()
+                if id(body) in state.unrolled_bodies:
+                    state.unrolled_bodies.discard(id(body))
+                    _pop_context()
     finally:
         # A `break` closes the generator part-way: keep only the copies written.
         del op.values[entered:]

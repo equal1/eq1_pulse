@@ -18,6 +18,7 @@ from .basic_types import LinSpace, OpBase, Range
 from .identifier_str import IdentifierStr
 from .nd_array import NumpyIterableArray
 from .reference_types import ExternalRef, VariableRef, VarName
+from .schema_marks import stage
 
 __all__ = (
     "Break",
@@ -376,12 +377,13 @@ class WhileBase[BodyT](OpBase):
     """The condition, checked before each pass; restricted as :attr:`ConditionalBase.cond` is."""
     axis: IdentifierStr
     """The name of the loop's axis in results stored inside it, which always fold it in 1.0."""
-    max_passes: Annotated[int, Field(ge=1)] | ValueRef | None = None
+    max_passes: Annotated[Annotated[int, Field(ge=1)] | ValueRef | None, stage("bind")] = None
     """A hard stop: the loop ends after this many passes, as if its condition had failed.
 
-    A literal, or a value known before the run (a parameter or an external constant). It gives a
-    compiler a bound for unrolling, padding and worst-case timing, and keeps a program from waiting
-    forever on a condition that never fails. Without it the loop is unbounded.
+    A literal, or a value known before the run (a parameter or an external constant): a document
+    refuses one that reads a variable, a loop variable or a sweep, and the schema marks it ``bind``.
+    It gives a compiler a bound for unrolling, padding and worst-case timing, and keeps a program
+    from waiting forever on a condition that never fails. Without it the loop is unbounded.
     """
     body: BodyT
     """The operations run on each pass."""

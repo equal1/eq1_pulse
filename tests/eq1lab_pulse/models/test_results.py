@@ -13,6 +13,7 @@ from eq1_pulse.builder import (
     expr,
     ext,
     extern_decl,
+    external_pulse,
     for_,
     full_integration,
     if_,
@@ -35,6 +36,7 @@ from eq1_pulse.builder import (
     while_,
 )
 from eq1_pulse.models import Document
+from eq1_pulse.models.channel_ops import Wait
 from eq1_pulse.models.sequence import Repetition, Unrolled
 
 
@@ -355,6 +357,55 @@ class TestOneKeySeveralPaths:
             store("p", "s")
             store("p", "s")
 
+    def test_loops_of_different_lengths_are_different_axes(self):
+        with _refused("store 'p' is stored with different modes, folds or axes"):
+            with build_document():
+                var_decl("s", "bool")
+                record("ro", "s", duration="1us", integration=full_integration())
+                with if_(var("s")):
+                    with repeat(2, var="i"):
+                        store("p", "s")
+                with else_():
+                    with repeat(3, var="i"):
+                        store("p", "s")
+
+    def test_loops_over_different_coordinates_are_different_axes(self):
+        with _refused("store 'p' is stored with different modes, folds or axes"):
+            with build_document():
+                var_decl("s", "bool")
+                var_decl("a", "float", unit="mV")
+                record("ro", "s", duration="1us", integration=full_integration())
+                with if_(var("s")):
+                    with for_("a", [1.0, 2.0], axis="x"):
+                        store("p", "s")
+                with else_():
+                    with for_("a", [1.0, 3.0], axis="x"):
+                        store("p", "s")
+
+    def test_the_same_loop_written_twice_is_the_same_axis(self):
+        with build_document():
+            param_decl("n", "int")
+            var_decl("s", "bool")
+            record("ro", "s", duration="1us", integration=full_integration())
+            with if_(var("s")):
+                with repeat(var("n"), var="i"):
+                    store("p", "s")
+            with else_():
+                with repeat(var("n"), var="i"):
+                    store("p", "s")
+
+    def test_arrays_of_different_shapes_are_refused(self):
+        with _refused("store 'p' is stored with different modes, folds or axes"):
+            with build_document():
+                var_decl("s", "bool")
+                var_decl("a", "float", shape=(3,), axes=("x",))
+                var_decl("b", "float", shape=(4,), axes=("x",))
+                record("ro", "s", duration="1us", integration=full_integration())
+                with if_(var("s")):
+                    store("p", "a")
+                with else_():
+                    store("p", "b")
+
 
 class TestBranchesFixedBeforeTheRun:
     """A conditional that reads only parameters, external constants and literals is decided at bind time."""
@@ -417,6 +468,34 @@ class TestBranchesFixedBeforeTheRun:
                 with repeat(10, var="shot"):
                     store("p", "s")
 
+    def test_a_fixed_branch_does_not_cover_a_run_time_branch(self):
+        # With keep false, a pass where s holds stores nothing.
+        with _refused("store 'p' is on a path not always taken, under a buffered axis"):
+            with build_document():
+                param_decl("keep", "bool")
+                var_decl("s", "bool")
+                with repeat(100, var="shot"):
+                    record("ro", "s", duration="1us", integration=full_integration())
+                    with if_(var("s")):
+                        with if_(var("keep")):
+                            store("p", "s")
+                    with else_():
+                        store("p", "s")
+
+    def test_a_fixed_conditional_storing_on_both_branches_covers(self):
+        with build_document():
+            param_decl("averaged", "bool")
+            var_decl("s", "bool")
+            with repeat(100, var="shot"):
+                record("ro", "s", duration="1us", integration=full_integration())
+                with if_(var("s")):
+                    with if_(var("averaged")):
+                        store("p", "s")
+                    with else_():
+                        store("p", "s")
+                with else_():
+                    store("p", "s")
+
     def test_a_run_time_conditional_inside_a_fixed_one_is_still_checked(self):
         with _refused("store 'p' is on a path not always taken, under a buffered axis"):
             with build_document():
@@ -464,6 +543,34 @@ class TestUnrolled:
         assert op.values == ["q1", "q2"]
         assert len(op.bodies) == 2
 
+    def test_a_break_out_of_a_kept_iterable(self):
+        with build_document() as doc:
+            copies = unrolled("qubit", ["q1", "q2", "q3"])
+            for q in copies:
+                wait(f"{q}_drive", duration="1ns")
+                if q == "q1":
+                    break
+            wait("after", duration="1ns")
+        op = doc.body.items[0]
+        assert isinstance(op, Unrolled)
+        assert len(op.bodies) == 1
+        after = doc.body.items[1]
+        assert isinstance(after, Wait)
+        assert after.channels == ["after"]
+
+    def test_a_break_out_of_a_kept_iterator_is_refused(self):
+        kept = None
+        with pytest.raises(RuntimeError, match="its iterator was kept"):
+            with build_document():
+                kept = iter(unrolled("qubit", ["q1", "q2"]))
+                for _ in kept:
+                    break
+                wait("after", duration="1ns")
+        del kept
+        with build_document() as doc:  # the builder is whole again
+            wait("q1_drive", duration="1ns")
+        assert len(doc.body.items) == 1
+
     def test_values_must_be_scalars(self):
         with pytest.raises(ValueError, match="is not a coordinate"):
             with build_document():
@@ -492,6 +599,18 @@ class TestSweeps:
         with _refused("sweep(s) ['vg'] declared but never read"):
             with build_document():
                 sweep_decl("vg", "float", unit="mV")
+
+    def test_a_sweep_read_in_external_pulse_params_is_read(self):
+        with build_document():
+            sweep_decl("beta", "float")
+            var_decl("i", "int")
+            with for_("i", indices(len_(sweep("beta")))):
+                play(
+                    "q1_drive",
+                    external_pulse(
+                        "lib.drag", duration="20ns", amplitude="100mV", params={"beta": sweep("beta")[var("i")]}
+                    ),
+                )
 
     def test_a_sweep_read_by_index_is_read(self):
         with build_document():

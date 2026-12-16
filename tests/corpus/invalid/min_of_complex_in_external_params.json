@@ -1,0 +1,61 @@
+{
+  "error": "compares complex values",
+  "document": {
+    "eq1_pulse": "1.0",
+    "channels": {
+      "q1_drive": {
+        "direction": "out"
+      }
+    },
+    "body": [
+      {
+        "var_decl": {
+          "dtype": "complex",
+          "unit": "mV",
+          "name": "a"
+        }
+      },
+      {
+        "var_decl": {
+          "dtype": "complex",
+          "unit": "mV",
+          "name": "b"
+        }
+      },
+      {
+        "play": {
+          "channel": "q1_drive",
+          "pulse": {
+            "pulse_type": "external",
+            "duration": {
+              "ns": 20
+            },
+            "amplitude": {
+              "mV": 100
+            },
+            "function": "lib.shape",
+            "params": {
+              "x": {
+                "function": {
+                  "name": "min",
+                  "args": [
+                    {
+                      "symbol": {
+                        "var": "a"
+                      }
+                    },
+                    {
+                      "symbol": {
+                        "var": "b"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    ]
+  }
+}

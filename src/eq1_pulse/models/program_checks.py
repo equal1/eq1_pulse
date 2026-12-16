@@ -3,11 +3,14 @@
 - **Leaving a loop.** A ``break`` or ``continue`` acts on the innermost enclosing ``for``,
   ``repeat`` or ``while``. One outside every loop is refused, and so is one whose innermost loop is
   an ``unrolled``: that is a loop the builder unrolled, left with Python's own ``break``.
+- **A while's bound.** A ``while``'s ``max_passes`` is known before the run: it reads only
+  literals, parameters and external constants, like the condition of a branch fixed before the run.
 - **Complex values.** Expression types follow the declarations: a value is complex when it reads a
-  complex variable, parameter or external constant, or a complex literal, and ``real``, ``imag`` and
-  ``abs`` make it real again. An ordering comparison (``<``, ``<=``, ``>``, ``>=``), ``min`` or
-  ``max`` on a complex value is refused, and so is a complex value used as a condition or in a
-  boolean connective.
+  complex variable, parameter, external constant or sweep (an item of one, or a loop variable
+  iterating one), or a complex literal, and ``real``, ``imag`` and ``abs`` make it real again. An
+  ordering comparison (``<``, ``<=``, ``>``, ``>=``), ``min`` or ``max`` on a complex value is
+  refused, and so is a complex value used as a condition or in a boolean connective. Expressions
+  are checked wherever they sit, an external pulse's ``params`` included.
 - **Discriminating a combination.** A ``discriminate`` source is a record or a linear combination
   of records: sums and differences of terms, each a variable times (or divided by) a coefficient
   that reads no variable.
@@ -42,6 +45,7 @@ from .expressions import (
 )
 from .reference_types import ExternalRef, VariableRef
 from .sequence import Conditional, Iteration, OpSequence, Repetition, Strict, Unrolled, While
+from .sweeps import SweepDecl, SweepGroup
 
 __all__ = ("check_control_flow", "check_types", "leaves_early")
 
@@ -111,6 +115,7 @@ class _Types:
     def __init__(self) -> None:
         self.symbols: dict[str, _Kind] = {}
         self.externals: dict[str, _Kind] = {}
+        self.sweeps: dict[str, _Kind] = {}
         self.variables: set[str] = set()
 
     def collect(self, value: Any) -> None:
@@ -120,9 +125,18 @@ class _Types:
                 self.variables.add(value.name)
         elif isinstance(value, ExternalDecl):
             self.externals[str(value.name)] = _dtype_kind(value.dtype)
+        elif isinstance(value, SweepDecl):
+            self.sweeps[value.name] = _dtype_kind(value.dtype)
+        elif isinstance(value, SweepGroup):
+            for spec in value.sweeps:
+                self.sweeps[spec.name] = _dtype_kind(spec.dtype)
         elif isinstance(value, Iteration):
-            for ref in value.var if isinstance(value.var, list) else [value.var]:
-                self.symbols.setdefault(ref.var, "real")
+            refs = value.var if isinstance(value.var, list) else [value.var]
+            iterables = value.items if isinstance(value.items, list) else [value.items]
+            for ref, iterable in zip(refs, iterables, strict=False):
+                # An item of a sweep has the sweep's type; ranges, linspaces and indices are real.
+                kind = self.kind(iterable) if isinstance(iterable, ExprBase) else "real"
+                self.symbols.setdefault(ref.var, kind)
                 self.variables.add(ref.var)
         elif isinstance(value, Repetition) and value.var is not None:
             self.symbols.setdefault(value.var.var, "real")
@@ -143,8 +157,11 @@ class _Types:
         if isinstance(node, IndexExpr):
             for index in node.indices:
                 self.kind(index)
-            return "real"
-        if isinstance(node, SweepExpr | LenExpr):
+            return self.kind(node.operand)
+        if isinstance(node, SweepExpr):
+            return self.sweeps.get(node.sweep)
+        if isinstance(node, LenExpr):
+            self.kind(node.operand)
             return "real"
         if isinstance(node, UnaryExpr):
             return self.kind(node.rhs)
@@ -216,6 +233,9 @@ def _expressions(value: Any) -> Iterator[ExprBase]:
     elif isinstance(value, list | tuple):
         for item in value:
             yield from _expressions(item)
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _expressions(item)
 
 
 def check_types(body: OpSequence) -> None:
@@ -237,6 +257,8 @@ def _check_types(sequence: OpSequence, types: _Types) -> None:
             types.kind(node)
         if isinstance(item, Conditional | While):
             types.condition(item.cond, item.op_type)
+        if isinstance(item, While):
+            _check_bound(item, types)
         if isinstance(item, Discriminate) and isinstance(item.source, ExprBase):
             _check_linear(item.source, types)
         for child in _bodies(item):
@@ -263,7 +285,33 @@ def _reads_variable(node: Any, types: _Types) -> bool:
         return any(_reads_variable(item, types) for item in node.__dict__.values())
     if isinstance(node, list | tuple):
         return any(_reads_variable(item, types) for item in node)
+    if isinstance(node, dict):
+        return any(_reads_variable(item, types) for item in node.values())
     return False
+
+
+def _check_bound(loop: While, types: _Types) -> None:
+    """Refuse a ``while`` whose ``max_passes`` is not known before the run."""
+    if loop.max_passes is not None and not _known_before_the_run(loop.max_passes, types):
+        raise ValueError(
+            f"while {loop.axis!r}: max_passes reads a variable, a loop variable or a sweep; it is known "
+            "before the run: a literal, a parameter or an external constant"
+        )
+
+
+def _known_before_the_run(node: Any, types: _Types) -> bool:
+    """Whether *node* reads only literals, parameters and external constants: no variable or sweep."""
+    if isinstance(node, SweepExpr):
+        return False
+    if isinstance(node, VariableRef):
+        return node.var not in types.variables
+    if isinstance(node, RootModel):
+        return _known_before_the_run(node.root, types)
+    if isinstance(node, BaseModel):
+        return all(_known_before_the_run(item, types) for item in node.__dict__.values())
+    if isinstance(node, list | tuple):
+        return all(_known_before_the_run(item, types) for item in node)
+    return True
 
 
 def _check_linear(source: ExprBase, types: _Types) -> None:
