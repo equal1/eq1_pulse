@@ -228,7 +228,7 @@ For example:
 ```python
 b = schedule.add(
     operation_b,
-    ref_op=a,           # current APIs may call this ref_schedulable
+    ref_op=a,  # current APIs may call this ref_schedulable
     ref_pt="center",
     ref_pt_new="start",
     rel_time=20e-9,

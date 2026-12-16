@@ -1,0 +1,23 @@
+{
+  "error": "unit",
+  "document": {
+    "eq1_pulse": "1.0",
+    "channels": {
+      "ro": {
+        "direction": "in"
+      }
+    },
+    "body": [
+      {
+        "trace": {
+          "channel": "ro",
+          "key": "adc",
+          "duration": {
+            "us": 1
+          },
+          "unit": "Hz"
+        }
+      }
+    ]
+  }
+}

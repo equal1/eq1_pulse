@@ -1,0 +1,3609 @@
+{
+  "$defs": {
+    "Amplitude": {
+      "description": "Model to represent the (complex) amplitude of a voltage signal.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/ComplexVolts"
+        },
+        {
+          "$ref": "#/$defs/ComplexMillivolts"
+        }
+      ],
+      "title": "Amplitude"
+    },
+    "Angle": {
+      "description": "A model representing an angle in either degrees, radians, turns or half-turns.\n\nTurns are also known as revolutions or cycles, also :math:`\\tau=2\\pi` radians or 360°.\nHalf-turns are also known as half-cycles, also :math:`\\pi` radians or 180°.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/Degrees"
+        },
+        {
+          "$ref": "#/$defs/Radians"
+        },
+        {
+          "$ref": "#/$defs/Turns"
+        },
+        {
+          "$ref": "#/$defs/HalfTurns"
+        }
+      ],
+      "title": "Angle"
+    },
+    "ArbitrarySampledPulse": {
+      "additionalProperties": false,
+      "description": "Pulse type that uses arbitrary sampled waveform data.\n\nThe amplitude refers to the reference amplitude of the pulse, which is usually the peak amplitude.\nThe duration refers to the total duration of the pulse.\nThe samples (complex or real) are expected to be normalized between -1 and 1, and will be scaled by the amplitude.\nThe samples are distributed over the duration of the pulse (uniformly or according to custom `time_points`),\nwith interpolation applied as needed.",
+      "properties": {
+        "amplitude": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Amplitude"
+            },
+            {
+              "$ref": "#/$defs/ValueRef"
+            }
+          ],
+          "title": "Amplitude",
+          "x-eq1-dimension": "voltage",
+          "x-eq1-stage": "run"
+        },
+        "duration": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Duration"
+            },
+            {
+              "$ref": "#/$defs/ValueRef"
+            }
+          ],
+          "title": "Duration",
+          "x-eq1-dimension": "time",
+          "x-eq1-stage": "run"
+        },
+        "interpolation": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Interpolation"
+        },
+        "pulse_type": {
+          "const": "arbitrary",
+          "default": "arbitrary",
+          "title": "Pulse Type",
+          "type": "string"
+        },
+        "samples": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NumpyFloatArray1D"
+            },
+            {
+              "$ref": "#/$defs/NumpyComplexArray1D"
+            }
+          ],
+          "title": "Samples"
+        },
+        "time_points": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NumpyFloatArray1D"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "duration",
+        "amplitude",
+        "samples"
+      ],
+      "title": "ArbitrarySampledPulse",
+      "type": "object"
+    },
+    "Assign": {
+      "additionalProperties": false,
+      "description": "Assign operation: write a computed value into an already-declared variable.\n\n``for_``'s loop variable, :class:`~.channel_ops.Record`'s ``var`` and :class:`Discriminate`'s\n``target`` each write a variable as a side effect of doing something else; ``assign`` is the\ngeneral form, with no other effect -- computing a value and remembering it under a name.\n\nAssignment is scoped like every other operation: :attr:`target` must already be declared in\nthe current context or an enclosing one, exactly as :func:`~eq1_pulse.builder.var_decl`\nrequires for any other read or write of a variable.",
+      "properties": {
+        "assign": {
+          "additionalProperties": false,
+          "properties": {
+            "target": {
+              "$ref": "#/$defs/VarName"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SymbolValue"
+                },
+                {
+                  "$ref": "#/$defs/ValueRef"
+                }
+              ],
+              "title": "Value",
+              "x-eq1-stage": "run"
+            }
+          },
+          "required": [
+            "target",
+            "value"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "assign"
+      ],
+      "title": "Assign",
+      "type": "object"
+    },
+    "Barrier": {
+      "additionalProperties": false,
+      "description": "Synchronize channels.\n\nThe barrier operation causes channels to wait until all channels have reached the barrier.",
+      "properties": {
+        "barrier": {
+          "additionalProperties": false,
+          "properties": {
+            "channels": {
+              "items": {
+                "$ref": "#/$defs/ChannelTarget"
+              },
+              "title": "Channels",
+              "type": "array",
+              "x-eq1-resource": "channel",
+              "x-eq1-stage": "bind"
+            }
+          },
+          "required": [
+            "channels"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "barrier"
+      ],
+      "title": "Barrier",
+      "type": "object"
+    },
+    "BinaryExpr": {
+      "additionalProperties": false,
+      "description": "An arithmetic operation on two operands.",
+      "properties": {
+        "binary_op": {
+          "additionalProperties": false,
+          "properties": {
+            "lhs": {
+              "$ref": "#/$defs/Expression",
+              "x-eq1-stage": "run"
+            },
+            "op": {
+              "enum": [
+                "+",
+                "-",
+                "*",
+                "/",
+                "%"
+              ],
+              "title": "Op",
+              "type": "string"
+            },
+            "rhs": {
+              "$ref": "#/$defs/Expression",
+              "x-eq1-stage": "run"
+            }
+          },
+          "required": [
+            "op",
+            "lhs",
+            "rhs"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "binary_op"
+      ],
+      "title": "BinaryExpr",
+      "type": "object"
+    },
+    "Break": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "break": {
+              "additionalProperties": false,
+              "type": "object"
+            }
+          },
+          "required": [
+            "break"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "break",
+          "type": "string"
+        }
+      ],
+      "description": "Leave the innermost enclosing ``for``, ``repeat`` or ``while`` loop.\n\nWire form: the bare tag ``\"break\"``. Refused outside a loop, and directly inside an\n``unrolled`` (a loop the builder unrolled, left with Python's own ``break``). Every store\ninside the loop it leaves folds that loop: a pass it cuts short stores nothing.",
+      "title": "Break"
+    },
+    "CallExpr": {
+      "additionalProperties": false,
+      "description": "A call to one of the named functions in :data:`ExpressionFunction`.",
+      "properties": {
+        "function": {
+          "additionalProperties": false,
+          "properties": {
+            "args": {
+              "items": {
+                "$ref": "#/$defs/Expression"
+              },
+              "title": "Args",
+              "type": "array",
+              "x-eq1-stage": "run"
+            },
+            "name": {
+              "$ref": "#/$defs/ExpressionFunction"
+            }
+          },
+          "required": [
+            "name",
+            "args"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "function"
+      ],
+      "title": "CallExpr",
+      "type": "object"
+    },
+    "ChannelDecl": {
+      "additionalProperties": false,
+      "description": "A configured channel the document uses, as ``{\"direction\": \"out\"}``.\n\nAn object rather than a bare direction, so that channel additions can add fields to it.",
+      "properties": {
+        "direction": {
+          "$ref": "#/$defs/ChannelDirection"
+        }
+      },
+      "required": [
+        "direction"
+      ],
+      "title": "ChannelDecl",
+      "type": "object"
+    },
+    "ChannelDirection": {
+      "description": "The direction a document needs a channel to have.",
+      "enum": [
+        "out",
+        "in",
+        "inout"
+      ],
+      "title": "ChannelDirection",
+      "type": "string"
+    },
+    "ChannelRef": {
+      "$ref": "#/$defs/IdentifierStr",
+      "description": "Reference to a channel, whose wire form is the bare channel name ``\"q0_drive\"``.\n\nChannels are defined in the target's hardware configuration.\n\nUnlike the :class:`Reference` subclasses this is a :class:`~pydantic.RootModel`, so the name\n*is* the model and there is no field name to spell twice. It validates and serializes the bare\nstring in both schema modes with no override of any kind; :meth:`__eq__` below is the only\nmember it carries.",
+      "title": "ChannelRef"
+    },
+    "ChannelTarget": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/ChannelRef"
+        },
+        {
+          "$ref": "#/$defs/ExternalRef"
+        }
+      ]
+    },
+    "CompareExpr": {
+      "additionalProperties": false,
+      "description": "A comparison of two operands, yielding a boolean.\n\nSeparate from :class:`BinaryExpr` because its result kind is categorically different: a\ncomparison is a valid :attr:`~.control_flow.ConditionalBase.cond` where an arithmetic node is not.",
+      "properties": {
+        "compare_op": {
+          "additionalProperties": false,
+          "properties": {
+            "lhs": {
+              "$ref": "#/$defs/Expression",
+              "x-eq1-stage": "run"
+            },
+            "op": {
+              "enum": [
+                "<",
+                "<=",
+                ">",
+                ">=",
+                "==",
+                "!="
+              ],
+              "title": "Op",
+              "type": "string"
+            },
+            "rhs": {
+              "$ref": "#/$defs/Expression",
+              "x-eq1-stage": "run"
+            }
+          },
+          "required": [
+            "op",
+            "lhs",
+            "rhs"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "compare_op"
+      ],
+      "title": "CompareExpr",
+      "type": "object"
+    },
+    "ComparisonMode": {
+      "description": "Comparison modes for discrimination operations.",
+      "enum": [
+        ">=",
+        ">",
+        "<=",
+        "<"
+      ],
+      "title": "ComparisonMode",
+      "type": "string"
+    },
+    "CompensateDC": {
+      "additionalProperties": false,
+      "description": "Apply DC offset compensation to one or more channels.\n\nEach channel has one accumulator: the area of everything played on it since its last reset,\ncounted over the **executed path** -- a play in a branch not taken counts nothing, and a play\nin a loop counts once per pass. A compensation pulse is never itself accumulated.\n\nThe listed channels are compensated together: they start aligned, as after a barrier on all of\nthem; each plays a square wave whose amplitude, from its own accumulator, brings its average\nback to zero; and they end aligned, as after a barrier, so the next operation on any of them\nstarts after the longest compensation.\n\nA ``\"reset\"`` duration zeroes the listed channels' accumulators. It plays nothing, takes no time\nand aligns nothing. An ``\"auto\"`` duration is, for each channel, the shortest duration on the\ntarget's grid whose compensating amplitude stays within ``max_amp``, which it therefore\nrequires.\n\nIf ``max_amp`` is specified, the amplitude of each compensation pulse is limited to that value.\nIf the amplitude is calculated to be higher, the pulse area is subtracted from the accumulated value,\nleaving the possibility to compensate the rest in the following operations.\n\nIf ``rise_time`` and ``fall_time`` are specified, they define the duration of linear ramps\nat the beginning and end of the compensation pulse. The ramps are included in the area calculation.\nThe rise and fall times are also included in the total duration of the compensation pulse.",
+      "properties": {
+        "dc_comp": {
+          "additionalProperties": false,
+          "properties": {
+            "channels": {
+              "items": {
+                "$ref": "#/$defs/ChannelTarget"
+              },
+              "title": "Channels",
+              "type": "array",
+              "x-eq1-resource": "channel",
+              "x-eq1-stage": "bind"
+            },
+            "duration": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "reset",
+                    "auto"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "$ref": "#/$defs/Duration"
+                },
+                {
+                  "$ref": "#/$defs/ValueRef"
+                }
+              ],
+              "title": "Duration",
+              "x-eq1-dimension": "time",
+              "x-eq1-stage": "run"
+            },
+            "fall_time": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Duration"
+                },
+                {
+                  "$ref": "#/$defs/ValueRef"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Fall Time",
+              "x-eq1-dimension": "time",
+              "x-eq1-stage": "run"
+            },
+            "max_amp": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Magnitude"
+                },
+                {
+                  "$ref": "#/$defs/ValueRef"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Max Amp",
+              "x-eq1-dimension": "voltage",
+              "x-eq1-stage": "run"
+            },
+            "rise_time": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Duration"
+                },
+                {
+                  "$ref": "#/$defs/ValueRef"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Rise Time",
+              "x-eq1-dimension": "time",
+              "x-eq1-stage": "run"
+            }
+          },
+          "required": [
+            "channels",
+            "duration"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "dc_comp"
+      ],
+      "title": "CompensateDC",
+      "type": "object"
+    },
+    "ComplexMillivolts": {
+      "additionalProperties": false,
+      "description": "Millivolts as a unit of voltage (real + imaginary).",
+      "properties": {
+        "mV": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "$ref": "#/$defs/complex_from_tuple"
+            }
+          ],
+          "title": "Mv"
+        }
+      },
+      "required": [
+        "mV"
+      ],
+      "title": "ComplexMillivolts",
+      "type": "object"
+    },
+    "ComplexToRealProjectionMode": {
+      "description": "Projection modes for converting complex values to real values.",
+      "enum": [
+        "real",
+        "imag",
+        "abs",
+        "phase"
+      ],
+      "title": "ComplexToRealProjectionMode",
+      "type": "string"
+    },
+    "ComplexVoltage": {
+      "description": "A model representing a complex voltage in volts or millivolts.\n\nComplex voltages are used to represent both amplitude and phase information,\nand are used with with mixing or demodulation operations.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/ComplexVolts"
+        },
+        {
+          "$ref": "#/$defs/ComplexMillivolts"
+        }
+      ],
+      "title": "ComplexVoltage"
+    },
+    "ComplexVolts": {
+      "additionalProperties": false,
+      "description": "Volts as a unit of voltage (real + imaginary).",
+      "properties": {
+        "V": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "$ref": "#/$defs/complex_from_tuple"
+            }
+          ],
+          "title": "V"
+        }
+      },
+      "required": [
+        "V"
+      ],
+      "title": "ComplexVolts",
+      "type": "object"
+    },
+    "Conditional": {
+      "additionalProperties": false,
+      "description": "A conditional sequence of operations, with an optional ``else``.\n\nSee :class:`~.control_flow.ConditionalBase`.\n\n:ivar op_type: Operation type, always \"if\" -- the sole key of its wire object\n:ivar cond: The condition\n:ivar body: The operations run when the condition holds\n:ivar else_: The operations run when it does not; ``\"else\"`` on the wire",
+      "properties": {
+        "if": {
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/OpSequence"
+            },
+            "cond": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "$ref": "#/$defs/ValueRef"
+                }
+              ],
+              "title": "Cond",
+              "x-eq1-stage": "run"
+            },
+            "else": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/OpSequence"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "cond",
+            "body"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "if"
+      ],
+      "title": "Conditional",
+      "type": "object"
+    },
+    "Continue": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "continue": {
+              "additionalProperties": false,
+              "type": "object"
+            }
+          },
+          "required": [
+            "continue"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "continue",
+          "type": "string"
+        }
+      ],
+      "description": "Go on to the next pass of the innermost enclosing ``for``, ``repeat`` or ``while`` loop.\n\nWire form: the bare tag ``\"continue\"``. Refused where :class:`Break` is, and, like it, makes\nevery store inside its loop fold that loop.",
+      "title": "Continue"
+    },
+    "Degrees": {
+      "additionalProperties": false,
+      "description": "Degrees as a unit of angle.",
+      "properties": {
+        "deg": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Deg"
+        }
+      },
+      "required": [
+        "deg"
+      ],
+      "title": "Degrees",
+      "type": "object"
+    },
+    "DemodIntegration": {
+      "additionalProperties": false,
+      "description": "Demodulation integration of measured values.\n\nThe demodulation operation will multiply the measured signal with\nthe channels' output signal before integration. As with :class:`FullIntegration`, the result is\nthe mean over the window: a voltage, in the declared unit of the variable it is written to.\nIf scale_cos/scale_sin are specified they can be used to scale and \"flip\" the real/imaginary parts of the result.\n\nAn optional phase may be applied to rotate the result.",
+      "properties": {
+        "integration_type": {
+          "const": "demod",
+          "default": "demod",
+          "title": "Integration Type",
+          "type": "string"
+        },
+        "phase": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Phase"
+            },
+            {
+              "$ref": "#/$defs/ValueRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Phase",
+          "x-eq1-dimension": "angle",
+          "x-eq1-stage": "run"
+        },
+        "scale_cos": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "$ref": "#/$defs/ValueRef"
+            }
+          ],
+          "default": 1,
+          "title": "Scale Cos",
+          "x-eq1-dimension": "none",
+          "x-eq1-stage": "run"
+        },
+        "scale_sin": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "$ref": "#/$defs/ValueRef"
+            }
+          ],
+          "default": 1,
+          "title": "Scale Sin",
+          "x-eq1-dimension": "none",
+          "x-eq1-stage": "run"
+        }
+      },
+      "title": "DemodIntegration",
+      "type": "object"
+    },
+    "DigitalTriggerPulse": {
+      "additionalProperties": false,
+      "description": "Pulse that sets a digital trigger line high for its duration.\n\nThe line goes high at the start of the pulse and returns low at the end -- unlike\n:class:`StepPulse`, nothing persists past the pulse. It carries no amplitude: it is played on a\ndigital output line, which the target's hardware configuration -- not this model -- identifies as\ndigital.",
+      "properties": {
+        "duration": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Duration"
+            },
+            {
+              "$ref": "#/$defs/ValueRef"
+            }
+          ],
+          "title": "Duration",
+          "x-eq1-dimension": "time",
+          "x-eq1-stage": "run"
+        },
+        "pulse_type": {
+          "const": "trigger",
+          "default": "trigger",
+          "title": "Pulse Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "duration"
+      ],
+      "title": "DigitalTriggerPulse",
+      "type": "object"
+    },
+    "DiscriminableOp": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/Play"
+        },
+        {
+          "$ref": "#/$defs/Wait"
+        },
+        {
+          "$ref": "#/$defs/WaitForTrigger"
+        },
+        {
+          "$ref": "#/$defs/Barrier"
+        },
+        {
+          "$ref": "#/$defs/SetFrequency"
+        },
+        {
+          "$ref": "#/$defs/ShiftFrequency"
+        },
+        {
+          "$ref": "#/$defs/SetPhase"
+        },
+        {
+          "$ref": "#/$defs/ShiftPhase"
+        },
+        {
+          "$ref": "#/$defs/Record"
+        },
+        {
+          "$ref": "#/$defs/Trace"
+        },
+        {
+          "$ref": "#/$defs/CompensateDC"
+        },
+        {
+          "$ref": "#/$defs/VariableDecl"
+        },
+        {
+          "$ref": "#/$defs/ParameterDecl"
+        },
+        {
+          "$ref": "#/$defs/ExternalDecl"
+        },
+        {
+          "$ref": "#/$defs/PulseDecl"
+        },
+        {
+          "$ref": "#/$defs/Discriminate"
+        },
+        {
+          "$ref": "#/$defs/Store"
+        },
+        {
+          "$ref": "#/$defs/Assign"
+        },
+        {
+          "$ref": "#/$defs/ExternalBlock"
+        },
+        {
+          "$ref": "#/$defs/Repetition"
+        },
+        {
+          "$ref": "#/$defs/Iteration"
+        },
+        {
+          "$ref": "#/$defs/Unrolled"
+        },
+        {
+          "$ref": "#/$defs/Conditional"
+        },
+        {
+          "$ref": "#/$defs/While"
+        },
+        {
+          "$ref": "#/$defs/Break"
+        },
+        {
+          "$ref": "#/$defs/Continue"
+        },
+        {
+          "$ref": "#/$defs/Strict"
+        },
+        {
+          "$ref": "#/$defs/SweepDecl"
+        },
+        {
+          "$ref": "#/$defs/SweepGroup"
+        }
+      ]
+    },
+    "Discriminate": {
+      "additionalProperties": false,
+      "description": "Discriminate operation to convert complex data to boolean based on threshold comparison.\n\nThe source is a record -- a complex variable a ``record`` or ``measure`` wrote -- or a linear\ncombination of records with coefficients known before the run: ``a - b`` for a differential\nreadout, ``0.5*a + 0.5*b``. A compiler may fold the coefficients into each record's integration\nweights. Nothing more general is accepted: :class:`~.document.Document` refuses a source that is\nnot linear in its variables, or whose coefficients read a variable.",
+      "properties": {
+        "discriminate": {
+          "additionalProperties": false,
+          "properties": {
+            "compare": {
+              "$ref": "#/$defs/ComparisonMode",
+              "default": ">="
+            },
+            "project": {
+              "$ref": "#/$defs/ComplexToRealProjectionMode",
+              "default": "real"
+            },
+            "rotation": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Phase"
+                },
+                {
+                  "$ref": "#/$defs/ValueRef"
+                }
+              ],
+              "default": {
+                "deg": 0
+              },
+              "title": "Rotation",
+              "x-eq1-dimension": "angle",
+              "x-eq1-stage": "run"
+            },
+            "source": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/VarName"
+                },
+                {
+                  "$ref": "#/$defs/ScalarExpression"
+                }
+              ],
+              "title": "Source",
+              "x-eq1-stage": "run"
+            },
+            "target": {
+              "$ref": "#/$defs/VarName"
+            },
+            "threshold": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Threshold"
+                },
+                {
+                  "$ref": "#/$defs/ValueRef"
+                }
+              ],
+              "title": "Threshold",
+              "x-eq1-dimension": "voltage",
+              "x-eq1-stage": "run"
+            }
+          },
+          "required": [
+            "target",
+            "source",
+            "threshold"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "discriminate"
+      ],
+      "title": "Discriminate",
+      "type": "object"
+    },
+    "Duration": {
+      "description": "Special case of non-negative Time representing a duration.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/Seconds"
+        },
+        {
+          "$ref": "#/$defs/Milliseconds"
+        },
+        {
+          "$ref": "#/$defs/Microseconds"
+        },
+        {
+          "$ref": "#/$defs/Nanoseconds"
+        }
+      ],
+      "title": "Duration"
+    },
+    "Expression": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/LiteralExpr"
+        },
+        {
+          "$ref": "#/$defs/SymbolExpr"
+        },
+        {
+          "$ref": "#/$defs/SweepExpr"
+        },
+        {
+          "$ref": "#/$defs/UnaryExpr"
+        },
+        {
+          "$ref": "#/$defs/BinaryExpr"
+        },
+        {
+          "$ref": "#/$defs/CompareExpr"
+        },
+        {
+          "$ref": "#/$defs/NotExpr"
+        },
+        {
+          "$ref": "#/$defs/LogicalExpr"
+        },
+        {
+          "$ref": "#/$defs/CallExpr"
+        },
+        {
+          "$ref": "#/$defs/IndexExpr"
+        },
+        {
+          "$ref": "#/$defs/LenExpr"
+        }
+      ]
+    },
+    "ExpressionFunction": {
+      "enum": [
+        "min",
+        "max",
+        "abs",
+        "sqrt",
+        "sin",
+        "cos",
+        "tan",
+        "exp",
+        "log",
+        "real",
+        "imag",
+        "conj"
+      ],
+      "type": "string"
+    },
+    "ExternalBlock": {
+      "additionalProperties": false,
+      "description": "An opaque, channel-reserving block of externally defined contents.\n\nIt is simultaneously: the way to reference an externally defined program (a calibrated gate, a\nvendor routine, a hand-written OpenPulse ``defcal``); the scoping construct needed to *consume*\nOpenQASM ``box``; and the mechanism that makes a multi-channel operation atomic against the\nsurrounding scheduler.\n\nSemantics:\n\n1. **Reservation.** The block occupies every channel in :attr:`channels` for its whole extent.\n   No operation elsewhere in the program may be scheduled on any of those channels within that\n   extent.\n2. **Synchronisation.** Entry and exit are synchronisation points across :attr:`channels`: the\n   block starts at the latest availability of all of them and all of them become free\n   simultaneously at its end. (Same rule as OpenQASM ``box`` resource participation and\n   ``defcal`` entry alignment.)\n3. **Non-interference.** Channels *not* listed are unaffected and may be driven concurrently.\n4. **Opacity / optimisation barrier.** Contents are not described by this IR. Operations may\n   not be moved into or out of the block. Nothing may be assumed about what happens on the\n   reserved channels inside it.\n5. **Timed vs flex.**\n\n   - ``duration=D`` -- hard total-duration constraint. It is an error if the referenced\n     program's natural duration exceeds ``D``. Slack placement inside the block is the\n     program's business.\n   - ``duration=None`` -- flex. Duration is the referenced program's natural duration,\n     resolved by whatever holds the program definitions. Directly analogous to OpenQASM's\n     untimed ``box`` and to ``durationof``.\n6. **Empty** :attr:`program`. ``program=None`` with a :attr:`duration` is a pure reservation --\n   \"these channels are busy for this long, do not touch them.\" Useful for modelling externally\n   driven intervals.\n\nRegarding :attr:`params`:\n\n4. If ``duration=None`` (flex) **and** any :attr:`params` value is a :class:`~.reference_types.VariableRef`\n   whose value is only known at run time, the block's duration is not resolvable at compile\n   time. OpenQASM has the same rule for ``defcal``: the body must have a definite duration\n   regardless of its parameters. Either the external program guarantees a parameter-independent\n   duration, or the block must carry an explicit :attr:`duration`. This is enforced as a\n   validation rule with a clear error, not a runtime surprise.\n5. The IR does not know the referenced program's signature -- opacity is the point. Arity and\n   type checking of :attr:`params`/:attr:`results`/:attr:`channels` belongs to whatever resolves\n   :attr:`program`. The IR validates only what it can see: that :attr:`results` variables are\n   declared, that :attr:`channels` values are valid channel targets -- a channel name, or an\n   :class:`~.reference_types.ExternalRef` when the calibration store owns the name -- and\n   rule 4 above.",
+      "properties": {
+        "external_block": {
+          "additionalProperties": false,
+          "properties": {
+            "channels": {
+              "additionalProperties": {
+                "$ref": "#/$defs/ChannelTarget"
+              },
+              "title": "Channels",
+              "type": "object",
+              "x-eq1-resource": "channel",
+              "x-eq1-stage": "bind"
+            },
+            "duration": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Duration"
+                },
+                {
+                  "$ref": "#/$defs/ValueRef"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Duration",
+              "x-eq1-dimension": "time",
+              "x-eq1-stage": "run"
+            },
+            "params": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "$ref": "#/$defs/ExternalParamValue"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Params",
+              "x-eq1-stage": "run"
+            },
+            "program": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/FullyQualifiedIdentifier"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "results": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "$ref": "#/$defs/VarName"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Results"
+            }
+          },
+          "required": [
+            "channels"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "external_block"
+      ],
+      "title": "ExternalBlock",
+      "type": "object"
+    },
+    "ExternalDecl": {
+      "additionalProperties": false,
+      "description": "External constant declaration operation.\n\nAn external constant is a symbol resolved outside the program: its value is looked up per\nsubmission in a calibration store by name, rather than supplied directly by the caller. It is\nreferenced with ``ext()``.\n\nExternal declarations are scoped to the surrounding context and its children.",
+      "properties": {
+        "extern_decl": {
+          "additionalProperties": false,
+          "properties": {
+            "default": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SymbolValue"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "dtype": {
+              "$ref": "#/$defs/VariableDTypeType"
+            },
+            "limits": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ValueLimits"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "name": {
+              "$ref": "#/$defs/ExternalSymbolStr"
+            },
+            "shape": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Shape"
+            },
+            "unit": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Unit"
+            }
+          },
+          "required": [
+            "dtype",
+            "name"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "extern_decl"
+      ],
+      "title": "ExternalDecl",
+      "type": "object"
+    },
+    "ExternalParamValue": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/Time"
+        },
+        {
+          "$ref": "#/$defs/Voltage"
+        },
+        {
+          "$ref": "#/$defs/ComplexVoltage"
+        },
+        {
+          "$ref": "#/$defs/Frequency"
+        },
+        {
+          "$ref": "#/$defs/Angle"
+        },
+        {
+          "$ref": "#/$defs/VariableRef"
+        },
+        {
+          "$ref": "#/$defs/PulseRef"
+        },
+        {
+          "$ref": "#/$defs/ExternalRef"
+        },
+        {
+          "$ref": "#/$defs/PulseType"
+        },
+        {
+          "$ref": "#/$defs/ScalarExpression"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "$ref": "#/$defs/complex_from_tuple"
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "ExternalPulse": {
+      "additionalProperties": false,
+      "description": "Pulse type that references an externally defined pulse function.\n\nThe amplitude refers to the reference amplitude of the pulse, which is usually the peak amplitude.\nThe duration refers to the total duration of the pulse.\n\nThe pulse function is expected to be defined elsewhere, such as in a pulse library or a hardware definition.",
+      "properties": {
+        "amplitude": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Amplitude"
+            },
+            {
+              "$ref": "#/$defs/ValueRef"
+            }
+          ],
+          "title": "Amplitude",
+          "x-eq1-dimension": "voltage",
+          "x-eq1-stage": "run"
+        },
+        "duration": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Duration"
+            },
+            {
+              "$ref": "#/$defs/ValueRef"
+            }
+          ],
+          "title": "Duration",
+          "x-eq1-dimension": "time",
+          "x-eq1-stage": "run"
+        },
+        "function": {
+          "$ref": "#/$defs/FullyQualifiedIdentifier"
+        },
+        "params": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "$ref": "#/$defs/ExternalParamValue"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Params",
+          "x-eq1-stage": "run"
+        },
+        "pulse_type": {
+          "const": "external",
+          "default": "external",
+          "title": "Pulse Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "duration",
+        "amplitude",
+        "function"
+      ],
+      "title": "ExternalPulse",
+      "type": "object"
+    },
+    "ExternalRef": {
+      "additionalProperties": false,
+      "description": "Reference to a constant that is resolved outside the program, spelled ``{\"ext\": \"q0.f01\"}``.\n\nExternal symbols must be declared in the surrounding context or one of its parents. Their value\nis supplied per submission by the framework running the program, so a serialized program can be\nre-submitted against fresh values without being rebuilt.",
+      "properties": {
+        "ext": {
+          "$ref": "#/$defs/ExternalSymbolStr"
+        }
+      },
+      "required": [
+        "ext"
+      ],
+      "title": "ExternalRef",
+      "type": "object"
+    },
+    "ExternalSymbolStr": {
+      "type": "string"
+    },
+    "FormatVersionStr": {
+      "pattern": "^[0-9]+\\.[0-9]+$",
+      "type": "string"
+    },
+    "Frequency": {
+      "description": "A model representing a frequency in Hertz, Kilohertz, Megahertz, or Gigahertz.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/Hertz"
+        },
+        {
+          "$ref": "#/$defs/Kilohertz"
+        },
+        {
+          "$ref": "#/$defs/Megahertz"
+        },
+        {
+          "$ref": "#/$defs/Gigahertz"
+        }
+      ],
+      "title": "Frequency"
+    },
+    "FullIntegration": {
+      "additionalProperties": false,
+      "description": "The mean of the measured samples over the acquisition window.\n\nThe result is a voltage, in the declared unit of the variable it is written to. Hardware that\nsums instead of averaging is scaled by the consumer -- by the window length, the hardware's own\nscaling and the unit conversion -- so that results come back in that unit.",
+      "properties": {
+        "integration_type": {
+          "const": "full",
+          "default": "full",
+          "title": "Integration Type",
+          "type": "string"
+        }
+      },
+      "title": "FullIntegration",
+      "type": "object"
+    },
+    "FullyQualifiedIdentifier": {
+      "type": "string"
+    },
+    "Gigahertz": {
+      "additionalProperties": false,
+      "description": "Gigahertz as a unit of frequency.",
+      "properties": {
+        "GHz": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Ghz"
+        }
+      },
+      "required": [
+        "GHz"
+      ],
+      "title": "Gigahertz",
+      "type": "object"
+    },
+    "HalfTurns": {
+      "additionalProperties": false,
+      "description": "Half turns as a unit of angle.\n\nA half turn is half a full rotation, i.e. 180 degrees or π radians.",
+      "properties": {
+        "half_turns": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Half Turns"
+        }
+      },
+      "required": [
+        "half_turns"
+      ],
+      "title": "HalfTurns",
+      "type": "object"
+    },
+    "Hertz": {
+      "additionalProperties": false,
+      "description": "Hertz as a unit of frequency.",
+      "properties": {
+        "Hz": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Hz"
+        }
+      },
+      "required": [
+        "Hz"
+      ],
+      "title": "Hertz",
+      "type": "object"
+    },
+    "IdentifierStr": {
+      "type": "string"
+    },
+    "IndexExpr": {
+      "additionalProperties": false,
+      "description": "One item of a sweep, as a scalar.\n\nModelled on :class:`NotExpr` -- a single-valued :obj:`~typing.Literal` tag field read off the\nfield *name*, so the wire form is\n``{\"index_op\": {\"operand\": {\"sweep\": \"vg\"}, \"indices\": [{\"symbol\": {\"var\": \"i\"}}]}}``.\n\n:attr:`operand` is :data:`SweepSource`, so any sweep-valued tree is indexable, and the node\n**produces a scalar** whatever that tree reads -- which is what makes\n``amplitude=sweep(\"vg\")[var(\"i\")]`` legal at a :data:`ValueRef` field. :attr:`indices` is\n:data:`ScalarExpression`: an index is a position, and a sweep of positions would be a gather,\nwhich nothing downstream could schedule. Being a list, ``a[i, j]`` needs no second node.\n\nStructure and depth are validated; bounds are not, and the indices are not checked against a\ndeclaration's ``shape``. Same *declare, never enforce* line the rest of the IR sits on.",
+      "properties": {
+        "index_op": {
+          "additionalProperties": false,
+          "properties": {
+            "indices": {
+              "items": {
+                "$ref": "#/$defs/ScalarExpression"
+              },
+              "minItems": 1,
+              "title": "Indices",
+              "type": "array",
+              "x-eq1-stage": "run"
+            },
+            "operand": {
+              "$ref": "#/$defs/SweepSource",
+              "x-eq1-stage": "run"
+            }
+          },
+          "required": [
+            "operand",
+            "indices"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "index_op"
+      ],
+      "title": "IndexExpr",
+      "type": "object"
+    },
+    "Indices": {
+      "additionalProperties": false,
+      "description": "Iterate ``0 .. count-1``, binding the position rather than an item.\n\n``for_``'s other iterable form: :data:`SweepSource` binds each item of a sweep, this binds each\nposition, most often paired with :class:`~.expressions.LenExpr` -- ``indices(len_(sweep(\"vg\")))``\n-- to iterate the positions of a sweep whose length is not known until invocation.",
+      "properties": {
+        "count": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "$ref": "#/$defs/ValueRef"
+            }
+          ],
+          "title": "Count",
+          "x-eq1-dimension": "none",
+          "x-eq1-stage": "run"
+        }
+      },
+      "required": [
+        "count"
+      ],
+      "title": "Indices",
+      "type": "object"
+    },
+    "IterableSequence": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/LinSpace"
+        },
+        {
+          "$ref": "#/$defs/Range"
+        },
+        {
+          "$ref": "#/$defs/NumpyIterableArray"
+        },
+        {
+          "$ref": "#/$defs/SweepSource"
+        },
+        {
+          "$ref": "#/$defs/Indices"
+        }
+      ]
+    },
+    "Iteration": {
+      "additionalProperties": false,
+      "description": "Represents an iteration over a sequence of operations.\n\n:ivar op_type: Operation type, always \"for\" -- the sole key of its wire object\n:ivar var: The variable reference for the iterated value.\n:ivar items: The range or array over which to iterate.\n:ivar body: The sequence of operations to execute in each iteration",
+      "properties": {
+        "for": {
+          "additionalProperties": false,
+          "properties": {
+            "axis": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/IdentifierStr"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "body": {
+              "$ref": "#/$defs/OpSequence"
+            },
+            "items": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/$defs/IterableSequence"
+                  },
+                  "type": "array"
+                },
+                {
+                  "$ref": "#/$defs/IterableSequence"
+                }
+              ],
+              "title": "Items",
+              "x-eq1-stage": "run"
+            },
+            "order": {
+              "$ref": "#/$defs/LoopOrder",
+              "default": "linear"
+            },
+            "unroll": {
+              "default": false,
+              "title": "Unroll",
+              "type": "boolean"
+            },
+            "var": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/$defs/VarName"
+                  },
+                  "type": "array"
+                },
+                {
+                  "$ref": "#/$defs/VarName"
+                }
+              ],
+              "title": "Var"
+            }
+          },
+          "required": [
+            "var",
+            "items",
+            "body"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "for"
+      ],
+      "title": "Iteration",
+      "type": "object"
+    },
+    "Kilohertz": {
+      "additionalProperties": false,
+      "description": "Kilohertz as a unit of frequency.",
+      "properties": {
+        "kHz": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Khz"
+        }
+      },
+      "required": [
+        "kHz"
+      ],
+      "title": "Kilohertz",
+      "type": "object"
+    },
+    "LenExpr": {
+      "additionalProperties": false,
+      "description": "The number of items in a sweep, as an int.\n\nIts own node rather than a member of :data:`ExpressionFunction`, on the precedent\n:class:`CompareExpr` sets: that split is by **result kind**, and ``len`` is the one operation\nreturning an :class:`int` from something that is not a number. Keeping it out also leaves\n:class:`CallExpr` honest -- every remaining member there is a scalar mathematical function,\nwhich over a sweep is that function applied elementwise.\n\nLike :class:`IndexExpr`, it takes a sweep and returns a scalar, so it is rank-0 whatever its\noperand reads.",
+      "properties": {
+        "len_op": {
+          "additionalProperties": false,
+          "properties": {
+            "operand": {
+              "$ref": "#/$defs/SweepSource",
+              "x-eq1-stage": "run"
+            }
+          },
+          "required": [
+            "operand"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "len_op"
+      ],
+      "title": "LenExpr",
+      "type": "object"
+    },
+    "LinSpace": {
+      "additionalProperties": false,
+      "description": "Represents a linear space between two values.\n\n:ivar start: Starting value (can be real or complex)\n:ivar stop: Ending value (can be real or complex)\n:ivar num: Number of points in the space, including endpoints.\n\n.. note::\n    Units should be specified in the variable declaration, not in the LinSpace itself.",
+      "properties": {
+        "num": {
+          "minimum": 1,
+          "title": "Num",
+          "type": "integer"
+        },
+        "start": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Start"
+        },
+        "stop": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Stop"
+        }
+      },
+      "required": [
+        "start",
+        "stop",
+        "num"
+      ],
+      "title": "LinSpace",
+      "type": "object"
+    },
+    "LiteralExpr": {
+      "additionalProperties": false,
+      "description": "A concrete value appearing in an expression.\n\n``value`` is :data:`~.data_ops.SymbolValue` -- the same union that types a declaration's\n``default``, so there is one notion of \"a concrete value\" across the IR.",
+      "properties": {
+        "value": {
+          "$ref": "#/$defs/SymbolValue"
+        }
+      },
+      "required": [
+        "value"
+      ],
+      "title": "LiteralExpr",
+      "type": "object"
+    },
+    "LogicalExpr": {
+      "additionalProperties": false,
+      "description": "A boolean connective over two operands.\n\n``and``/``or`` only -- ``not`` is :class:`NotExpr`. For n-ary ``and``/``or``, nest the\nexpressions (e.g., ``and(and(a, b), c)``).",
+      "properties": {
+        "logical_op": {
+          "additionalProperties": false,
+          "properties": {
+            "lhs": {
+              "$ref": "#/$defs/Expression",
+              "x-eq1-stage": "run"
+            },
+            "op": {
+              "enum": [
+                "and",
+                "or"
+              ],
+              "title": "Op",
+              "type": "string"
+            },
+            "rhs": {
+              "$ref": "#/$defs/Expression",
+              "x-eq1-stage": "run"
+            }
+          },
+          "required": [
+            "op",
+            "lhs",
+            "rhs"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "logical_op"
+      ],
+      "title": "LogicalExpr",
+      "type": "object"
+    },
+    "LoopOrder": {
+      "description": "The order a ``for`` loop visits its items in.",
+      "enum": [
+        "linear",
+        "zigzag"
+      ],
+      "title": "LoopOrder",
+      "type": "string"
+    },
+    "Magnitude": {
+      "description": "Special case of non-negative real Voltage representing a maximum amplitude.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/Volts"
+        },
+        {
+          "$ref": "#/$defs/Millivolts"
+        }
+      ],
+      "title": "Magnitude"
+    },
+    "Megahertz": {
+      "additionalProperties": false,
+      "description": "Megahertz as a unit of frequency.",
+      "properties": {
+        "MHz": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Mhz"
+        }
+      },
+      "required": [
+        "MHz"
+      ],
+      "title": "Megahertz",
+      "type": "object"
+    },
+    "Microseconds": {
+      "additionalProperties": false,
+      "description": "Microseconds as a unit of time.",
+      "properties": {
+        "us": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Us"
+        }
+      },
+      "required": [
+        "us"
+      ],
+      "title": "Microseconds",
+      "type": "object"
+    },
+    "Milliseconds": {
+      "additionalProperties": false,
+      "description": "Milliseconds as a unit of time.",
+      "properties": {
+        "ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Ms"
+        }
+      },
+      "required": [
+        "ms"
+      ],
+      "title": "Milliseconds",
+      "type": "object"
+    },
+    "Millivolts": {
+      "additionalProperties": false,
+      "description": "Millivolts as a unit of voltage (real).",
+      "properties": {
+        "mV": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Mv"
+        }
+      },
+      "required": [
+        "mV"
+      ],
+      "title": "Millivolts",
+      "type": "object"
+    },
+    "Nanoseconds": {
+      "additionalProperties": false,
+      "description": "Nanoseconds as a unit of time.",
+      "properties": {
+        "ns": {
+          "title": "Ns",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "ns"
+      ],
+      "title": "Nanoseconds",
+      "type": "object"
+    },
+    "NotExpr": {
+      "additionalProperties": false,
+      "description": "Boolean negation of a single operand.\n\nSplit out from :class:`LogicalExpr` by arity, the same way :class:`UnaryExpr` is split from\n:class:`BinaryExpr`: ``not`` is the only unary boolean connective, so it gets its own node\ninstead of an optional ``lhs`` on a node shared with the binary ones.",
+      "properties": {
+        "not_op": {
+          "additionalProperties": false,
+          "properties": {
+            "rhs": {
+              "$ref": "#/$defs/Expression",
+              "x-eq1-stage": "run"
+            }
+          },
+          "required": [
+            "rhs"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "not_op"
+      ],
+      "title": "NotExpr",
+      "type": "object"
+    },
+    "NumpyComplexArray1D": {
+      "items": {
+        "items": {
+          "type": "number"
+        },
+        "maxItems": 2,
+        "minItems": 2,
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "NumpyFloatArray1D": {
+      "items": {
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "NumpyIntArray1D": {
+      "items": {
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "NumpyIterableArray": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/NumpyIntArray1D"
+        },
+        {
+          "$ref": "#/$defs/NumpyFloatArray1D"
+        },
+        {
+          "$ref": "#/$defs/NumpyComplexArray1D"
+        }
+      ]
+    },
+    "OpSequence": {
+      "description": "A sequence of operation items that can be serialized as a list.\n\nThis class represents an ordered collection of operation sequence items that\nwill be serialized as a list when converted to JSON or other formats.\n\n:ivar items: List of operation sequence items",
+      "items": {
+        "$ref": "#/$defs/OpSequenceItem"
+      },
+      "title": "OpSequence",
+      "type": "array"
+    },
+    "OpSequenceItem": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DiscriminableOp"
+        },
+        {
+          "$ref": "#/$defs/OpSequence"
+        }
+      ]
+    },
+    "ParameterDecl": {
+      "additionalProperties": false,
+      "description": "Parameter declaration operation.\n\nA parameter is a symbol whose value is supplied by the caller when the program is submitted,\nrather than computed inside the program. Everything else about it is a variable: it is\nreferenced with ``var()``, it obeys the same lexical scoping, and it may be read anywhere a\nvariable may be read. ``default`` makes it optional at submission time.\n\nParameter declarations are scoped to the surrounding context and its children.",
+      "properties": {
+        "param_decl": {
+          "additionalProperties": false,
+          "properties": {
+            "default": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SymbolValue"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "dtype": {
+              "$ref": "#/$defs/VariableDTypeType"
+            },
+            "limits": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ValueLimits"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "name": {
+              "$ref": "#/$defs/IdentifierStr"
+            },
+            "shape": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Shape"
+            },
+            "unit": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Unit"
+            }
+          },
+          "required": [
+            "dtype",
+            "name"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "param_decl"
+      ],
+      "title": "ParameterDecl",
+      "type": "object"
+    },
+    "Phase": {
+      "description": "Special case of Angle where the value represents a phase angle.\n\nMatrix-multiplying \"@\" a :class:`Voltage` or :class:`ComplexVoltage` with a :class:`Phase`\nwill result in a complex rotated :class:`Amplitude`.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/Degrees"
+        },
+        {
+          "$ref": "#/$defs/Radians"
+        },
+        {
+          "$ref": "#/$defs/Turns"
+        },
+        {
+          "$ref": "#/$defs/HalfTurns"
+        }
+      ],
+      "title": "Phase"
+    },
+    "Play": {
+      "additionalProperties": false,
+      "description": "Play a pulse on a channel.",
+      "properties": {
+        "play": {
+          "additionalProperties": false,
+          "properties": {
+            "channel": {
+              "$ref": "#/$defs/ChannelTarget",
+              "x-eq1-resource": "channel",
+              "x-eq1-stage": "bind"
+            },
+            "cond": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ValueRef"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "x-eq1-stage": "run"
+            },
+            "pulse": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PulseType"
+                },
+                {
+                  "$ref": "#/$defs/PulseRef"
+                }
+              ],
+              "title": "Pulse"
+            },
+            "scale_amp": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "$ref": "#/$defs/ValueRef"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Scale Amp",
+              "x-eq1-dimension": "none",
+              "x-eq1-stage": "run"
+            }
+          },
+          "required": [
+            "channel",
+            "pulse"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "play"
+      ],
+      "title": "Play",
+      "type": "object"
+    },
+    "PulseDecl": {
+      "additionalProperties": false,
+      "description": "Pulse declaration operation.\n\nPulses must be declared before they can be referred to.\nPulse declarations are scoped to the surrounding context and its children.",
+      "properties": {
+        "pulse_decl": {
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "pulse": {
+              "$ref": "#/$defs/PulseType"
+            }
+          },
+          "required": [
+            "name",
+            "pulse"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "pulse_decl"
+      ],
+      "title": "PulseDecl",
+      "type": "object"
+    },
+    "PulseRef": {
+      "additionalProperties": false,
+      "description": "Reference to a pulse, spelled ``{\"pulse_name\": \"pi_pulse\"}``.\n\nPulses must be declared in the surrounding context or one of its parents.",
+      "properties": {
+        "pulse_name": {
+          "$ref": "#/$defs/IdentifierStr"
+        }
+      },
+      "required": [
+        "pulse_name"
+      ],
+      "title": "PulseRef",
+      "type": "object"
+    },
+    "PulseType": {
+      "discriminator": {
+        "mapping": {
+          "arbitrary": "#/$defs/ArbitrarySampledPulse",
+          "external": "#/$defs/ExternalPulse",
+          "sine": "#/$defs/SinePulse",
+          "square": "#/$defs/SquarePulse",
+          "step": "#/$defs/StepPulse",
+          "trigger": "#/$defs/DigitalTriggerPulse"
+        },
+        "propertyName": "pulse_type"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/SquarePulse"
+        },
+        {
+          "$ref": "#/$defs/SinePulse"
+        },
+        {
+          "$ref": "#/$defs/ExternalPulse"
+        },
+        {
+          "$ref": "#/$defs/ArbitrarySampledPulse"
+        },
+        {
+          "$ref": "#/$defs/StepPulse"
+        },
+        {
+          "$ref": "#/$defs/DigitalTriggerPulse"
+        }
+      ]
+    },
+    "Radians": {
+      "additionalProperties": false,
+      "description": "Radians as a unit of angle.",
+      "properties": {
+        "rad": {
+          "title": "Rad",
+          "type": "number"
+        }
+      },
+      "required": [
+        "rad"
+      ],
+      "title": "Radians",
+      "type": "object"
+    },
+    "Range": {
+      "additionalProperties": false,
+      "description": "Represents a range of values with a start, stop, and step.\n\nThe step can only be zero if the start and stop values are equal. Otherwise,\nthe step must evenly divide the difference between the start and stop values.\n\nIn case of complex numbers, the the difference must be an integral multiple of the step.\nThe sign of the step is adjusted to ensure the stop value is reached.\n\n**The stop point is always included in the range.**\n\n:ivar start: Starting value (can be real or complex)\n:ivar stop: Ending value (can be real or complex) included in the range\n:ivar step: Step size (can be real or complex)\n\n.. note::\n    Units should be specified in the variable declaration, not in the Range itself.",
+      "properties": {
+        "start": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Start"
+        },
+        "step": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "$ref": "#/$defs/complex_from_tuple"
+            }
+          ],
+          "title": "Step"
+        },
+        "stop": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Stop"
+        }
+      },
+      "required": [
+        "start",
+        "stop",
+        "step"
+      ],
+      "title": "Range",
+      "type": "object"
+    },
+    "Record": {
+      "additionalProperties": false,
+      "description": "Acquire scalar data from the channel with integration.\n\nThe integration type can be either \"full\" or \"demod\".\nFull integration is the mean of the signal over the window.\nDemod integration is a complex multiplication of the signal with the channel's\nfrequency and phase followed by the mean over the window.\nEither way the result is a voltage, in the declared unit of the variable it is written to.\n\nThe result of the integration is saved into a scalar (complex) variable.\n\nFurther processing may be applied to the result, such as projection to real/imaginary parts,\nsee :class:`Discriminate`.",
+      "properties": {
+        "record": {
+          "additionalProperties": false,
+          "properties": {
+            "channel": {
+              "$ref": "#/$defs/ChannelTarget",
+              "x-eq1-resource": "channel",
+              "x-eq1-stage": "bind"
+            },
+            "duration": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Duration"
+                },
+                {
+                  "$ref": "#/$defs/ValueRef"
+                }
+              ],
+              "title": "Duration",
+              "x-eq1-dimension": "time",
+              "x-eq1-stage": "run"
+            },
+            "integration": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/FullIntegration"
+                },
+                {
+                  "$ref": "#/$defs/DemodIntegration"
+                }
+              ],
+              "title": "Integration"
+            },
+            "time_of_flight": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Duration"
+                },
+                {
+                  "$ref": "#/$defs/ValueRef"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Time Of Flight",
+              "x-eq1-dimension": "time",
+              "x-eq1-stage": "run"
+            },
+            "var": {
+              "$ref": "#/$defs/VarName"
+            }
+          },
+          "required": [
+            "channel",
+            "var",
+            "duration",
+            "integration"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "record"
+      ],
+      "title": "Record",
+      "type": "object"
+    },
+    "Repetition": {
+      "additionalProperties": false,
+      "description": "Represents a repeated sequence of operations.\n\n:ivar op_type: Operation type, always \"repeat\" -- the sole key of its wire object\n:ivar count: Number of times to repeat the sequence\n:ivar var: The loop's counter, an integer from 0 to ``count - 1``; required\n:ivar axis: The loop's axis name; the counter's name when not given\n:ivar body: The sequence of operations to repeat",
+      "properties": {
+        "repeat": {
+          "additionalProperties": false,
+          "properties": {
+            "axis": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/IdentifierStr"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "body": {
+              "$ref": "#/$defs/OpSequence"
+            },
+            "count": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "$ref": "#/$defs/ValueRef"
+                }
+              ],
+              "title": "Count",
+              "x-eq1-dimension": "none",
+              "x-eq1-stage": "run"
+            },
+            "var": {
+              "$ref": "#/$defs/VarName"
+            }
+          },
+          "required": [
+            "count",
+            "var",
+            "body"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "repeat"
+      ],
+      "title": "Repetition",
+      "type": "object"
+    },
+    "ScalarExpression": {
+      "$ref": "#/$defs/Expression"
+    },
+    "Seconds": {
+      "additionalProperties": false,
+      "description": "Seconds as a unit of time.",
+      "properties": {
+        "s": {
+          "title": "S",
+          "type": "number"
+        }
+      },
+      "required": [
+        "s"
+      ],
+      "title": "Seconds",
+      "type": "object"
+    },
+    "SetFrequency": {
+      "additionalProperties": false,
+      "description": "Set the frequency of a channel.",
+      "properties": {
+        "set_frequency": {
+          "additionalProperties": false,
+          "properties": {
+            "channel": {
+              "$ref": "#/$defs/ChannelTarget",
+              "x-eq1-resource": "channel",
+              "x-eq1-stage": "bind"
+            },
+            "frequency": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Frequency"
+                },
+                {
+                  "$ref": "#/$defs/ValueRef"
+                }
+              ],
+              "title": "Frequency",
+              "x-eq1-dimension": "frequency",
+              "x-eq1-stage": "run"
+            }
+          },
+          "required": [
+            "channel",
+            "frequency"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "set_frequency"
+      ],
+      "title": "SetFrequency",
+      "type": "object"
+    },
+    "SetPhase": {
+      "additionalProperties": false,
+      "description": "Set the phase of a channel.",
+      "properties": {
+        "set_phase": {
+          "additionalProperties": false,
+          "properties": {
+            "channel": {
+              "$ref": "#/$defs/ChannelTarget",
+              "x-eq1-resource": "channel",
+              "x-eq1-stage": "bind"
+            },
+            "phase": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Phase"
+                },
+                {
+                  "$ref": "#/$defs/ValueRef"
+                }
+              ],
+              "title": "Phase",
+              "x-eq1-dimension": "angle",
+              "x-eq1-stage": "run"
+            }
+          },
+          "required": [
+            "channel",
+            "phase"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "set_phase"
+      ],
+      "title": "SetPhase",
+      "type": "object"
+    },
+    "ShiftFrequency": {
+      "additionalProperties": false,
+      "description": "Add a frequency shift to the channel frequency.",
+      "properties": {
+        "shift_frequency": {
+          "additionalProperties": false,
+          "properties": {
+            "channel": {
+              "$ref": "#/$defs/ChannelTarget",
+              "x-eq1-resource": "channel",
+              "x-eq1-stage": "bind"
+            },
+            "frequency": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Frequency"
+                },
+                {
+                  "$ref": "#/$defs/ValueRef"
+                }
+              ],
+              "title": "Frequency",
+              "x-eq1-dimension": "frequency",
+              "x-eq1-stage": "run"
+            }
+          },
+          "required": [
+            "channel",
+            "frequency"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "shift_frequency"
+      ],
+      "title": "ShiftFrequency",
+      "type": "object"
+    },
+    "ShiftPhase": {
+      "additionalProperties": false,
+      "description": "Add a phase shift to the channel phase.",
+      "properties": {
+        "shift_phase": {
+          "additionalProperties": false,
+          "properties": {
+            "channel": {
+              "$ref": "#/$defs/ChannelTarget",
+              "x-eq1-resource": "channel",
+              "x-eq1-stage": "bind"
+            },
+            "phase": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Phase"
+                },
+                {
+                  "$ref": "#/$defs/ValueRef"
+                }
+              ],
+              "title": "Phase",
+              "x-eq1-dimension": "angle",
+              "x-eq1-stage": "run"
+            }
+          },
+          "required": [
+            "channel",
+            "phase"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "shift_phase"
+      ],
+      "title": "ShiftPhase",
+      "type": "object"
+    },
+    "SinePulse": {
+      "additionalProperties": false,
+      "description": "Sine wave pulse with optional frequency sweep.",
+      "properties": {
+        "amplitude": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Amplitude"
+            },
+            {
+              "$ref": "#/$defs/ValueRef"
+            }
+          ],
+          "title": "Amplitude",
+          "x-eq1-dimension": "voltage",
+          "x-eq1-stage": "run"
+        },
+        "duration": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Duration"
+            },
+            {
+              "$ref": "#/$defs/ValueRef"
+            }
+          ],
+          "title": "Duration",
+          "x-eq1-dimension": "time",
+          "x-eq1-stage": "run"
+        },
+        "frequency": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Frequency"
+            },
+            {
+              "$ref": "#/$defs/ValueRef"
+            }
+          ],
+          "title": "Frequency",
+          "x-eq1-dimension": "frequency",
+          "x-eq1-stage": "run"
+        },
+        "pulse_type": {
+          "const": "sine",
+          "default": "sine",
+          "title": "Pulse Type",
+          "type": "string"
+        },
+        "to_frequency": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Frequency"
+            },
+            {
+              "$ref": "#/$defs/ValueRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "To Frequency",
+          "x-eq1-dimension": "frequency",
+          "x-eq1-stage": "run"
+        }
+      },
+      "required": [
+        "duration",
+        "amplitude",
+        "frequency"
+      ],
+      "title": "SinePulse",
+      "type": "object"
+    },
+    "SquarePulse": {
+      "additionalProperties": false,
+      "description": "Square pulse with optional rise and fall times.\n\nIf rise and fall times are specified, the pulse will\nhave linear ramps at the beginning and end.\n\nThese ramps shorten the flat top duration accordingly.",
+      "properties": {
+        "amplitude": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Amplitude"
+            },
+            {
+              "$ref": "#/$defs/ValueRef"
+            }
+          ],
+          "title": "Amplitude",
+          "x-eq1-dimension": "voltage",
+          "x-eq1-stage": "run"
+        },
+        "duration": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Duration"
+            },
+            {
+              "$ref": "#/$defs/ValueRef"
+            }
+          ],
+          "title": "Duration",
+          "x-eq1-dimension": "time",
+          "x-eq1-stage": "run"
+        },
+        "fall_time": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Duration"
+            },
+            {
+              "$ref": "#/$defs/ValueRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fall Time",
+          "x-eq1-dimension": "time",
+          "x-eq1-stage": "run"
+        },
+        "pulse_type": {
+          "const": "square",
+          "default": "square",
+          "title": "Pulse Type",
+          "type": "string"
+        },
+        "rise_time": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Duration"
+            },
+            {
+              "$ref": "#/$defs/ValueRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rise Time",
+          "x-eq1-dimension": "time",
+          "x-eq1-stage": "run"
+        }
+      },
+      "required": [
+        "duration",
+        "amplitude"
+      ],
+      "title": "SquarePulse",
+      "type": "object"
+    },
+    "StepPulse": {
+      "additionalProperties": false,
+      "description": "Pulse that moves the channel to a new held level and leaves it there.\n\n``amplitude`` is **absolute**: the level the channel holds afterwards, not a change from the\nlevel it holds now. Unlike every other pulse, the level does not return when the pulse ends: it\n**persists** and becomes the channel's held level, which subsequent pulses on that channel are\nrelative to. A channel holds 0 until its first step.\n\nWithout ``ramp_time`` the level is reached instantaneously at the start of the pulse. With it,\nthe channel ramps linearly from the level it holds now -- which need not be known when the\ndocument is written: a swept or computed level is fine -- to ``amplitude`` over ``ramp_time``,\nand holds it from then on. A ramp to zero is a step to amplitude 0 with a ``ramp_time``.\n\n``duration`` is how long the step **occupies the channel**, not how long the level lasts -- the\nlevel outlives the pulse. ``duration`` exists so that the next operation on the channel is\ncorrectly ordered after this one, and it includes ``ramp_time``, which may not exceed it. This\nis what distinguishes a step from a :class:`SquarePulse` of the same duration and amplitude,\nand it cannot be inferred from the fields alone::\n\n    amp                                      amp\n         ┌──────────────────────                   /──────────────────\n         │                                        /\n    ─────┘                                   ────/\n         |<-dur->|                               |<-ramp->|\n                 ^ next operation                |<---dur--->|\n                                                             ^ next operation",
+      "properties": {
+        "amplitude": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Amplitude"
+            },
+            {
+              "$ref": "#/$defs/ValueRef"
+            }
+          ],
+          "title": "Amplitude",
+          "x-eq1-dimension": "voltage",
+          "x-eq1-stage": "run"
+        },
+        "duration": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Duration"
+            },
+            {
+              "$ref": "#/$defs/ValueRef"
+            }
+          ],
+          "title": "Duration",
+          "x-eq1-dimension": "time",
+          "x-eq1-stage": "run"
+        },
+        "pulse_type": {
+          "const": "step",
+          "default": "step",
+          "title": "Pulse Type",
+          "type": "string"
+        },
+        "ramp_time": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Duration"
+            },
+            {
+              "$ref": "#/$defs/ValueRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ramp Time",
+          "x-eq1-dimension": "time",
+          "x-eq1-stage": "run"
+        }
+      },
+      "required": [
+        "duration",
+        "amplitude"
+      ],
+      "title": "StepPulse",
+      "type": "object"
+    },
+    "Store": {
+      "additionalProperties": false,
+      "description": "Store a variable's value into a result, for retrieval after the program completes.\n\nEvery loop enclosing the store is an axis of the result -- named by the loop's axis name,\noutermost first -- unless the store lists it in :attr:`fold`; nothing is folded implicitly, and\n:attr:`mode` says how the folded loops are folded, given exactly when something is. A stored\narray variable's own axes follow, named by its declaration. The result's shape is\ntherefore the program's to declare and the compiler's to work out; a store has no shape field.\nThe document validates the rules that involve the enclosing program (see\n:mod:`~.results`): fold names must name enclosing loops, one key stored on several paths must\nagree, a buffered axis may not leave a slot unfilled.",
+      "properties": {
+        "store": {
+          "additionalProperties": false,
+          "properties": {
+            "fold": {
+              "items": {
+                "$ref": "#/$defs/IdentifierStr"
+              },
+              "title": "Fold",
+              "type": "array"
+            },
+            "key": {
+              "title": "Key",
+              "type": "string",
+              "x-eq1-resource": "stream"
+            },
+            "mode": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/StoreMode"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "source": {
+              "$ref": "#/$defs/VarName"
+            }
+          },
+          "required": [
+            "key",
+            "source"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "store"
+      ],
+      "title": "Store",
+      "type": "object"
+    },
+    "StoreMode": {
+      "description": "How a store folds the loops it lists in ``fold``: into the last value, the mean, or the number of true values.\n\nA mode is given exactly when ``fold`` names a loop. With nothing folded, every enclosing loop is\nan axis and each pass fills its own slot, so there is nothing for a mode to say.",
+      "enum": [
+        "last",
+        "average",
+        "count"
+      ],
+      "title": "StoreMode",
+      "type": "string"
+    },
+    "Strict": {
+      "additionalProperties": false,
+      "description": "A block whose timing is exactly as written; see :class:`~.control_flow.StrictBase`.\n\n:ivar op_type: Operation type, always \"strict\" -- the sole key of its wire object\n:ivar body: The operations timed strictly",
+      "properties": {
+        "strict": {
+          "additionalProperties": false,
+          "properties": {
+            "body": {
+              "$ref": "#/$defs/OpSequence"
+            }
+          },
+          "required": [
+            "body"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "strict"
+      ],
+      "title": "Strict",
+      "type": "object"
+    },
+    "SweepDecl": {
+      "additionalProperties": false,
+      "description": "Sweep declaration operation: one named list of values, supplied at invocation.\n\n:class:`SweepSpec` plus ``op_type`` and nothing else. This is the form used at top level; a\nmember of a :class:`SweepGroup` is the bare specification.\n\nSweep declarations are scoped to the surrounding context and its children, exactly as\n:class:`~.data_ops.ParameterDecl` is.",
+      "properties": {
+        "sweep_decl": {
+          "additionalProperties": false,
+          "properties": {
+            "default": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SweepValue"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "dtype": {
+              "$ref": "#/$defs/VariableDTypeType"
+            },
+            "limits": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ValueLimits"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "name": {
+              "$ref": "#/$defs/IdentifierStr"
+            },
+            "shape": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Shape"
+            },
+            "unit": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Unit"
+            }
+          },
+          "required": [
+            "name",
+            "dtype"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "sweep_decl"
+      ],
+      "title": "SweepDecl",
+      "type": "object"
+    },
+    "SweepExpr": {
+      "additionalProperties": false,
+      "description": "A reference to a declared sweep appearing in an expression.\n\nFlat, like :class:`LiteralExpr` and :class:`SymbolExpr` -- one field, so there is nothing to\nwrap and the wire form is ``{\"sweep\": \"vg\"}`` everywhere, in a union or out of one.\n\n**It is the only leaf that is rank-1**, and the only node whose rank is not read off its\noperands: a tree reads a sweep exactly when one of these is somewhere in it, below any\n:class:`IndexExpr` or :class:`LenExpr`. See :func:`sweep_names_in`.",
+      "properties": {
+        "sweep": {
+          "$ref": "#/$defs/IdentifierStr"
+        }
+      },
+      "required": [
+        "sweep"
+      ],
+      "title": "SweepExpr",
+      "type": "object"
+    },
+    "SweepGroup": {
+      "additionalProperties": false,
+      "description": "Independent sweeps advanced in lock-step. Occupies one level of nesting.\n\nThe declarations of eq1lab's ``TogetherSweep``: two or more sweeps whose items are consumed\ntogether, one item from each per iteration. Members are full :class:`SweepSpec` bodies rather\nthan names, because each keeps its own ``dtype``, ``unit`` and ``limits``.\n\nA group is *only* for independently declared sweeps that must advance together. A transform is\nimplicitly lock-step with the sweeps it reads, so it needs no group and has none.",
+      "properties": {
+        "sweep_group": {
+          "additionalProperties": false,
+          "properties": {
+            "sweeps": {
+              "items": {
+                "$ref": "#/$defs/SweepSpec"
+              },
+              "minItems": 2,
+              "title": "Sweeps",
+              "type": "array"
+            }
+          },
+          "required": [
+            "sweeps"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "sweep_group"
+      ],
+      "title": "SweepGroup",
+      "type": "object"
+    },
+    "SweepSource": {
+      "$ref": "#/$defs/Expression"
+    },
+    "SweepSpec": {
+      "additionalProperties": false,
+      "description": "The body of a sweep declaration: everything about a sweep except its being an operation.\n\nSplit out of :class:`SweepDecl` so :attr:`SweepGroup.sweeps` can hold specifications without\nrepeating ``sweep_decl:`` on every member of a container that already says they are sweeps --\n:class:`~.basic_types.OpBase` lifts every operation to ``{op_type: payload}`` unconditionally,\nso a list of *operations* is a list of single-key wrappers.\n\n``dtype``, ``shape`` and ``unit`` are restated here rather than inherited from\n:class:`~.data_ops.SymbolDeclBase`: that class is an :class:`~.basic_types.OpBase` descendant,\nand inheriting it is exactly the thing this split exists to avoid.",
+      "properties": {
+        "default": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SweepValue"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "dtype": {
+          "$ref": "#/$defs/VariableDTypeType"
+        },
+        "limits": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ValueLimits"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "name": {
+          "$ref": "#/$defs/IdentifierStr"
+        },
+        "shape": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Shape"
+        },
+        "unit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unit"
+        }
+      },
+      "required": [
+        "name",
+        "dtype"
+      ],
+      "title": "SweepSpec",
+      "type": "object"
+    },
+    "SweepValue": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/LinSpace"
+        },
+        {
+          "$ref": "#/$defs/Range"
+        },
+        {
+          "$ref": "#/$defs/NumpyIterableArray"
+        }
+      ]
+    },
+    "SymbolExpr": {
+      "additionalProperties": false,
+      "description": "A reference to a declared symbol appearing in an expression.\n\n``symbol`` is :data:`~.reference_types.SymbolRef`, so a variable, a parameter and an external\nconstant are all spelled the same way here.",
+      "properties": {
+        "symbol": {
+          "$ref": "#/$defs/SymbolRef",
+          "x-eq1-stage": "run"
+        }
+      },
+      "required": [
+        "symbol"
+      ],
+      "title": "SymbolExpr",
+      "type": "object"
+    },
+    "SymbolRef": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/VariableRef"
+        },
+        {
+          "$ref": "#/$defs/ExternalRef"
+        }
+      ]
+    },
+    "SymbolValue": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/Time"
+        },
+        {
+          "$ref": "#/$defs/Voltage"
+        },
+        {
+          "$ref": "#/$defs/ComplexVoltage"
+        },
+        {
+          "$ref": "#/$defs/Frequency"
+        },
+        {
+          "$ref": "#/$defs/Angle"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "$ref": "#/$defs/complex_from_tuple"
+        }
+      ]
+    },
+    "Threshold": {
+      "description": "Model to represent a (real) threshold voltage level.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/Volts"
+        },
+        {
+          "$ref": "#/$defs/Millivolts"
+        }
+      ],
+      "title": "Threshold"
+    },
+    "Time": {
+      "description": "A model representing time (instant or difference).\n\nThe model can represent time in seconds, milliseconds, microseconds, or nanoseconds,\nwith automatic conversion between the units.\n\nThe storage type for milliseconds is integer, while for other units it is float.\nConversion to nanoseconds is rounded to the nearest integer.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/Seconds"
+        },
+        {
+          "$ref": "#/$defs/Milliseconds"
+        },
+        {
+          "$ref": "#/$defs/Microseconds"
+        },
+        {
+          "$ref": "#/$defs/Nanoseconds"
+        }
+      ],
+      "title": "Time"
+    },
+    "Trace": {
+      "additionalProperties": false,
+      "description": "Capture the raw samples of a channel's input, straight into a result.\n\nA trace writes the result :attr:`key` directly, with no variable in between: no register holds a\nraw trace, so nothing in the program can read one. The result's axes are the enclosing loops\nthat aren't folded, then ``sample``. The coordinates of ``sample`` are the sample times,\nmeasured from the start of the trace on the channel's timeline. The target sets the sample\nperiod, and so the number of samples, and reports the coordinates with the result: they carry\nthe time of flight and any offset at which the target opens its window.\n\nEach sample is a voltage in :attr:`unit`: the consumer converts the hardware's own units and\nrecords the scale factor. A ``float`` trace reads a channel with one input, a ``complex`` trace\na channel with two, as I + jQ; a target refuses a channel that doesn't match.\n\n:attr:`mode` and :attr:`fold` follow :class:`~.data_ops.Store`'s rules, and every trace of one key\nis the same operation, apart from where it sits (see :mod:`~.results`).",
+      "properties": {
+        "trace": {
+          "additionalProperties": false,
+          "properties": {
+            "channel": {
+              "$ref": "#/$defs/ChannelTarget",
+              "x-eq1-resource": "channel",
+              "x-eq1-stage": "bind"
+            },
+            "dtype": {
+              "$ref": "#/$defs/TraceDType",
+              "default": "float"
+            },
+            "duration": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Duration"
+                },
+                {
+                  "$ref": "#/$defs/ValueRef"
+                }
+              ],
+              "title": "Duration",
+              "x-eq1-dimension": "time",
+              "x-eq1-stage": "run"
+            },
+            "fold": {
+              "items": {
+                "$ref": "#/$defs/IdentifierStr"
+              },
+              "title": "Fold",
+              "type": "array"
+            },
+            "key": {
+              "title": "Key",
+              "type": "string",
+              "x-eq1-resource": "stream"
+            },
+            "mode": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/TraceMode"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "time_of_flight": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Duration"
+                },
+                {
+                  "$ref": "#/$defs/ValueRef"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Time Of Flight",
+              "x-eq1-dimension": "time",
+              "x-eq1-stage": "run"
+            },
+            "unit": {
+              "$ref": "#/$defs/TraceUnit",
+              "default": "V"
+            }
+          },
+          "required": [
+            "channel",
+            "key",
+            "duration"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "trace"
+      ],
+      "title": "Trace",
+      "type": "object"
+    },
+    "TraceDType": {
+      "enum": [
+        "float",
+        "complex"
+      ],
+      "type": "string"
+    },
+    "TraceMode": {
+      "description": "How a trace folds the loops it lists in ``fold``: into the last trace, or the mean trace.\n\nAs for :class:`~.data_ops.StoreMode`, a mode is given exactly when ``fold`` names a loop. A\ntrace's samples are voltages, so there is no ``count``.",
+      "enum": [
+        "last",
+        "average"
+      ],
+      "title": "TraceMode",
+      "type": "string"
+    },
+    "TraceUnit": {
+      "enum": [
+        "V",
+        "mV"
+      ],
+      "type": "string"
+    },
+    "Turns": {
+      "additionalProperties": false,
+      "description": "Turns as a unit of angle.\n\nA turn is a full rotation, i.e. 360 degrees or 2π radians.",
+      "properties": {
+        "turns": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Turns"
+        }
+      },
+      "required": [
+        "turns"
+      ],
+      "title": "Turns",
+      "type": "object"
+    },
+    "UnaryExpr": {
+      "additionalProperties": false,
+      "description": "Negation of a single operand.\n\nNegation is the only unary operator: ``abs`` is :class:`CallExpr` with ``function=\"abs\"``, where\nevery other named mathematical operation lives.",
+      "properties": {
+        "unary_op": {
+          "additionalProperties": false,
+          "properties": {
+            "op": {
+              "const": "-",
+              "title": "Op",
+              "type": "string"
+            },
+            "rhs": {
+              "$ref": "#/$defs/Expression",
+              "x-eq1-stage": "run"
+            }
+          },
+          "required": [
+            "op",
+            "rhs"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "unary_op"
+      ],
+      "title": "UnaryExpr",
+      "type": "object"
+    },
+    "Unrolled": {
+      "additionalProperties": false,
+      "description": "A Python loop the builder unrolled, kept as one axis; see :class:`~.control_flow.UnrolledBase`.\n\n:ivar op_type: Operation type, always \"unrolled\" -- the sole key of its wire object\n:ivar axis: The axis name\n:ivar values: The coordinates, one per body\n:ivar bodies: The bodies, one per value",
+      "properties": {
+        "unrolled": {
+          "additionalProperties": false,
+          "properties": {
+            "axis": {
+              "$ref": "#/$defs/IdentifierStr"
+            },
+            "bodies": {
+              "items": {
+                "$ref": "#/$defs/OpSequence"
+              },
+              "title": "Bodies",
+              "type": "array"
+            },
+            "values": {
+              "items": {
+                "$ref": "#/$defs/UnrolledValue"
+              },
+              "title": "Values",
+              "type": "array"
+            }
+          },
+          "required": [
+            "axis",
+            "values",
+            "bodies"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "unrolled"
+      ],
+      "title": "Unrolled",
+      "type": "object"
+    },
+    "UnrolledValue": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "boolean"
+        }
+      ]
+    },
+    "ValueLimits": {
+      "additionalProperties": false,
+      "description": "Declared bounds on a symbol's value.\n\nThese bounds are carried on the declaration and never enforced by eq1_pulse itself: eq1_pulse\ndoes not perform unit conversion, so checking a bound would require the outside framework's\ncooperation anyway. This model exists so a bound can be expressed and travel with the program.",
+      "properties": {
+        "allowed": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/SymbolValue"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Allowed"
+        },
+        "maximum": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SymbolValue"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "minimum": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SymbolValue"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "ValueLimits",
+      "type": "object"
+    },
+    "ValueRef": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SymbolRef"
+        },
+        {
+          "$ref": "#/$defs/ScalarExpression"
+        }
+      ]
+    },
+    "VarName": {
+      "$ref": "#/$defs/IdentifierStr"
+    },
+    "VariableDTypeType": {
+      "enum": [
+        "bool",
+        "int",
+        "float",
+        "complex"
+      ],
+      "type": "string"
+    },
+    "VariableDecl": {
+      "additionalProperties": false,
+      "description": "Variable declaration operation.\n\nVariables must be declared before they can be referred to.\n\nVariable declarations are scoped to the surrounding context and its children.",
+      "properties": {
+        "var_decl": {
+          "additionalProperties": false,
+          "properties": {
+            "axes": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/$defs/IdentifierStr"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Axes"
+            },
+            "dtype": {
+              "$ref": "#/$defs/VariableDTypeType"
+            },
+            "name": {
+              "$ref": "#/$defs/IdentifierStr"
+            },
+            "shape": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Shape"
+            },
+            "unit": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Unit"
+            }
+          },
+          "required": [
+            "dtype",
+            "name"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "var_decl"
+      ],
+      "title": "VariableDecl",
+      "type": "object"
+    },
+    "VariableRef": {
+      "additionalProperties": false,
+      "description": "Reference to a variable, spelled ``{\"var\": \"amp\"}``.\n\nVariables must be declared in the surrounding context or one of its parents.",
+      "properties": {
+        "var": {
+          "$ref": "#/$defs/IdentifierStr"
+        }
+      },
+      "required": [
+        "var"
+      ],
+      "title": "VariableRef",
+      "type": "object"
+    },
+    "Voltage": {
+      "description": "A model representing a real voltage in volts or millivolts.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/Volts"
+        },
+        {
+          "$ref": "#/$defs/Millivolts"
+        }
+      ],
+      "title": "Voltage"
+    },
+    "Volts": {
+      "additionalProperties": false,
+      "description": "Volts as a unit of voltage (real).",
+      "properties": {
+        "V": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "V"
+        }
+      },
+      "required": [
+        "V"
+      ],
+      "title": "Volts",
+      "type": "object"
+    },
+    "Wait": {
+      "additionalProperties": false,
+      "description": "Add wait of duration on channel(s).\n\nThe wait operations are scheduled to start as soon as possible on each channel.\n\nThe relative timing between channels is not guaranteed.\n\n``Wait`` is the more primitive counterpart of OpenQASM's multi-resource ``delay``, which\nconflates a barrier with a delay. The composite decomposes exactly:\n\n.. code-block:: text\n\n    import:   delay[d] a, b;   ->   barrier(a, b) ; wait(a, b, d)\n    export:   wait(a, b, d)    ->   delay[d] a;  delay[d] b;\n\nThe import identity holds because after ``barrier(a, b)`` both channels' cursors are equal, so\nan independent per-channel wait lands both ends at ``max(...) + d`` -- precisely the OpenQASM\nsemantics. The export identity holds because a single-resource ``delay`` advances only its own\ncursor.",
+      "properties": {
+        "wait": {
+          "additionalProperties": false,
+          "properties": {
+            "channels": {
+              "items": {
+                "$ref": "#/$defs/ChannelTarget"
+              },
+              "title": "Channels",
+              "type": "array",
+              "x-eq1-resource": "channel",
+              "x-eq1-stage": "bind"
+            },
+            "duration": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Duration"
+                },
+                {
+                  "$ref": "#/$defs/ValueRef"
+                }
+              ],
+              "title": "Duration",
+              "x-eq1-dimension": "time",
+              "x-eq1-stage": "run"
+            }
+          },
+          "required": [
+            "channels",
+            "duration"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "wait"
+      ],
+      "title": "Wait",
+      "type": "object"
+    },
+    "WaitForTrigger": {
+      "additionalProperties": false,
+      "description": "Wait on a channel until a digital trigger line goes high.\n\nThe channel must be a digital input line. Nothing in the IR enforces this; it is a property of\nthe target's hardware configuration, same as every other channel property.\n\nThis operation blocks only its own channel's timeline until the line goes high. It is **not** a\nbarrier -- other channels continue independently. To make several channels wait on one trigger,\ncombine ``barrier`` with a ``wait_for_trigger`` on each:\n\n.. code-block:: text\n\n    barrier(a, b) ; wait_for_trigger(a) ; wait_for_trigger(b)",
+      "properties": {
+        "wait_for_trigger": {
+          "additionalProperties": false,
+          "properties": {
+            "channel": {
+              "$ref": "#/$defs/ChannelTarget",
+              "x-eq1-resource": "channel",
+              "x-eq1-stage": "bind"
+            }
+          },
+          "required": [
+            "channel"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "wait_for_trigger"
+      ],
+      "title": "WaitForTrigger",
+      "type": "object"
+    },
+    "While": {
+      "additionalProperties": false,
+      "description": "A loop run while its condition holds; see :class:`~.control_flow.WhileBase`.\n\n:ivar op_type: Operation type, always \"while\" -- the sole key of its wire object\n:ivar cond: The condition, checked before each pass\n:ivar axis: The loop's axis name\n:ivar max_passes: The most passes the loop runs, if given\n:ivar body: The operations run on each pass",
+      "properties": {
+        "while": {
+          "additionalProperties": false,
+          "properties": {
+            "axis": {
+              "$ref": "#/$defs/IdentifierStr"
+            },
+            "body": {
+              "$ref": "#/$defs/OpSequence"
+            },
+            "cond": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "$ref": "#/$defs/ValueRef"
+                }
+              ],
+              "title": "Cond",
+              "x-eq1-stage": "run"
+            },
+            "max_passes": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "$ref": "#/$defs/ValueRef"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Max Passes",
+              "x-eq1-dimension": "none",
+              "x-eq1-stage": "bind"
+            }
+          },
+          "required": [
+            "cond",
+            "axis",
+            "body"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "while"
+      ],
+      "title": "While",
+      "type": "object"
+    },
+    "complex_from_tuple": {
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    }
+  },
+  "$id": "urn:eq1-pulse:document:1.0",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A stored eq1_pulse program: format version, the channels it uses, and its body.\n\nSee :mod:`~eq1_pulse.models.document` for the rules. Build one with\n:func:`~eq1_pulse.builder.build_document`, or validate one from JSON with\n:meth:`~pydantic.BaseModel.model_validate`.",
+  "properties": {
+    "body": {
+      "$ref": "#/$defs/OpSequence"
+    },
+    "channels": {
+      "additionalProperties": {
+        "$ref": "#/$defs/ChannelDecl"
+      },
+      "propertyNames": {
+        "$ref": "#/$defs/IdentifierStr"
+      },
+      "title": "Channels",
+      "type": "object"
+    },
+    "eq1_pulse": {
+      "$ref": "#/$defs/FormatVersionStr",
+      "default": "1.0"
+    }
+  },
+  "required": [
+    "body"
+  ],
+  "title": "Document",
+  "type": "object"
+}

@@ -78,6 +78,7 @@ def get_all_pydantic_models() -> list[type[BaseModel]]:
         "complex",
         "control_flow",
         "data_ops",
+        "document",
         "expressions",
         "identifier_str",
         "nd_array",
@@ -109,6 +110,12 @@ def get_all_pydantic_models() -> list[type[BaseModel]]:
         "RepetitionBase",
         "IterationBase",
         "ConditionalBase",
+        "StrictBase",
+        "UnrolledBase",
+        "WhileBase",
+        # pydantic's own generic base: from pydantic 2.14, a parameterization made at module level
+        # (``RootModel[IdentifierStr]``) is also bound in that module, under its own name.
+        "RootModel",
     }
 
     pydantic_models = []
@@ -237,7 +244,10 @@ def generate_openapi_schema(
             {"name": "expressions", "description": "Expression nodes for building computed values"},
             {"name": "pulse-types", "description": "Pulse type definitions (Square, Sine, Arbitrary, etc.)"},
             {"name": "channel-ops", "description": "Channel operations (Play, Record, Barrier, etc.)"},
-            {"name": "control-flow", "description": "Control flow operations (Repetition, Iteration, Conditional)"},
+            {
+                "name": "control-flow",
+                "description": "Control flow operations (Repetition, Iteration, Conditional, While, Break, Continue)",
+            },
             {"name": "data-ops", "description": "Data operations (Assignment, Arithmetic, etc.)"},
             {"name": "sequences", "description": "Operation sequences"},
             {"name": "reference-types", "description": "Reference types for variables and parameters"},

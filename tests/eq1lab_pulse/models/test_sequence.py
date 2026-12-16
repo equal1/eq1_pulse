@@ -60,7 +60,7 @@ def test_repetition():
     pulse = SquarePulse(duration={"ns": 100}, amplitude={"V": 1.0})
     play = Play(channel="ch1", pulse=pulse)
     body = OpSequence([play])
-    rep = Repetition(count=3, body=body)
+    rep = Repetition(var="i", count=3, body=body)
     assert rep.count == 3
     assert rep.body == body
 
@@ -68,10 +68,10 @@ def test_repetition():
 def test_repetition_count_accepts_variable_and_external_ref():
     """Test Repetition.count accepts a VariableRef or an ExternalRef, in addition to a literal."""
     body = OpSequence([])
-    rep = Repetition(count=VariableRef("n"), body=body)
+    rep = Repetition(var="i", count=VariableRef("n"), body=body)
     assert isinstance(rep.count, VariableRef)
 
-    rep = Repetition(count=ExternalRef(ext="q0.reps"), body=body)
+    rep = Repetition(var="i", count=ExternalRef(ext="q0.reps"), body=body)
     assert isinstance(rep.count, ExternalRef)
 
 
@@ -92,16 +92,16 @@ def test_conditional():
     pulse = SquarePulse(duration={"ns": 100}, amplitude={"V": 1.0})
     play = Play(channel="ch1", pulse=pulse)
     body = OpSequence([play])
-    cond = Conditional(var=VariableRef("flag"), body=body)
-    assert cond.var == "flag"
+    cond = Conditional(cond=VariableRef("flag"), body=body)
+    assert cond.cond == "flag"
     assert cond.body == body
 
 
 def test_conditional_accepts_external_ref():
     """Test Conditional model accepts an ExternalRef for its var field."""
     body = OpSequence([])
-    cond = Conditional(var=ExternalRef(ext="q0.flag"), body=body)
-    assert isinstance(cond.var, ExternalRef)
+    cond = Conditional(cond=ExternalRef(ext="q0.flag"), body=body)
+    assert isinstance(cond.cond, ExternalRef)
 
 
 def test_iteration_rejects_external_ref():
@@ -122,7 +122,7 @@ def test_nested_sequences():
     play2 = Play(channel="ch2", pulse=pulse2)
 
     inner_seq = OpSequence([play1])
-    rep = Repetition(count=2, body=inner_seq)
+    rep = Repetition(var="i", count=2, body=inner_seq)
     outer_seq = OpSequence([rep, play2])
 
     assert len(outer_seq.items) == 2
@@ -132,7 +132,7 @@ def test_nested_sequences():
     serialized = outer_seq.model_dump_json()
 
     assert serialized == (
-        r'[{"repeat":{"count":2,"body":'
+        r'[{"repeat":{"count":2,"var":"i","body":'
         + r'[{"play":{"channel":"ch1","pulse":{'
         + r'"pulse_type":"square","duration":{"ns":100},"amplitude":{"V":1.0}}}}]}},'
         + r'{"play":{"channel":"ch2","pulse":{'
@@ -153,7 +153,7 @@ def test_nested_sequence_inside_a_body_still_validates():
     """
     pulse = {"pulse_type": "square", "duration": {"ns": 100}, "amplitude": {"V": 1.0}}
     play = {"play": {"channel": "ch1", "pulse": pulse}}
-    document = [{"repeat": {"count": 2, "body": [[play], {"barrier": {"channels": ["ch1"]}}]}}]
+    document = [{"repeat": {"count": 2, "var": "i", "body": [[play], {"barrier": {"channels": ["ch1"]}}]}}]
 
     sequence = OpSequence.model_validate(document)
     repetition = sequence.items[0]
@@ -187,7 +187,7 @@ def test_sequence_validation():
 
 def test_repetition_validation():
     with pytest.raises(ValidationError):
-        Repetition(count=-1, body=OpSequence([]))
+        Repetition(var="i", count=-1, body=OpSequence([]))
 
 
 def test_iteration_multiple_variables_validation_errors():
@@ -219,6 +219,7 @@ def test_iteration_multiple_variables_construction():
     iter_obj = Iteration(
         var=[VariableRef("i"), VariableRef("j"), VariableRef("k"), VariableRef("s")],
         items=[[0, 1, 2], Range(start=3, stop=5, step=1), LinSpace(start=10, stop=20, num=3), SweepExpr(sweep="s")],
+        axis="ijks",
         body=OpSequence([]),
     )
     assert isinstance(iter_obj, Iteration)
@@ -242,6 +243,7 @@ def test_iteration_multiple_variables_validation():
                     {"start": 10, "stop": 20, "num": 3},
                     {"sweep": "s"},
                 ],
+                "axis": "ijks",
                 "body": [],
             }
         }
@@ -267,6 +269,7 @@ def test_iteration_multiple_variables_validate_json():
                     {"start": 10, "stop": 20, "num": 3},
                     {"sweep": "s"}
                 ],
+                "axis": "ijks",
                 "body": []
             }
         }"""
@@ -286,6 +289,7 @@ def test_iteration_multiple_variables_serialize_json():
     iter_obj = Iteration(
         var=[VariableRef("i"), VariableRef("j"), VariableRef("k"), VariableRef("s")],
         items=[[0, 1, 2], Range(start=3, stop=5, step=1), LinSpace(start=10, stop=20, num=3), SweepExpr(sweep="s")],
+        axis="ijks",
         body=OpSequence([]),
     )
     serialized = iter_obj.model_dump_json()
@@ -296,8 +300,18 @@ def test_iteration_multiple_variables_serialize_json():
         + '[0,1,2],{"start":3,"stop":5,"step":1},'
         + '{"start":10,"stop":20,"num":3},'
         + '{"sweep":"s"}'
-        + '],"body":[]}}'
+        + '],"axis":"ijks","body":[]}}'
     )
+
+
+def test_a_zipped_loop_needs_an_axis():
+    with pytest.raises(ValidationError, match="give it an 'axis'"):
+        Iteration(var=[VariableRef("i"), VariableRef("j")], items=[[0, 1], [2, 3]], body=OpSequence([]))
+
+
+def test_a_repeat_needs_a_var():
+    with pytest.raises(ValidationError, match="A repeat loop needs a 'var'"):
+        Repetition(count=3, body=OpSequence([]))  # type: ignore[call-arg]
 
 
 def test_sequence_with_sweep_operations_round_trips_through_json():
@@ -320,6 +334,7 @@ def test_sequence_with_sweep_operations_round_trips_through_json():
             Iteration(
                 var=[VariableRef("a"), VariableRef("f")],
                 items=[SweepExpr(sweep="i_amp"), SweepExpr(sweep="drive_freq")],
+                axis="drive",
                 body=OpSequence([]),
             ),
         ]
@@ -330,7 +345,7 @@ def test_sequence_with_sweep_operations_round_trips_through_json():
         '{"sweep_group":{"sweeps":[{"name":"i_amp","dtype":"float","unit":"mV"},'
         '{"name":"drive_freq","dtype":"float","unit":"MHz"}]}},'
         '{"for":{"var":"v","items":{"sweep":"vg"},"body":[]}},'
-        '{"for":{"var":["a","f"],"items":[{"sweep":"i_amp"},{"sweep":"drive_freq"}],"body":[]}}]'
+        '{"for":{"var":["a","f"],"items":[{"sweep":"i_amp"},{"sweep":"drive_freq"}],"axis":"drive","body":[]}}]'
     )
     round_tripped = OpSequence.model_validate_json(serialized)
     assert round_tripped == sequence
@@ -368,8 +383,8 @@ def test_sequence_with_expressions_round_trips_through_json():
     pulse = SquarePulse(duration={"ns": 100}, amplitude={"V": 1.0})
     play = Play(channel="ch1", pulse=pulse)
 
-    rep = Repetition(count=count, body=OpSequence([play]))
-    cond = Conditional(var=predicate, body=OpSequence([play]))
+    rep = Repetition(var="i", count=count, body=OpSequence([play]))
+    cond = Conditional(cond=predicate, body=OpSequence([play]))
     seq = OpSequence([rep, cond])
 
     dumped = seq.model_dump_json()
@@ -382,7 +397,7 @@ def test_sequence_with_expressions_round_trips_through_json():
 
     restored_cond = restored.items[1]
     assert isinstance(restored_cond, Conditional)
-    assert isinstance(restored_cond.var, CompareExpr)
+    assert isinstance(restored_cond.cond, CompareExpr)
 
 
 def test_sequence_with_step_trigger_and_wait_for_trigger_round_trips():

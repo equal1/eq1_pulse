@@ -42,6 +42,7 @@ with build_sequence() as seq:
             sweep("detuning") * ext("vg.m11") + ext("vg.o1"),
             sweep("detuning") * ext("vg.m21") + ext("vg.o2"),
         ],
+        axis="p1_p2",
     ):
         # Apply the computed gate voltages
         play("gate_1", step_pulse(duration="100ns", amplitude=var("p1")))

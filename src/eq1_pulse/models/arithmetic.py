@@ -8,7 +8,7 @@ registry is what lets the operator mixins below, the unit discriminator in :mod:
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, MutableMapping
-from typing import Any, Self, Union, overload
+from typing import Any, Self, Union, cast, overload
 from weakref import WeakKeyDictionary
 
 from pydantic import TypeAdapter, ValidationError
@@ -82,7 +82,9 @@ def parse_unit_suffixed_value(text: str, units: Iterable[type]) -> dict[str, Any
     for name, dtype in sorted(names.values(), key=lambda item: len(item[0]), reverse=True):
         if not value.endswith(name):
             continue
-        adapter: TypeAdapter[Any] = TypeAdapter(dtype[0]) if len(dtype) == 1 else TypeAdapter(Union[*dtype])
+        # A union of computed members is no type expression a checker can read: pass it as a value.
+        value_type = cast(Any, dtype[0] if len(dtype) == 1 else Union[*dtype])
+        adapter: TypeAdapter[Any] = TypeAdapter(value_type)
         try:
             number = adapter.validate_python(value.removesuffix(name).strip(), strict=False)
         except ValidationError:

@@ -1,0 +1,43 @@
+{
+  "error": "a complex value is not a condition",
+  "document": {
+    "eq1_pulse": "1.0",
+    "channels": {},
+    "body": [
+      {
+        "var_decl": {
+          "dtype": "complex",
+          "unit": "mV",
+          "name": "a"
+        }
+      },
+      {
+        "var_decl": {
+          "dtype": "complex",
+          "unit": "mV",
+          "name": "b"
+        }
+      },
+      {
+        "var_decl": {
+          "dtype": "bool",
+          "name": "s"
+        }
+      },
+      {
+        "assign": {
+          "target": "s",
+          "value": {
+            "not_op": {
+              "rhs": {
+                "symbol": {
+                  "var": "a"
+                }
+              }
+            }
+          }
+        }
+      }
+    ]
+  }
+}

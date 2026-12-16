@@ -1,0 +1,33 @@
+{
+  "error": "var",
+  "document": {
+    "eq1_pulse": "1.0",
+    "channels": {
+      "ro": {
+        "direction": "in"
+      }
+    },
+    "body": [
+      {
+        "var_decl": {
+          "dtype": "complex",
+          "unit": "mV",
+          "shape": [
+            1000
+          ],
+          "name": "raw"
+        }
+      },
+      {
+        "trace": {
+          "channel": "ro",
+          "key": "adc",
+          "duration": {
+            "us": 1
+          },
+          "var": "raw"
+        }
+      }
+    ]
+  }
+}

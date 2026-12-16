@@ -321,7 +321,7 @@ def test_variable_decl_schema_is_unchanged(generated_schemas):
     """
     schema = generated_schemas["VariableDecl"]
     assert set(schema["properties"]) == {"var_decl"}
-    assert set(schema["properties"]["var_decl"]["properties"]) == {"dtype", "shape", "unit", "name"}
+    assert set(schema["properties"]["var_decl"]["properties"]) == {"dtype", "shape", "unit", "name", "axes"}
 
 
 def test_no_component_schema_has_an_input_output_suffix(generated_schemas):

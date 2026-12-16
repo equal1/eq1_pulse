@@ -1,0 +1,30 @@
+{
+  "error": "'mode' 'average' folds the loops 'fold' names, and it names none",
+  "document": {
+    "eq1_pulse": "1.0",
+    "channels": {},
+    "body": [
+      {
+        "var_decl": {
+          "dtype": "bool",
+          "name": "s"
+        }
+      },
+      {
+        "repeat": {
+          "count": 10,
+          "var": "shot",
+          "body": [
+            {
+              "store": {
+                "key": "k",
+                "source": "s",
+                "mode": "average"
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

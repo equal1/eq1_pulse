@@ -274,8 +274,8 @@ That calculation is a scheduler/compiler/vendor extension.
 ### Qblox
 
 ```python
-create_dc_compensation_pulse(...)   # params: pulses, sampling_rate, port, amplitude,
-                                    #         reference_magnitude, duration, t0
+create_dc_compensation_pulse(...)  # params: pulses, sampling_rate, port, amplitude,
+#         reference_magnitude, duration, t0
 ```
 
 Calculates a square pulse whose area counteracts the specified pulses. Also:

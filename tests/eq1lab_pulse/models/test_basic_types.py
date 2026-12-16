@@ -4,7 +4,7 @@
 import cmath
 import math
 from cmath import pi as π
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from pydantic import ValidationError
@@ -2183,7 +2183,7 @@ def test_a_nested_operation_union_builds_one_schema_per_leaf_operation():
     # Sync is reachable both directly and through InnerOp -- the duplicate-embedding case.
     OuterOp = Annotated[Sync | InnerOp, OperationDiscriminator()]
 
-    adapter: TypeAdapter[Any] = TypeAdapter(list[OuterOp])
+    adapter: TypeAdapter[Any] = TypeAdapter(cast(Any, list[OuterOp]))
     document = ["sync", {"halt": {"reason": "done"}}]
     assert adapter.validate_python(document) == [Sync(), Halt(reason="done")]
     assert adapter.dump_python([Sync(), Halt(reason="done")]) == document

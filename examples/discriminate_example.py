@@ -233,7 +233,7 @@ def example_spectroscopy_with_magnitude():
             )
 
             # Store results
-            store("spectroscopy", "peak_detected", mode="average")
+            store("spectroscopy", "peak_detected")  # one value per sweep point
 
             # Wait for reset
             wait("qubit", duration="100us")

@@ -1,0 +1,24 @@
+{
+  "error": "directly inside an unrolled loop",
+  "document": {
+    "eq1_pulse": "1.0",
+    "channels": {},
+    "body": [
+      {
+        "unrolled": {
+          "axis": "q",
+          "values": [
+            "q1",
+            "q2"
+          ],
+          "bodies": [
+            [
+              "continue"
+            ],
+            []
+          ]
+        }
+      }
+    ]
+  }
+}

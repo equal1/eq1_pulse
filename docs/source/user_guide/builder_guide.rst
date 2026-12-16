@@ -248,6 +248,25 @@ Example:
     play("drive", pulse1)
     play("readout", pulse2)
 
+Strict Blocks
+~~~~~~~~~~~~~
+
+``strict()`` opens a block whose timing is exactly as written. The block's channels -- every
+channel an operation inside it uses -- start together, as after a barrier on all of them, and each
+channel's operations then run back to back. A consumer inserts no time inside the block, and
+refuses the document rather than add a gap:
+
+.. code-block:: python
+
+    with strict():
+        play("q1_readout_out", square_pulse(duration="2us", amplitude="50mV"))
+        wait("q1_readout_in", duration="200ns")
+        record("q1_readout_in", "iq", duration="1.6us", integration=full_integration())
+
+Anything may go inside. A consumer refuses what it cannot keep gapless, such as a branch whose
+paths differ in length. Strict blocks nest, and an inner one adds nothing to the outer. A strict
+block is neither a loop nor a branch: results stored inside it keep their axes.
+
 Wait for Trigger
 ~~~~~~~~~~~~~~~~
 
@@ -285,36 +304,44 @@ Example:
 DC Compensation
 ~~~~~~~~~~~~~~~
 
-The ``compensate_dc()`` function plays a square wave sized so the channel's accumulated
-(integrated) output returns to a zero average since the last reset. This is used to cancel out DC
-offset built up by asymmetric pulse sequences, which can otherwise saturate AC-coupled readout
-or drive lines over many shots:
+The ``compensate_dc()`` function plays, on each channel it names, a square wave sized so the
+channel's accumulated (integrated) output returns to a zero average since its last reset. This is
+used to cancel out DC offset built up by asymmetric pulse sequences, which can otherwise saturate
+AC-coupled readout or drive lines over many shots:
 
 .. code-block:: python
 
-    compensate_dc(channel, *, duration, max_amp=None, rise_time=None, fall_time=None)
+    compensate_dc(*channels, duration, max_amp=None, rise_time=None, fall_time=None)
 
 Parameters:
 
-* ``channel`` - The channel to compensate
-* ``duration`` - Duration of the compensation pulse, or :obj:`None` to reset the accumulator to
-  zero *without* playing anything
-* ``max_amp`` - Optional cap on the compensation pulse amplitude. If the ideal amplitude would
+* ``channels`` - The channels to compensate, at least one. They start aligned and end aligned, as
+  between two barriers on all of them; each is compensated from its own accumulator
+* ``duration`` - Duration of the compensation pulses; ``"auto"``, for each channel the shortest
+  duration on the target's grid within ``max_amp``, which it then needs; or ``"reset"`` to zero
+  the accumulators *without* playing anything, taking no time and aligning nothing
+* ``max_amp`` - Optional cap on each compensation pulse's amplitude. If the ideal amplitude would
   exceed it, only part of the accumulated area is compensated, leaving the rest for a later call
-* ``rise_time`` / ``fall_time`` - Optional linear ramps at the start/end of the pulse
+* ``rise_time`` / ``fall_time`` - Optional linear ramps at the start/end of each pulse
+
+Accumulation follows the executed path: a play in a branch not taken counts nothing, a play in a
+loop counts once per pass, and a compensation pulse never counts.
 
 Example:
 
 .. code-block:: python
 
     with build_sequence():
-        play("qubit", square_pulse(duration="200ns", amplitude="100mV"))
+        with repeat(1000, var="shot"):
+            compensate_dc("p1", "p2", duration="reset")
+            play("p1", square_pulse(duration="200ns", amplitude="100mV"))
+            play("p2", square_pulse(duration="300ns", amplitude="-40mV"))
 
-        # Bring the accumulated DC offset back to zero, capped at 150mV
-        compensate_dc("qubit", duration="200ns", max_amp="150mV")
+            # Bring both gates' accumulated DC offset back to zero, capped at 150mV
+            compensate_dc("p1", "p2", duration="200ns", max_amp="150mV")
 
-        # Elsewhere: reset the accumulator without playing anything
-        compensate_dc("qubit", duration=None)
+        # Or let the compiler pick the shortest duration within the cap
+        compensate_dc("p1", duration="auto", max_amp="150mV")
 
 Pulse Shapes
 ------------
@@ -493,17 +520,24 @@ Example:
 Step Pulse
 ~~~~~~~~~~
 
-Steps the channel to a new amplitude and leaves it there:
+Moves the channel to a new held level and leaves it there:
 
 .. code-block:: python
 
-    step_pulse(*, duration, amplitude)
+    step_pulse(*, duration, amplitude, ramp_time=None)
 
-The amplitude is reached instantaneously at the start -- there is no ramp. Unlike every other
-pulse, the level does **not** return to the previous base level afterwards: it persists past the
-end of the pulse and becomes the channel's new base level, which subsequent pulses on that
-channel are relative to. ``duration`` is how long the step occupies the channel, not how long the
-level lasts -- it exists only so the next operation on the channel is correctly ordered after
+``amplitude`` is the **absolute** level the channel holds afterwards, not a change from the level
+it holds now. Unlike every other pulse, the level does **not** return afterwards: it persists past
+the end of the pulse and becomes the channel's held level, which subsequent pulses on that channel
+are relative to. A channel holds 0 until its first step.
+
+Without ``ramp_time`` the level is reached instantaneously at the start. With it, the channel ramps
+linearly from the level it holds now to ``amplitude`` over ``ramp_time``. The starting level is
+never stated, so it may be swept or computed at run time. A ramp to zero is a step to amplitude 0
+with a ``ramp_time``.
+
+``duration`` is how long the step occupies the channel, ``ramp_time`` included, and not how long
+the level lasts. It exists only so the next operation on the channel is correctly ordered after
 this one.
 
 Example:
@@ -514,6 +548,9 @@ Example:
 
     # Move the DC bias to a new operating point and leave it there.
     pulse = step_pulse(duration="1us", amplitude="150mV")
+
+    # Ramp back to zero over 16 ns, from whatever level the channel holds.
+    back_to_zero = step_pulse(duration="16ns", amplitude=0, ramp_time="16ns")
 
 Digital Trigger Pulse
 ~~~~~~~~~~~~~~~~~~~~~
@@ -625,49 +662,65 @@ Example:
 
 The ``state`` variable will be :obj:`True` if the measurement exceeds the threshold.
 
+The source may also be a linear combination of records: sums and differences of recorded
+variables, each times or divided by a coefficient known before the run. A compiler folds the
+combination into each record's integration weights. Build it with :func:`~eq1_pulse.builder.expr`:
+
+.. code-block:: python
+
+    var_decl("a", "complex", unit="mV")
+    var_decl("b", "complex", unit="mV")
+    var_decl("state", "bool")
+
+    # ... record "a" and "b" ...
+
+    # Differential readout
+    discriminate("state", expr(var("a")) - var("b"), threshold="0.5mV")
+
+Any other source is refused when the document is checked: a product of two records, a function of
+one, or a coefficient that reads a variable.
+
 Trace Acquisition
 ~~~~~~~~~~~~~~~~~
 
-``record()`` accumulates a whole acquisition window down to one scalar value. ``trace()`` is its
-array-valued counterpart -- a repeated, continuous ``record()`` that keeps one entry per sample:
+``record()`` integrates a whole acquisition window down to one value in a variable. ``trace()``
+keeps the window's raw samples instead, and writes them straight into a result:
 
 .. code-block:: python
 
-    trace(channel, var, *, duration, integration=None, time_of_flight=None)
+    trace(channel, key, *, duration, time_of_flight=None, dtype="float", unit="V", mode=None, fold=())
 
-Because the result is array-valued, ``var`` must be declared with a ``shape`` sized to hold it
-(``var_decl(name, dtype, shape=(n_samples,))``, see `Declaring Variables`_ below), rather than the
-plain scalar declaration ``record()`` uses.
+There is no variable: no register holds a raw trace, so nothing in the program can read one. The
+result ``key`` has the axes of the enclosing loops that aren't folded, then ``sample``. The target
+sets the sample period, and so the number of samples. It reports the ``sample`` coordinates with the
+result: the time of each sample, measured from the start of the trace, which includes the time of
+flight and any offset at which the target opens its window.
 
-With no ``integration`` (the default), every sample is kept as-is -- the **raw ADC trace**. This is
-the mode used to inspect the unprocessed readout signal, most commonly to calibrate
-``time_of_flight`` (the delay between playing a readout pulse and the reflected signal arriving
-back at the ADC): capture a raw trace once, read the delay to the first real signal off of it, and
-pass that duration as ``time_of_flight`` to subsequent ``record()``/``trace()`` calls. It is also
-useful for other debug measurements where the demodulation reference is not yet known.
+* ``dtype`` is ``"float"`` for a channel with one input, or ``"complex"`` for one with two
+  (I + jQ). A target refuses a channel that doesn't match.
+* ``unit`` is a voltage, ``"V"`` or ``"mV"``; the consumer converts the hardware's units.
+* ``mode`` and ``fold`` work as for ``store()`` (see `Storing Results`_): ``mode`` is ``"last"`` or
+  ``"average"``, given exactly when ``fold`` names a loop.
+* ``time_of_flight`` is the delay from the start of the trace to the opening of its window;
+  :obj:`None` applies the channel's configured value.
 
-Passing ``full_integration()`` or ``demod_integration()`` applies that integration per-sample
-instead, same as ``record()`` would over each sample individually.
-
-Example:
+The main use is calibrating the time of flight: the delay between playing a readout pulse and its
+signal arriving at the input. Trace with no time of flight, average over shots, and read the delay
+to the signal's edge off the mean trace:
 
 .. code-block:: python
 
-    # Raw ADC trace, e.g. to calibrate time_of_flight
-    var_decl("raw_trace", "complex", shape=(1000,), unit="mV")
-    with build_sequence():
-        trace("readout", "raw_trace", duration="1us")
+    with build_document():
+        with repeat(500, var="shot"):
+            play("readout_drive", square_pulse(duration="1us", amplitude="50mV"))
+            trace("readout", "adc", duration="1us", time_of_flight="0ns", mode="average", fold=["shot"])
+            wait("readout_drive", duration="1us")  # let the resonator empty
 
-    # Once time_of_flight is known, apply it (and per-sample demod) on later acquisitions
-    var_decl("iq_trace", "complex", shape=(1000,), unit="mV")
-    with build_sequence():
-        trace(
-            "readout",
-            "iq_trace",
-            duration="1us",
-            integration=demod_integration(),
-            time_of_flight="148ns",
-        )
+Averaging raw samples needs the readout carrier at the same phase on every shot, or the shots cancel
+out. The format has no operation for that reset yet, so the target has to reset the carrier itself.
+
+``mode="last"`` keeps one shot instead, to see the noise. A target with one scope memory can keep
+only one trace key, and folds every loop around it.
 
 Variables
 ---------
@@ -774,7 +827,7 @@ the responsibility of whatever submits the program.
 
         set_frequency("q0_drive", ext("q0.f01"))
 
-        with repeat(var("n_shots")):
+        with repeat(var("n_shots"), var="shot"):
             play("q0_drive", square_pulse(duration="25ns", amplitude=ext("q0.pi_amp")))
 
 See ``examples/calibrated_rabi.py`` for a full sequence built from both kinds of late-bound value.
@@ -841,6 +894,9 @@ Logical:
 Functions:
 
 * ``abs(expr)`` — the one function with its own operator sugar, via Python's own ``abs()``
+* ``.real``, ``.imag`` and ``.conj()`` — the real part, the imaginary part and the complex
+  conjugate of a complex expression, as ``real``, ``imag`` and ``conj`` calls:
+  ``(expr(var("a")) - var("b")).real > 0``
 * ``call_expr_(function, *operands)`` — every
   :data:`~eq1_pulse.models.expressions.ExpressionFunction`, including ``abs``, is reachable
   through this one free function. A free function rather than an ``Expr`` method: a function
@@ -858,6 +914,8 @@ Functions:
 
 ``CallExpr`` validates the argument count against *function*'s arity -- ``"min"``/``"max"`` need
 at least 2, every other function exactly 1 -- and raises a validation error if it doesn't match.
+
+``real``, ``imag`` and ``abs`` of a complex value are real; ``conj`` and ``exp`` of one are complex.
 
 Example:
 
@@ -886,8 +944,12 @@ Example:
 
 Expressions are **recorded, never evaluated** by eq1_pulse:
 
-* No type or unit checking — an expression like ``ext("q0.f01") + var("state")`` (adding a
-  frequency and a boolean) is syntactically valid and serializes normally
+* Only complex values are type-checked. When a document is checked, an expression's type follows
+  the declarations of what it reads. An ordering comparison (``<``, ``<=``, ``>``, ``>=``), ``min``
+  or ``max`` on a complex value is refused, and so is a complex condition: compare its ``.real``,
+  its ``.imag`` or its ``abs()`` instead.
+* No unit checking — an expression like ``ext("q0.f01") + var("state")`` (adding a frequency and a
+  boolean) is valid and serializes normally
 * No simplification — ``x + 0`` serializes as a full binary expression, not as ``x``
 * No evaluation — the result of ``expr(var("a")) + 1`` is never computed by the builder
 
@@ -1039,7 +1101,7 @@ A transform is an expression over one or more sweeps, computed before the loop. 
     with for_(["p1", "p2"], [
         sweep("detuning") * ext("vg.m11") + ext("vg.o1"),
         sweep("detuning") * ext("vg.m21") + ext("vg.o2"),
-    ]):
+    ], axis="p1_p2"):
         play("gate_1", step_pulse(duration="100ns", amplitude=var("p1")))
         play("gate_2", step_pulse(duration="100ns", amplitude=var("p2")))
 
@@ -1268,7 +1330,7 @@ Execute a block a fixed number of times:
 
 .. code-block:: python
 
-    with repeat(count):
+    with repeat(count, var="shot"):
         # operations
 
 Example:
@@ -1276,7 +1338,7 @@ Example:
 .. code-block:: python
 
     with build_sequence() as seq:
-        with repeat(100):
+        with repeat(100, var="shot"):
             play("qubit", square_pulse(duration="50ns", amplitude="50mV"))
             wait("qubit", duration="50ns")
 
@@ -1318,22 +1380,39 @@ Example:
                 integration=demod_integration(),
             )
 
-Conditionals (``if_``)
-~~~~~~~~~~~~~~~~~~~~~~
+Conditionals (``if_``, ``elif_``, ``else_``)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Execute operations based on a condition:
+Run a block when a condition holds. An ``elif_`` or ``else_`` block directly after an ``if_``
+block gives the other paths:
 
 .. code-block:: python
 
     with if_(condition):
-        # operations if True
-
-    with if_(condition):
-        # operations if True
+        # operations if the condition holds
+    with elif_(other_condition):
+        # operations if it doesn't, but the other one does
     with else_():
-        # operations if False
+        # operations otherwise
 
-Example:
+A condition is a boolean variable or external constant, or an expression built with
+:func:`~eq1_pulse.builder.expr`: a comparison, or ``and_``/``or_``/``not_`` over conditions.
+Equality is spelled ``expr(a).eq(b)`` and ``expr(a).ne(b)``: ``==`` and ``!=`` compare the Python
+objects, so ``if_(expr(var("n")) == 0)`` is refused rather than read as a condition that is never
+true.
+
+On the wire an ``else`` is a field of the ``if``, and an ``elif`` is an ``if`` standing alone in
+the ``else`` of the one before:
+
+.. code-block:: text
+
+    {"if": {"cond": {"var": "state"}, "body": [...],
+            "else": [{"if": {"cond": {"var": "other"}, "body": [...], "else": [...]}}]}}
+
+Only the path taken takes time: a skipped body is not padded to the length of the other. A frame
+change inside a body happens only on the path it is written on.
+
+Example, active reset:
 
 .. code-block:: python
 
@@ -1355,27 +1434,100 @@ Example:
     )
 
     with if_("state"):
-        # Qubit was in |1>, apply correction
+        # Qubit was in |1>, flip it back
         play("qubit", square_pulse(duration="100ns", amplitude="50mV"))
     with else_():
-        # Qubit was in |0>, do nothing
-        pass
+        # Qubit was in |0>, wait as long
+        wait("qubit", duration="100ns")
+
+While Loops (``while_``)
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+Run a block while a condition holds, checked before each pass:
+
+.. code-block:: python
+
+    with while_(condition, axis="attempt", max_passes=3):
+        # operations
+
+``while_(True, ...)`` runs until a :func:`~eq1_pulse.builder.break_` leaves it. A ``while`` loop
+has no counter, so its axis name is required. In 1.0 every store inside a ``while`` folds it: its
+number of passes is known only at run time.
+
+``max_passes`` is a hard stop: the loop ends after that many passes, as if its condition had
+failed. It takes a literal, a parameter or an external constant. It gives a compiler a bound, for
+unrolling, padding and worst-case timing, and stops a program waiting forever on a condition that
+never fails. Without it the loop is unbounded, which is allowed: a compiler refuses the loop only
+where its target needs a bound.
+
+Example, repeat until success, at most three attempts:
+
+.. code-block:: python
+
+    var_decl("raw", "complex", unit="mV")
+    var_decl("ok", "bool")
+
+    with while_(True, axis="attempt", max_passes=3):
+        play("q1_drive", square_pulse(duration="40ns", amplitude="80mV"))
+        measure("q1_readout", result_var="raw", duration="1us", amplitude="30mV",
+                integration=demod_integration())
+        assign("ok", expr(var("raw")).real > 0.2)
+        with if_("ok"):
+            break_()
+
+Leaving a Loop (``break_``, ``continue_``)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``break_()`` leaves the innermost enclosing ``for_``, ``repeat`` or ``while_`` loop;
+``continue_()`` goes on to its next pass. Both are refused outside a loop, and directly inside an
+:func:`~eq1_pulse.builder.unrolled` loop, which is a Python loop: use Python's own ``break`` and
+``continue`` there. On the wire they are the bare tags ``"break"`` and ``"continue"``.
+
+A pass cut short stores nothing, so every store inside a loop that a ``break_`` or ``continue_``
+acts on must fold that loop. A ``break_`` in an inner loop doesn't affect the outer one.
 
 Storing Results
 ---------------
 
-The ``store()`` function saves measurement results:
+The ``store()`` function saves a variable's value as a result:
 
 .. code-block:: python
 
-    store(key, source, *, mode="last")
+    store(key, source, *, mode=None, fold=())
 
-Modes:
+Every loop enclosing the store is an axis of the result, outermost first, unless it is listed in
+``fold`` by its axis name. With nothing folded, each pass fills its own slot, chosen by the loop
+coordinates, and there is no ``mode``. When ``fold`` names a loop, ``mode`` must say how the folded
+loops are folded:
 
-* ``"last"`` - store the last value (default)
-* ``"average"`` - accumulate average
-* ``"count"`` - count occurrences
-* ``"trace"`` - store all values
+* ``"last"`` - the last value
+* ``"average"`` - the mean
+* ``"count"`` - the number of true values
+
+A ``mode`` without a ``fold``, or a ``fold`` without a ``mode``, is refused. A
+:func:`~eq1_pulse.builder.trace` writes its result directly, with the same ``mode`` and ``fold``
+rules (see `Trace Acquisition`_). A loop whose length is known only at run time must be folded, and so must a ``while`` loop and a loop a ``break_`` or ``continue_`` may
+leave early. A folded mean is over the passes that actually stored, not over the nominal count.
+
+One key may be stored on both paths of an ``if_``/``else_``: under a loop that is an axis, a key
+must be stored on every path, since a pass that doesn't store it would leave its slot unfilled.
+
+A condition that reads only parameters, external constants and literals is decided before the
+run, when the arguments are bound, so its two branches never meet in one run. Each is checked as if
+it were the only one: the stores of one key may differ between the branches, and a key stored on
+one branch alone is fine under any loop. That key is then missing from the results of a run that
+takes the other branch.
+
+.. code-block:: python
+
+    param_decl("averaged", "bool")
+
+    with repeat(1000, var="shot"):
+        ...
+        with if_(var("averaged")):
+            store("p", "s", mode="average", fold=["shot"])
+        with else_():
+            store("p", "s")  # every shot
 
 Example:
 
@@ -1392,7 +1544,7 @@ Example:
             amplitude="30mV",
             integration=full_integration(),
         )
-        store("rabi_data", "result", mode="average")
+        store("rabi_data", "result")  # one value per amplitude: the loop is an axis
 
 Advanced Patterns
 -----------------
@@ -1491,8 +1643,8 @@ Here's a complete Rabi oscillation experiment:
                 threshold="0.5mV"
             )
 
-            # Store result
-            store("rabi_amplitude", "state", mode="average")
+            # Store result: one value per amplitude (the loop is an axis of the result)
+            store("rabi_amplitude", "state")
 
             # Wait for qubit to relax
             wait("qubit", duration="10us")

@@ -23,7 +23,7 @@ class TestZippedIterationBasics:
             var_decl("i", "int")
             var_decl("j", "int")
 
-            with for_(["i", "j"], [[1, 2, 3], [10, 20, 30]]):
+            with for_(["i", "j"], [[1, 2, 3], [10, 20, 30]], axis="i_j"):
                 play("ch1", square_pulse(duration="10ns", amplitude="100mV"))
 
         # Should have 2 var_decls + for_
@@ -46,6 +46,7 @@ class TestZippedIterationBasics:
                     [10, 20, 30, 40, 50],  # 5 elements
                     [0, 90, 180, 270, 0],  # 5 elements
                 ],
+                axis="freq_amp_phase",
             ):
                 play("ch1", square_pulse(duration="100ns", amplitude="50mV"))
 
@@ -60,7 +61,7 @@ class TestZippedIterationBasics:
             var_decl("i", "int")
             var_decl("label", "int")
 
-            with for_(["i", "label"], [[0, 1, 2, 3, 4], [1, 2, 3, 4, 5]]):
+            with for_(["i", "label"], [[0, 1, 2, 3, 4], [1, 2, 3, 4, 5]], axis="i_label"):
                 play("ch1", square_pulse(duration="100ns", amplitude=var("label")))
 
         iter_obj = seq.items[2]
@@ -72,7 +73,7 @@ class TestZippedIterationBasics:
             for i in range(5):
                 var_decl(f"v{i}", "int")
 
-            with for_([f"v{i}" for i in range(5)], [range(10) for _ in range(5)]):
+            with for_([f"v{i}" for i in range(5)], [range(10) for _ in range(5)], axis="zipped"):
                 play("ch1", square_pulse(duration="100ns", amplitude="50mV"))
 
         iter_obj = seq.items[5]
@@ -97,7 +98,7 @@ class TestZippedIterationBasics:
             var_decl("freq", "float", unit="MHz")
             var_decl("amp", "float", unit="mV")
 
-            with for_(["freq", "amp"], [range(5), range(5)]):
+            with for_(["freq", "amp"], [range(5), range(5)], axis="freq_amp"):
                 play("ch1", square_pulse(duration="100ns", amplitude=var("amp")))
                 play("ch2", square_pulse(duration="50ns", amplitude="25mV"))
 
@@ -110,7 +111,7 @@ class TestZippedIterationBasics:
         """Test that using undeclared variable raises error."""
         with pytest.raises(RuntimeError, match="Variable 'undeclared' has not been declared"):
             with build_sequence():
-                with for_(["undeclared", "j"], [range(5), range(5)]):
+                with for_(["undeclared", "j"], [range(5), range(5)], axis="undeclared_j"):
                     play("ch1", square_pulse(duration="100ns", amplitude="50mV"))
 
     def test_zipped_iteration_json_serialization(self):
@@ -119,7 +120,7 @@ class TestZippedIterationBasics:
             var_decl("i", "int")
             var_decl("j", "int")
 
-            with for_(["i", "j"], [[0, 1, 2], [10, 20, 30]]):
+            with for_(["i", "j"], [[0, 1, 2], [10, 20, 30]], axis="i_j"):
                 play("ch1", square_pulse(duration="100ns", amplitude="50mV"))
 
         # Serialize to JSON and verify content
@@ -134,7 +135,7 @@ class TestZippedIterationBasics:
             var_decl("x", "float")
             var_decl("y", "float")
 
-            with for_(["x", "y"], [LinSpace(start=0, stop=1, num=5), LinSpace(start=10, stop=100, num=5)]):
+            with for_(["x", "y"], [LinSpace(start=0, stop=1, num=5), LinSpace(start=10, stop=100, num=5)], axis="x_y"):
                 play("ch1", square_pulse(duration="100ns", amplitude="50mV"))
 
         iter_obj = seq.items[2]
@@ -152,6 +153,7 @@ class TestZippedIterationBasics:
                     Range(start=0, stop=8, step=2),  # 5 elements: 0, 2, 4, 6, 8 (stop point included)
                     LinSpace(start=10, stop=100, num=5),  # 5 elements
                 ],
+                axis="i_amp",
             ):
                 play("ch1", square_pulse(duration="100ns", amplitude=var("amp")))
 
@@ -166,7 +168,7 @@ class TestZippedIterationBasics:
                 var_decl("j", "int")
 
                 # 2 variables but 3 iterables
-                with for_(["i", "j"], [range(5), range(5), range(5)]):
+                with for_(["i", "j"], [range(5), range(5), range(5)], axis="i_j"):
                     play("ch1", square_pulse(duration="100ns", amplitude="50mV"))
 
     def test_literal_indices_count_is_compared_against_the_other_lengths(self):
@@ -176,7 +178,7 @@ class TestZippedIterationBasics:
                 var_decl("i", "int")
                 var_decl("j", "int")
 
-                with for_(["i", "j"], [indices(5), range(3)]):
+                with for_(["i", "j"], [indices(5), range(3)], axis="i_j"):
                     play("ch1", square_pulse(duration="100ns", amplitude="50mV"))
 
     def test_matching_indices_count_is_accepted(self):
@@ -185,7 +187,7 @@ class TestZippedIterationBasics:
             var_decl("i", "int")
             var_decl("j", "int")
 
-            with for_(["i", "j"], [indices(3), range(3)]):
+            with for_(["i", "j"], [indices(3), range(3)], axis="i_j"):
                 play("ch1", square_pulse(duration="100ns", amplitude="50mV"))
 
         iter_obj = seq.items[2]
@@ -197,7 +199,7 @@ class TestZippedIterationBasics:
             var_decl("i", "int")
             var_decl("j", "int")
 
-            with for_(["i", "j"], range(0, 10, 2)):
+            with for_(["i", "j"], range(0, 10, 2), axis="i_j"):
                 play("ch1", square_pulse(duration="100ns", amplitude="50mV"))
 
         iter_obj = seq.items[2]
@@ -216,8 +218,8 @@ class TestZippedIterationBasics:
             var_decl("i", "int")
             var_decl("j", "int")
 
-            with repeat(2):
-                with for_(["i", "j"], [range(3), range(3)]):
+            with repeat(2, var="shot"):
+                with for_(["i", "j"], [range(3), range(3)], axis="i_j"):
                     play("ch1", square_pulse(duration="100ns", amplitude="50mV"))
 
         # Should have var_decl + var_decl + repeat
@@ -229,7 +231,7 @@ class TestZippedIterationBasics:
             var_decl("i", "int")
             var_decl("j", "int")
 
-            with for_(["i", "j"], [[0, 1, 2], [10, 20, 30]]):
+            with for_(["i", "j"], [[0, 1, 2], [10, 20, 30]], axis="i_j"):
                 play("ch1", square_pulse(duration="100ns", amplitude="50mV"))
 
         dumped = seq.model_dump()

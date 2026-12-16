@@ -23,42 +23,42 @@ from eq1_pulse.models.sequence import Conditional, Iteration, OpSequence, Repeti
 def test_repetition_count_accepts_expression():
     """``RepetitionBase.count`` accepts an ``Expression``, like the rest of the widened fields."""
     count = BinaryExpr(binary_op="+", lhs=SymbolExpr(symbol=VariableRef("n")), rhs=LiteralExpr(value=1))
-    rep = Repetition(count=count, body=OpSequence([]))
+    rep = Repetition(var="i", count=count, body=OpSequence([]))
     assert isinstance(rep.count, BinaryExpr)
 
 
 def test_conditional_accepts_bare_symbol_ref():
-    """``ConditionalBase.var`` still accepts a bare ``SymbolRef``, the pre-widening form."""
-    cond = Conditional(var=VariableRef("flag"), body=OpSequence([]))
-    assert isinstance(cond.var, VariableRef)
+    """``ConditionalBase.cond`` still accepts a bare ``SymbolRef``, the pre-widening form."""
+    cond = Conditional(cond=VariableRef("flag"), body=OpSequence([]))
+    assert isinstance(cond.cond, VariableRef)
 
-    cond = Conditional(var=ExternalRef("q0.flag"), body=OpSequence([]))
-    assert isinstance(cond.var, ExternalRef)
+    cond = Conditional(cond=ExternalRef("q0.flag"), body=OpSequence([]))
+    assert isinstance(cond.cond, ExternalRef)
 
 
 def test_conditional_accepts_compare_expr():
-    """``ConditionalBase.var`` accepts a ``CompareExpr``."""
+    """``ConditionalBase.cond`` accepts a ``CompareExpr``."""
     predicate = CompareExpr(compare_op=">", lhs=SymbolExpr(symbol=VariableRef("x")), rhs=LiteralExpr(value=1))
-    cond = Conditional(var=predicate, body=OpSequence([]))
-    assert isinstance(cond.var, CompareExpr)
+    cond = Conditional(cond=predicate, body=OpSequence([]))
+    assert isinstance(cond.cond, CompareExpr)
 
 
 def test_conditional_accepts_logical_expr():
-    """``ConditionalBase.var`` accepts a ``LogicalExpr``."""
+    """``ConditionalBase.cond`` accepts a ``LogicalExpr``."""
     predicate = LogicalExpr(
         logical_op="and",
         lhs=CompareExpr(compare_op="<", lhs=SymbolExpr(symbol=VariableRef("x")), rhs=LiteralExpr(value=1)),
         rhs=SymbolExpr(symbol=VariableRef("flag")),
     )
-    cond = Conditional(var=predicate, body=OpSequence([]))
-    assert isinstance(cond.var, LogicalExpr)
+    cond = Conditional(cond=predicate, body=OpSequence([]))
+    assert isinstance(cond.cond, LogicalExpr)
 
 
 def test_conditional_accepts_not_expr():
-    """``ConditionalBase.var`` accepts a ``NotExpr``."""
+    """``ConditionalBase.cond`` accepts a ``NotExpr``."""
     predicate = NotExpr(not_op="not", rhs=SymbolExpr(symbol=VariableRef("flag")))
-    cond = Conditional(var=predicate, body=OpSequence([]))
-    assert isinstance(cond.var, NotExpr)
+    cond = Conditional(cond=predicate, body=OpSequence([]))
+    assert isinstance(cond.cond, NotExpr)
 
 
 @pytest.mark.parametrize(
@@ -71,9 +71,9 @@ def test_conditional_accepts_not_expr():
     ],
 )
 def test_conditional_rejects_arithmetic_expressions(node: Any):
-    """``ConditionalBase.var`` rejects an arithmetic node, naming what was passed."""
+    """``ConditionalBase.cond`` rejects an arithmetic node, naming what was passed."""
     with pytest.raises(ValidationError, match="is not a predicate"):
-        Conditional(var=node, body=OpSequence([]))
+        Conditional(cond=node, body=OpSequence([]))
 
 
 def test_iteration_accepts_bare_sweep_reference():

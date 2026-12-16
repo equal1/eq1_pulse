@@ -1,0 +1,47 @@
+{
+  "error": "compares a complex value",
+  "document": {
+    "eq1_pulse": "1.0",
+    "channels": {},
+    "body": [
+      {
+        "var_decl": {
+          "dtype": "complex",
+          "unit": "mV",
+          "name": "a"
+        }
+      },
+      {
+        "var_decl": {
+          "dtype": "complex",
+          "unit": "mV",
+          "name": "b"
+        }
+      },
+      {
+        "var_decl": {
+          "dtype": "bool",
+          "name": "s"
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "compare_op": {
+              "op": ">",
+              "lhs": {
+                "symbol": {
+                  "var": "a"
+                }
+              },
+              "rhs": {
+                "value": 0.1
+              }
+            }
+          },
+          "body": []
+        }
+      }
+    ]
+  }
+}

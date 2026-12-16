@@ -57,7 +57,7 @@ SEQUENCE_OPERATIONS = {
     "shift_phase": lambda: shift_phase("q", "45deg"),
     "record": lambda: record("q", "raw", duration="1us", integration=full_integration()),
     "discriminate": lambda: discriminate("flag", "raw", threshold="0.5mV"),
-    "store": lambda: store("key", "raw", mode="average"),
+    "store": lambda: store("key", "raw"),
     "measure": lambda: measure(
         "q", result_var="raw", duration="1us", amplitude="30mV", integration=demod_integration()
     ),
@@ -80,7 +80,7 @@ def _sequence_context(kind: str):
             case "top_level":
                 yield
             case "repeat":
-                with repeat(2):
+                with repeat(2, var="shot"):
                     yield
             case "for_":
                 with for_("sweep", range(0, 10, 2)):

@@ -1,0 +1,34 @@
+{
+  "error": "mode",
+  "document": {
+    "eq1_pulse": "1.0",
+    "channels": {
+      "ro": {
+        "direction": "in"
+      }
+    },
+    "body": [
+      {
+        "repeat": {
+          "count": 10,
+          "var": "shot",
+          "body": [
+            {
+              "trace": {
+                "channel": "ro",
+                "key": "adc",
+                "duration": {
+                  "us": 1
+                },
+                "mode": "count",
+                "fold": [
+                  "shot"
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

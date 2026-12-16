@@ -77,14 +77,14 @@ def test_schedule_conditional():
     op = Play(channel="chan1", pulse=SquarePulse(duration=Duration(ns=100), amplitude=Amplitude(V=1.0)))
     schedule.add_op(op, name="op1")
 
-    conditional = SchedConditional(var=VariableRef("x"), body=schedule)
+    conditional = SchedConditional(cond=VariableRef("x"), body=schedule)
 
     outer_schedule = Schedule()
     outer_schedule.add_op(conditional, name="if_block")
 
     assert len(outer_schedule.items) == 1
     assert isinstance(outer_schedule.items[0].op, SchedConditional)
-    assert outer_schedule.items[0].op.var == "x"
+    assert outer_schedule.items[0].op.cond == "x"
 
 
 def test_schedule_conditional_list():
@@ -93,7 +93,7 @@ def test_schedule_conditional_list():
         [
             Schedule.op(
                 SchedConditional(
-                    var=VariableRef("x"),
+                    cond=VariableRef("x"),
                     body=[
                         Schedule.op(
                             Play(
@@ -110,7 +110,7 @@ def test_schedule_conditional_list():
 
     assert len(schedule.items) == 1
     assert isinstance(schedule.items[0].op, SchedConditional)
-    assert schedule.items[0].op.var == "x"
+    assert schedule.items[0].op.cond == "x"
     assert len(schedule.items[0].op.body) == 1
     assert isinstance(schedule.items[0].op.body[0].op, Play)
     assert schedule.items[0].op.body[0].op.channel == "chan1"
@@ -120,7 +120,7 @@ def test_schedule_conditional_list():
             "name": "if_block",
             "op": {
                 "if": {
-                    "var": {"var": "x"},
+                    "cond": {"var": "x"},
                     "body": [
                         {
                             "op": {

@@ -82,6 +82,7 @@ class TestRangeConversion:
                     range(0, 10, 2),  # [0, 2, 4, 6, 8]
                     range(10, 0, -2),  # [10, 8, 6, 4, 2]
                 ],
+                axis="i_j",
             ):
                 play("ch1", square_pulse(duration="100ns", amplitude="50mV"))
 
@@ -132,6 +133,7 @@ class TestRangeConversion:
                     range(0, 10, 2),  # Should convert to Range
                     [10, 20, 30, 40, 50],  # Plain list (becomes numpy array in model)
                 ],
+                axis="i_amp",
             ):
                 play("ch1", square_pulse(duration="100ns", amplitude="50mV"))
 

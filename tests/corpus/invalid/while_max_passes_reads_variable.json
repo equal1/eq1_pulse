@@ -1,0 +1,50 @@
+{
+  "error": "max_passes reads a variable",
+  "document": {
+    "eq1_pulse": "1.0",
+    "channels": {
+      "ro": {
+        "direction": "in"
+      }
+    },
+    "body": [
+      {
+        "var_decl": {
+          "dtype": "bool",
+          "name": "s"
+        }
+      },
+      {
+        "var_decl": {
+          "dtype": "int",
+          "name": "n"
+        }
+      },
+      {
+        "while": {
+          "cond": {
+            "var": "s"
+          },
+          "axis": "attempt",
+          "max_passes": {
+            "var": "n"
+          },
+          "body": [
+            {
+              "record": {
+                "channel": "ro",
+                "var": "s",
+                "duration": {
+                  "us": 1
+                },
+                "integration": {
+                  "integration_type": "full"
+                }
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

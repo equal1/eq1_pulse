@@ -527,6 +527,31 @@ def test_step_pulse_requires_amplitude():
         StepPulse(duration=Duration(s=1e-6))  # type: ignore[call-arg]
 
 
+def test_step_pulse_ramp_round_trips():
+    """A ramp to a held level is a step with a ramp_time, written only when given."""
+    pulse = StepPulse(duration=Duration(ns=40), amplitude=Amplitude(V=0.0), ramp_time=Duration(ns=16))
+    wire = pulse.model_dump_json()
+    assert wire == '{"pulse_type":"step","duration":{"ns":40},"amplitude":{"V":0.0},"ramp_time":{"ns":16}}'
+    assert TypeAdapter(PulseType).validate_json(wire) == pulse
+
+
+def test_step_pulse_ramp_time_may_equal_duration():
+    """The ramp may fill the whole pulse."""
+    StepPulse(duration=Duration(ns=16), amplitude=Amplitude(V=0.1), ramp_time=Duration(ns=16))
+
+
+def test_step_pulse_ramp_time_may_not_exceed_duration():
+    """The ramp is part of the duration."""
+    with pytest.raises(ValidationError, match="ramp_time"):
+        StepPulse(duration=Duration(ns=10), amplitude=Amplitude(V=0.1), ramp_time=Duration(ns=16))
+
+
+def test_step_pulse_ramp_to_a_run_time_level():
+    """The level may be a run-time value; the start is always the level the channel holds."""
+    pulse = StepPulse(duration=Duration(ns=40), amplitude={"var": "v"}, ramp_time=Duration(ns=20))
+    assert pulse.model_dump(mode="json")["amplitude"] == {"var": "v"}
+
+
 def test_digital_trigger_pulse_creation():
     """Test creating a digital trigger pulse with basic parameters."""
     pulse = DigitalTriggerPulse(duration=Duration(s=1e-7))

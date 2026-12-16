@@ -110,7 +110,9 @@ identity rather than a stateful frame instance.
 
 ```python
 from quantify_scheduler.operations.pulse_library import (
-    ShiftClockPhase, ResetClockPhase, SetClockFrequency,
+    ShiftClockPhase,
+    ResetClockPhase,
+    SetClockFrequency,
 )
 
 sched.add(ShiftClockPhase(phase_shift=45, clock="q0.ge"))  # degrees
@@ -168,13 +170,11 @@ from laboneq.dsl.calibration import SignalCalibration, Oscillator
 from laboneq.dsl.enums import ModulationType
 
 cal = SignalCalibration(
-    oscillator=Oscillator(uid="q0_ge_osc", frequency=100e6,
-                          modulation_type=ModulationType.HARDWARE),
+    oscillator=Oscillator(uid="q0_ge_osc", frequency=100e6, modulation_type=ModulationType.HARDWARE),
 )
 # or software modulation with an explicit LO:
 cal = SignalCalibration(
-    oscillator=Oscillator(uid="q0_ge_osc", frequency=100e6,
-                          modulation_type=ModulationType.SOFTWARE),
+    oscillator=Oscillator(uid="q0_ge_osc", frequency=100e6, modulation_type=ModulationType.SOFTWARE),
     local_oscillator=Oscillator(uid="q0_ge_lo", frequency=5.0e9),
 )
 ```

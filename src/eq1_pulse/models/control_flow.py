@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Sized
+from enum import StrEnum
 from typing import Annotated, Literal, Self
 
 from pydantic import (
@@ -14,10 +15,23 @@ from pydantic import (
 
 from .base_models import LeanModel
 from .basic_types import LinSpace, OpBase, Range
+from .identifier_str import IdentifierStr
 from .nd_array import NumpyIterableArray
 from .reference_types import ExternalRef, VariableRef, VarName
+from .schema_marks import stage
 
-__all__ = "ConditionalBase", "IterationBase", "RepetitionBase"
+__all__ = (
+    "Break",
+    "ConditionalBase",
+    "Continue",
+    "IterationBase",
+    "LoopOrder",
+    "RepetitionBase",
+    "StrictBase",
+    "UnrolledBase",
+    "UnrolledValue",
+    "WhileBase",
+)
 
 
 class SequenceBase[ItemT](RootModel[list[ItemT]]):
@@ -81,8 +95,39 @@ class RepetitionBase[BodyT](OpBase):
     The literal branch keeps its ``ge=0`` constraint; there is nothing to constrain on the symbol
     branch, which is the "declare, never enforce" split every other symbol value follows.
     """
+    var: VarName | None = None
+    """The loop's counter: an integer variable running from 0 to ``count - 1``, declared by the loop.
+
+    Required in a sequence (:class:`~.sequence.Repetition`): every loop has a name, because every
+    loop is an axis of each result stored inside it unless the store folds it.
+    """
+    axis: IdentifierStr | None = None
+    """The name of the loop's axis in results stored inside it; :attr:`var` when not given."""
     body: BodyT
     """The sequence of operations to repeat."""
+
+
+class StrictBase[BodyT](OpBase):
+    """A block whose timing is exactly as written: no gaps, an aligned start.
+
+    The block's channels -- every channel an operation inside it uses -- start together, as after a
+    barrier on all of them. From there each channel's operations run back to back, as written: a
+    consumer inserts no time inside the block, and moves nothing into it or out of it. A consumer
+    that cannot keep this -- a branch whose paths differ in length, a run-time computation that
+    takes time, a loop whose passes need set-up -- refuses the document, naming the block, the
+    channel and the operation; it never adds a gap silently.
+
+    Any operation may sit inside, a nested strict block included, which adds nothing to the outer
+    one. The block is neither a loop nor a branch: results stored inside it keep their axes.
+
+    :ivar op_type: Operation type, always "strict" -- the sole key of its wire object
+    :ivar body: The operations timed strictly
+    """
+
+    op_type: Literal["strict"] = "strict"
+    """The type discriminator, always "strict"."""
+    body: BodyT
+    """The operations timed strictly."""
 
 
 class Indices(LeanModel):
@@ -121,6 +166,16 @@ def _known_length(item: IterableSequence) -> int | None:
     return len(item) if isinstance(item, Sized) else None
 
 
+class LoopOrder(StrEnum):
+    """The order a ``for`` loop visits its items in."""
+
+    Linear = "linear"
+    Zigzag = "zigzag"
+
+
+type LoopOrderLike = LoopOrder | Literal["linear", "zigzag"]
+
+
 class IterationBase[BodyT](OpBase):
     """Base class for iteration over a sequence of operations.
 
@@ -144,6 +199,22 @@ class IterationBase[BodyT](OpBase):
     It can be a single iterable or a list of iterables when iterating
     over multiple variables simultaneously.
     """
+    axis: IdentifierStr | None = None
+    """The name of the loop's axis in results stored inside it.
+
+    Defaults to the loop variable; required when the loop zips several variables, which have no
+    single name.
+    """
+    order: LoopOrder = LoopOrder.Linear
+    """The order the items are visited in: ``linear``, or ``zigzag`` (``0, N-1, 1, N-2, ...``).
+
+    Order belongs to execution. Results are stored in grid order whatever the order: the consumer
+    records each axis's order and puts a zigzag axis back on the grid.
+    """
+    unroll: bool = False
+    """Unroll the loop at compile time: one copy of the body per item, each seeing its item as a
+    constant. The items are then compile-stage, so changing them recompiles. The loop is still an
+    ordinary axis."""
 
     body: BodyT
     """The sequence of operations to execute in each iteration."""
@@ -164,49 +235,208 @@ class IterationBase[BodyT](OpBase):
             lengths = [length for item in self.items if (length := _known_length(item)) is not None]
             if lengths and not all(length == lengths[0] for length in lengths[1:]):
                 raise ValueError("All 'items' must have the same length.")
+            if len(self.var) > 1 and self.axis is None:
+                raise ValueError("A loop over several variables has no single name: give it an 'axis'.")
         else:
             if isinstance(self.items, list):
                 raise ValueError("Both 'var' and 'items' must be lists or both must be single values.")
         return self
 
+    @property
+    def axis_name(self) -> str:
+        """The loop's axis name: :attr:`axis`, or the single loop variable's name."""
+        if self.axis is not None:
+            return self.axis
+        var = self.var[0] if isinstance(self.var, list) else self.var
+        return var.var
+
+
+type UnrolledValue = str | int | float | bool
+"""A coordinate of an unrolled axis: any JSON scalar, so a channel name or a qubit label will do."""
+
+
+class UnrolledBase[BodyT](OpBase):
+    """A Python loop the builder unrolled, kept as one axis: one body per value, run in order.
+
+    Written with :func:`~eq1_pulse.builder.unrolled`::
+
+        for q in unrolled("qubit", ["q1", "q2"]):
+            ...
+
+    Each body is one pass. The bodies may differ in structure -- each copy names its own channels,
+    say -- which a ``for`` loop's single body cannot. A result key stored in every body has the
+    axis; a key stored in exactly one body does not; a key stored in some bodies but not all is
+    refused.
+
+    :ivar op_type: Operation type, always "unrolled" -- the sole key of its wire object
+    :ivar axis: The axis name
+    :ivar values: The coordinates, one per body
+    :ivar bodies: The bodies, one per value
+    """
+
+    op_type: Literal["unrolled"] = "unrolled"
+    """The type discriminator, always "unrolled"."""
+    axis: IdentifierStr
+    """The axis name."""
+    values: list[UnrolledValue]
+    """The axis's coordinates, one per body, all different."""
+    bodies: list[BodyT]
+    """The bodies, one per value, run in order."""
+
+    @model_validator(mode="after")
+    def _validate_values_vs_bodies(self) -> Self:
+        if not self.values:
+            raise ValueError("An unrolled loop needs at least one value.")
+        if len(self.values) != len(self.bodies):
+            raise ValueError(
+                f"An unrolled loop needs one body per value: {len(self.values)} value(s), {len(self.bodies)} body(ies)."
+            )
+        if len({(type(value), value) for value in self.values}) != len(self.values):
+            raise ValueError(f"An unrolled loop's values must all differ: {self.values!r}")
+        return self
+
+
+def _is_predicate(cond: object) -> bool:
+    """Whether *cond* is a condition: ``true``/``false``, a symbol, a comparison or a connective."""
+    if isinstance(cond, bool):
+        return True
+    if isinstance(cond, LiteralExpr):
+        return isinstance(cond.value, bool)
+    if isinstance(cond, SymbolExpr):
+        return True
+    return isinstance(cond, VariableRef | ExternalRef | CompareExpr | NotExpr | LogicalExpr)
+
 
 class ConditionalBase[BodyT](OpBase):
-    """Base class for conditional sequence of operations.
+    """Base class for a conditional: a body run when a condition holds, and an optional ``else``.
+
+    Wire form: ``{"if": {"cond": ..., "body": [...], "else": [...]}}``. An ``elif`` is an ``if``
+    standing alone in the ``else`` body, which is what :func:`~eq1_pulse.builder.elif_` writes.
+
+    Only the path taken takes time: a skipped body is not padded (time saving is the default). A
+    frame change inside a body happens only on the path it is written on.
 
     :ivar op_type: Operation type, always "if" -- the sole key of its wire object
-    :ivar var: The predicate for the condition: a symbol, a comparison, or a boolean connective.
-    :ivar body: The sequence of operations to execute if the condition is met
+    :ivar cond: The condition: a symbol, a comparison, a boolean connective, or a literal boolean
+    :ivar body: The operations run when the condition holds
+    :ivar else_: The operations run when it does not, ``"else"`` on the wire; none by default
     """
+
+    model_config = ConfigDict(validate_by_name=True, validate_by_alias=True, serialize_by_alias=True)
 
     op_type: Literal["if"] = "if"
     """The type discriminator, always "if"."""
-    var: ValueRef
-    """The predicate for the condition.
+    cond: bool | ValueRef
+    """The condition.
 
     Typed as :data:`~.expressions.ValueRef` like every other widened field, but restricted by
-    :meth:`_validate_predicate` to what is actually a predicate: a symbol, a comparison, or a
-    boolean connective. An arithmetic node types the same as the rest of the union but is not a
-    condition, so it is rejected here instead of at the framework that would otherwise have to
-    reject it after the fact.
+    :meth:`_validate_predicate` to what is actually a condition: a symbol, a comparison, a boolean
+    connective, or a literal boolean. An arithmetic node types the same as the rest of the union but
+    is not a condition, so it is rejected here instead of at the framework that would otherwise have
+    to reject it after the fact. Whether a symbol is a *boolean* is checked against the declarations
+    by :class:`~.document.Document`.
     """
     body: BodyT
-    """The sequence of operations to execute if the condition is met."""
+    """The operations run when the condition holds."""
+    else_: BodyT | None = Field(default=None, alias="else")
+    """The operations run when the condition does not hold; ``"else"`` on the wire."""
 
     @model_validator(mode="after")
     def _validate_predicate(self) -> Self:
-        if isinstance(self.var, VariableRef | ExternalRef | CompareExpr | NotExpr | LogicalExpr):
+        if _is_predicate(self.cond):
             return self
         raise ValueError(
-            f"if_(): {self.var!r} is not a predicate -- expected a symbol reference, a comparison, "
-            "or a boolean connective, not an arithmetic expression"
+            f"if_(): {self.cond!r} is not a predicate -- expected a symbol reference, a comparison, "
+            "a boolean connective or a literal boolean, not an arithmetic expression"
         )
+
+
+class WhileBase[BodyT](OpBase):
+    """A loop run while its condition holds, checked before each pass.
+
+    Wire form: ``{"while": {"cond": ..., "axis": "attempt", "max_passes": 3, "body": [...]}}``.
+    ``while True`` is ``"cond": true``, left by a ``break``.
+
+    The loop has no counter. It is an axis of the results stored inside it, named by :attr:`axis`,
+    and in 1.0 every store inside it folds that axis: its number of passes is known only at run
+    time.
+
+    Its duration has no upper bound unless :attr:`max_passes` gives one, and needs none: a compiler
+    refuses the loop only where its target needs a bound and none is stated.
+
+    :ivar op_type: Operation type, always "while" -- the sole key of its wire object
+    :ivar cond: The condition, checked before each pass
+    :ivar axis: The loop's axis name, required: the loop has no variable to name it
+    :ivar max_passes: The most passes the loop runs, if given
+    :ivar body: The operations run on each pass
+    """
+
+    op_type: Literal["while"] = "while"
+    """The type discriminator, always "while"."""
+    cond: bool | ValueRef
+    """The condition, checked before each pass; restricted as :attr:`ConditionalBase.cond` is."""
+    axis: IdentifierStr
+    """The name of the loop's axis in results stored inside it, which always fold it in 1.0."""
+    max_passes: Annotated[Annotated[int, Field(ge=1)] | ValueRef | None, stage("bind")] = None
+    """A hard stop: the loop ends after this many passes, as if its condition had failed.
+
+    A literal, or a value known before the run (a parameter or an external constant): a document
+    refuses one that reads a variable, a loop variable or a sweep, and the schema marks it ``bind``.
+    It gives a compiler a bound for unrolling, padding and worst-case timing, and keeps a program
+    from waiting forever on a condition that never fails. Without it the loop is unbounded.
+    """
+    body: BodyT
+    """The operations run on each pass."""
+
+    @model_validator(mode="after")
+    def _validate_predicate(self) -> Self:
+        if _is_predicate(self.cond):
+            return self
+        raise ValueError(
+            f"while_(): {self.cond!r} is not a predicate -- expected a symbol reference, a comparison, "
+            "a boolean connective or a literal boolean, not an arithmetic expression"
+        )
+
+
+class Break(OpBase):
+    """Leave the innermost enclosing ``for``, ``repeat`` or ``while`` loop.
+
+    Wire form: the bare tag ``"break"``. Refused outside a loop, and directly inside an
+    ``unrolled`` (a loop the builder unrolled, left with Python's own ``break``). Every store
+    inside the loop it leaves folds that loop: a pass it cuts short stores nothing.
+    """
+
+    op_type: Literal["break"] = "break"
+    """The type discriminator, always "break"."""
+
+
+class Continue(OpBase):
+    """Go on to the next pass of the innermost enclosing ``for``, ``repeat`` or ``while`` loop.
+
+    Wire form: the bare tag ``"continue"``. Refused where :class:`Break` is, and, like it, makes
+    every store inside its loop fold that loop.
+    """
+
+    op_type: Literal["continue"] = "continue"
+    """The type discriminator, always "continue"."""
 
 
 # Deferred: this module is reachable (via `data_ops` -> `pulse_types`) before `expressions` has
 # finished defining `ValueRef`, so importing it at the top would recurse back through that edge.
-from .expressions import CompareExpr, LogicalExpr, NotExpr, SweepSource, ValueRef  # noqa: E402
+from .expressions import (  # noqa: E402
+    CompareExpr,
+    LiteralExpr,
+    LogicalExpr,
+    NotExpr,
+    SweepSource,
+    SymbolExpr,
+    ValueRef,
+)
 
 Indices.model_rebuild()
 RepetitionBase.model_rebuild()
+StrictBase.model_rebuild()
+UnrolledBase.model_rebuild()
 IterationBase.model_rebuild()
 ConditionalBase.model_rebuild()
+WhileBase.model_rebuild()

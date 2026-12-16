@@ -200,7 +200,7 @@ class TestValidateOrPassThrough:
         with build_sequence():
             var_decl("outer_var", "int")
 
-            with repeat(5):
+            with repeat(5, var="shot"):
                 result = _validate_or_pass_through("outer_var", param_name="test", context="test()")
                 assert isinstance(result, VariableRef)
                 assert result.var == "outer_var"

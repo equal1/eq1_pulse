@@ -52,7 +52,6 @@ from eq1_pulse.models import (
     Barrier,
     CompensateDC,
     Conditional,
-    DemodIntegration,
     DigitalTriggerPulse,
     Discriminate,
     Duration,
@@ -260,6 +259,13 @@ class TestStepAndTriggerPulses:
         assert isinstance(pulse, StepPulse)
         assert pulse.duration == Duration("1us")
         assert pulse.amplitude == Amplitude("150mV")
+        assert pulse.ramp_time is None
+
+    def test_step_pulse_ramp_to_zero(self):
+        """A ramp to zero: a step to amplitude 0 with a ramp_time."""
+        pulse = step_pulse(duration="16ns", amplitude=0, ramp_time="16ns")
+        assert pulse.ramp_time == Duration("16ns")
+        assert pulse.amplitude == Amplitude(0)
 
     def test_trigger_pulse(self):
         """Test trigger_pulse happy path."""
@@ -329,7 +335,7 @@ class TestControlFlow:
     def test_repeat(self):
         """Test repeat loop."""
         with build_sequence() as seq:
-            with repeat(10):
+            with repeat(10, var="shot"):
                 play("ch1", square_pulse(duration="10us", amplitude="100mV"))
 
         assert len(seq.items) == 1
@@ -341,7 +347,7 @@ class TestControlFlow:
         """Test repeat loop with a variable count."""
         with build_sequence() as seq:
             var_decl("n", "int")
-            with repeat(var("n")):
+            with repeat(var("n"), var="shot"):
                 play("ch1", square_pulse(duration="10us", amplitude="100mV"))
 
         assert len(seq.items) == 2
@@ -376,7 +382,7 @@ class TestControlFlow:
         with build_sequence() as seq:
             var_decl("i", "int")
             var_decl("result", "bool")
-            with repeat(5):
+            with repeat(5, var="shot"):
                 with for_("i", range(10)):
                     with if_("result"):
                         play("ch1", square_pulse(duration="10us", amplitude="100mV"))
@@ -679,41 +685,39 @@ class TestTraceAndCompensateDC:
     """Tests for trace() and compensate_dc()."""
 
     def test_trace_raw_adc(self):
-        """Test trace() with no integration -- the raw ADC trace mode."""
+        """trace() writes the result it names, with no variable."""
         with build_sequence() as seq:
-            var_decl("raw_trace", "complex", shape=(1000,), unit="mV")
-            trace("readout", "raw_trace", duration="1us")
+            trace("readout", "adc", duration="1us")
 
-        assert len(seq.items) == 2
-        assert isinstance(seq.items[1], Trace)
-        assert seq.items[1].integration is None
+        assert len(seq.items) == 1
+        op = seq.items[0]
+        assert isinstance(op, Trace)
+        assert (op.key, op.dtype, op.unit, op.mode, op.fold) == ("adc", "float", "V", None, [])
 
     def test_trace_with_time_of_flight(self):
         """Test trace() with a time_of_flight delay, e.g. determined via a prior raw trace."""
         with build_sequence() as seq:
-            var_decl("raw_trace", "complex", shape=(1000,), unit="mV")
-            trace("readout", "raw_trace", duration="1us", time_of_flight="140ns")
+            trace("readout", "adc", duration="1us", time_of_flight="140ns")
 
-        assert isinstance(seq.items[1], Trace)
-        assert seq.items[1].time_of_flight == Duration("140ns")
+        assert isinstance(seq.items[0], Trace)
+        assert seq.items[0].time_of_flight == Duration("140ns")
 
-    def test_trace_with_integration(self):
-        """Test trace() with full/demod integration applied per-sample."""
+    def test_trace_averaged_over_shots(self):
+        """A trace folds its loops as a store does."""
         with build_sequence() as seq:
-            var_decl("iq_trace", "complex", shape=(500,), unit="mV")
-            trace("readout", "iq_trace", duration="1us", integration=demod_integration())
+            with repeat(500, var="shot"):
+                trace("readout", "adc", duration="1us", dtype="complex", unit="mV", mode="average", fold=["shot"])
 
-        assert isinstance(seq.items[1], Trace)
-        assert isinstance(seq.items[1].integration, DemodIntegration)
+        loop = seq.items[0]
+        assert isinstance(loop, Repetition)
+        op = loop.body.items[0]
+        assert isinstance(op, Trace)
+        assert (op.dtype, op.unit, op.mode, op.fold) == ("complex", "mV", "average", ["shot"])
 
     def test_trace_outside_context_raises_error(self):
-        """Test that trace() outside a sequence context raises RuntimeError.
-
-        Note: trace() validates the variable reference first, so it fails on the undeclared
-        variable before checking for context -- same ordering as record() (see TestErrorHandling).
-        """
-        with pytest.raises(RuntimeError, match="Variable 'raw_trace' has not been declared"):
-            trace("readout", "raw_trace", duration="1us")
+        """Test that trace() outside a sequence context raises RuntimeError."""
+        with pytest.raises(RuntimeError, match="trace"):
+            trace("readout", "adc", duration="1us")
 
     def test_compensate_dc_operation(self):
         """Test compensate_dc() playing a compensation pulse."""
@@ -726,13 +730,34 @@ class TestTraceAndCompensateDC:
         assert seq.items[1].duration == Duration("200ns")
 
     def test_compensate_dc_reset(self):
-        """Test compensate_dc() with duration=None resets the accumulator without playing anything."""
+        """Test compensate_dc() with duration="reset" resets the accumulator without playing anything."""
         with build_sequence() as seq:
-            compensate_dc("qubit", duration=None)
+            compensate_dc("qubit", duration="reset")
 
         assert len(seq.items) == 1
         assert isinstance(seq.items[0], CompensateDC)
-        assert seq.items[0].duration is None
+        assert seq.items[0].duration == "reset"
+
+    def test_compensate_dc_auto(self):
+        """Test compensate_dc() with duration="auto" leaves the duration to the compiler, within max_amp."""
+        with build_sequence() as seq:
+            compensate_dc("qubit", duration="auto", max_amp="150mV")
+
+        assert isinstance(seq.items[0], CompensateDC)
+        assert seq.items[0].duration == "auto"
+
+    def test_compensate_dc_several_channels(self):
+        """Test compensate_dc() compensating several channels together."""
+        with build_sequence() as seq:
+            compensate_dc("p1", "p2", duration="reset")
+
+        assert isinstance(seq.items[0], CompensateDC)
+        assert seq.items[0].channels == ["p1", "p2"]
+
+    def test_compensate_dc_needs_a_channel(self):
+        """Test that compensate_dc() with no channel is refused."""
+        with build_sequence(), pytest.raises(ValueError, match="at least one channel"):
+            compensate_dc(duration="reset")
 
     def test_compensate_dc_outside_context_raises_error(self):
         """Test that compensate_dc() outside a sequence context raises RuntimeError."""
@@ -748,7 +773,7 @@ class TestDataOperations:
         with build_sequence() as seq:
             var_decl("result", "complex", unit="mV")
             var_decl("stored", "complex", unit="mV")
-            store("stored", "result", mode="last")
+            store("stored", "result")
 
         assert len(seq.items) == 3
         assert isinstance(seq.items[2], Store)
@@ -867,7 +892,7 @@ class TestExternalBlock:
     def test_in_repeat(self):
         """Test external_block inside a repeat loop."""
         with build_sequence() as seq:
-            with repeat(3):
+            with repeat(3, var="shot"):
                 external_block("q0", program="eq1.cal.cz")
 
         assert isinstance(seq.items[0], Repetition)
@@ -918,7 +943,7 @@ class TestErrorHandling:
     def test_repeat_without_context_raises_error(self):
         """Test that repeat outside context raises error."""
         with pytest.raises(RuntimeError, match="No active building context for repeat\\(\\)"):
-            with repeat(5):
+            with repeat(5, var="shot"):
                 pass
 
     def test_for_without_context_raises_error(self):
@@ -964,7 +989,7 @@ class TestComplexScenarios:
             var_decl("is_excited", "bool")
 
             # This nested structure is intentional for active reset
-            with repeat(3):
+            with repeat(3, var="shot"):
                 measure(
                     "qubit",
                     result_var="raw",
@@ -1086,7 +1111,7 @@ class TestNestedDecorators:
             play(qubit, square_pulse(duration="20ns", amplitude="100mV"))
 
         with build_sequence() as seq:
-            with repeat(3):
+            with repeat(3, var="shot"):
                 pulse_block("qubit0")
 
         assert len(seq.items) == 1

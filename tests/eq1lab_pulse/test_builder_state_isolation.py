@@ -54,7 +54,7 @@ def test_declared_externals_pushed_and_popped_with_context_stack():
     with build_sequence():
         assert len(state.declared_externals) == len(state.context_stack)
 
-        with repeat(3):
+        with repeat(3, var="shot"):
             assert len(state.declared_externals) == len(state.context_stack)
 
         assert len(state.declared_externals) == len(state.context_stack)

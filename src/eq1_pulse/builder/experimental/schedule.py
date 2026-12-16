@@ -489,7 +489,7 @@ def if_(var: str | VariableRefLike, **schedule_params: Unpack[ScheduleParams]) -
     if not _in_schedule(parent):
         raise _not_a_schedule_context("if_()")
 
-    sched_cond = SchedConditional(var=validated_var, body=Schedule([]))
+    sched_cond = SchedConditional(cond=validated_var, body=Schedule([]))
     _add_to_schedule(parent, sched_cond, **schedule_params)
     _push_context(sched_cond)
     try:
@@ -1121,18 +1121,21 @@ def store(
     key: str,
     source: str | VariableRefLike,
     *,
-    mode: StoreMode | StoreModeLiteral = "last",
+    mode: StoreMode | StoreModeLiteral | None = None,
+    fold: list[str] | tuple[str, ...] = (),
     **schedule_params: Unpack[ScheduleParams],
 ) -> OperationToken:
     """Store a variable value for later retrieval.
 
-    This operation stores the value of a variable to persistent storage
-    for analysis after the pulse program completes. Different storage modes
-    allow for averaging, counting, or trace capture.
+    This operation stores the value of a variable to persistent storage for analysis after the
+    pulse program completes. Every enclosing loop is an axis of the result unless it is listed in
+    *fold*, as for the sequence builder's ``store()``.
 
     :param key: Storage key for retrieving the data
     :param source: Source variable to store
-    :param mode: Storage mode - how to aggregate multiple values
+    :param mode: How the loops in *fold* are folded: ``"last"``, ``"average"`` or ``"count"``.
+        Required when *fold* names a loop, and refused when it names none
+    :param fold: Axis names of enclosing loops to fold
     :param schedule_params: Additional scheduling parameters
 
     :return: Operation token
@@ -1150,12 +1153,12 @@ def store(
             var_decl("result", "complex", unit="mV")
             # ... perform measurement to populate measurement ...
 
-            store("result", "measurement", mode="last")
+            store("result", "measurement")
     """
     # Validate variable reference
     validated_source = _validate_variable_ref(source)
 
-    op = Store(key=key, source=validated_source, mode=mode)  # type: ignore[arg-type]
+    op = Store(key=key, source=validated_source, mode=mode, fold=list(fold))  # type: ignore[arg-type]
 
     context = _current_context("store()")
     if not _in_schedule(context):

@@ -1,0 +1,10 @@
+{
+  "error": "outside every loop",
+  "document": {
+    "eq1_pulse": "1.0",
+    "channels": {},
+    "body": [
+      "break"
+    ]
+  }
+}

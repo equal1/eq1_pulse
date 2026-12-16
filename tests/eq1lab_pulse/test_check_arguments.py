@@ -286,6 +286,7 @@ def test_transform_driven_loop_consumes_its_base_sweep():
                 sweep("detuning") * ext("vg.m11") + ext("vg.o1"),
                 sweep("detuning") * ext("vg.m21") + ext("vg.o2"),
             ],
+            axis="p1_p2",
         ):
             play("gate_1", step_pulse(duration="100ns", amplitude=var("p1")))
             play("gate_2", step_pulse(duration="100ns", amplitude=var("p2")))
@@ -384,7 +385,7 @@ def test_declarations_are_found_through_nested_scopes_and_bodies():
         var_decl("x", "float", unit="mV")
         with sub_sequence():
             play("aux", step_pulse(duration="40ns", amplitude="10mV"))
-        with repeat(3):
+        with repeat(3, var="shot"):
             with if_(var("flag")):
                 with for_("x", sweep("d")):
                     play("gate", step_pulse(duration="40ns", amplitude=var("x")))
@@ -431,3 +432,19 @@ def test_limit_bound_in_a_different_unit_is_skipped_not_converted():
 def test_finding_str_is_category_tagged():
     """``str(Finding)`` renders ``[category] message`` for a log line."""
     assert str(Finding("unit", "d was mV")) == "[unit] d was mV"
+
+
+def test_a_sweep_iterated_twice_takes_the_first_loops_place():
+    """A sweep may be iterated by several loops -- one per unrolled copy -- and nests once, at the first."""
+    with build_sequence() as seq:
+        sweep_decl("a", "float", unit="mV")
+        sweep_decl("b", "float", unit="mV")
+        var_decl("x", "float", unit="mV")
+        var_decl("y", "float", unit="mV")
+        with for_("x", sweep("a")):
+            with for_("y", sweep("b")):
+                pass
+        with for_("x", sweep("a")):
+            pass
+    payload = {"sweeps": [{"a": {"start": 0, "stop": 1, "num": 5}}, {"b": {"start": 0, "stop": 1, "num": 3}}]}
+    assert check_arguments(seq, _args(payload)) == []

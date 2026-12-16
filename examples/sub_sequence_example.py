@@ -168,7 +168,7 @@ def example_active_reset_with_sub_sequences():
         var_decl("is_excited", "bool")
 
         # Active reset: repeat measurement and conditional reset
-        with repeat(3):
+        with repeat(3, var="attempt"):
             # Measurement block
             with sub_sequence():
                 measure(

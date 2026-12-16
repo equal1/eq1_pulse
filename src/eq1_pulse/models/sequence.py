@@ -30,25 +30,50 @@ See :class:`~.channel_ops.Wait` for why both identities hold.
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import TYPE_CHECKING, Annotated, ClassVar, Literal
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal
+
+from pydantic import model_validator
 
 from .basic_types import LinSpace, OpBase, OperationDiscriminator, Range
 from .channel_ops import ChannelOp
-from .control_flow import ConditionalBase, IterationBase, RepetitionBase, SequenceBase
+from .control_flow import (
+    Break,
+    ConditionalBase,
+    Continue,
+    IterationBase,
+    RepetitionBase,
+    SequenceBase,
+    StrictBase,
+    UnrolledBase,
+    WhileBase,
+)
 from .data_ops import DataOp
 from .external_block import ExternalBlock
 from .nd_array import NumpyArray
+from .reference_types import VarName
 from .sweeps import SweepOp
 
 if TYPE_CHECKING:
     from .basic_types import LinSpaceLike, RangeLike
-    from .control_flow import Indices
+    from .control_flow import Indices, LoopOrderLike
     from .expressions import Expression, ValueRefLike
     from .nd_array import NumpyArrayLike
     from .reference_types import VariableRefLike
 
 type DiscriminableOp = Annotated[
-    ChannelOp | DataOp | ExternalBlock | Repetition | Iteration | Conditional | SweepOp, OperationDiscriminator()
+    ChannelOp
+    | DataOp
+    | ExternalBlock
+    | Repetition
+    | Iteration
+    | Unrolled
+    | Conditional
+    | While
+    | Break
+    | Continue
+    | Strict
+    | SweepOp,
+    OperationDiscriminator(),
 ]
 """Every operation, selected by the sole key of its ``{op_type: payload}`` wire object."""
 
@@ -91,14 +116,72 @@ class Repetition(RepetitionBase[OpSequence]):
 
     :ivar op_type: Operation type, always "repeat" -- the sole key of its wire object
     :ivar count: Number of times to repeat the sequence
+    :ivar var: The loop's counter, an integer from 0 to ``count - 1``; required
+    :ivar axis: The loop's axis name; the counter's name when not given
     :ivar body: The sequence of operations to repeat
+    """
+
+    _context_kind: ClassVar[Literal["sequence"]] = "sequence"
+
+    var: VarName  # type: ignore[assignment]  # required here; the experimental base keeps it optional
+    """The loop's counter: an integer variable running from 0 to ``count - 1``, declared by the loop.
+
+    Required: every loop is named, as the axis of the results stored inside it."""
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            /,
+            *,
+            count: int | ValueRefLike,
+            var: VariableRefLike | str,
+            axis: str | None = None,
+            body: OpSequenceLike,
+            **data,
+        ): ...
+
+    @model_validator(mode="before")
+    @classmethod
+    def _require_var(cls, data: Any) -> Any:
+        if isinstance(data, dict) and data.get("var") is None:
+            raise ValueError("A repeat loop needs a 'var': every loop is named, as the axis of the results inside it.")
+        return data
+
+    @property
+    def axis_name(self) -> str:
+        """The loop's axis name: :attr:`axis`, or the counter's name."""
+        return self.axis if self.axis is not None else self.var.var
+
+
+class Strict(StrictBase[OpSequence]):
+    """A block whose timing is exactly as written; see :class:`~.control_flow.StrictBase`.
+
+    :ivar op_type: Operation type, always "strict" -- the sole key of its wire object
+    :ivar body: The operations timed strictly
     """
 
     _context_kind: ClassVar[Literal["sequence"]] = "sequence"
 
     if TYPE_CHECKING:
 
-        def __init__(self, /, *, count: int | ValueRefLike, body: OpSequenceLike, **data): ...
+        def __init__(self, /, *, body: OpSequenceLike, **data): ...
+
+
+class Unrolled(UnrolledBase[OpSequence]):
+    """A Python loop the builder unrolled, kept as one axis; see :class:`~.control_flow.UnrolledBase`.
+
+    :ivar op_type: Operation type, always "unrolled" -- the sole key of its wire object
+    :ivar axis: The axis name
+    :ivar values: The coordinates, one per body
+    :ivar bodies: The bodies, one per value
+    """
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self, /, *, axis: str, values: list[str | int | float | bool], bodies: list[OpSequenceLike], **data
+        ): ...
 
 
 class Iteration(IterationBase[OpSequence]):
@@ -119,6 +202,9 @@ class Iteration(IterationBase[OpSequence]):
             /,
             *,
             var: VariableRefLike | list[VariableRefLike],
+            axis: str | None = None,
+            order: LoopOrderLike = "linear",
+            unroll: bool = False,
             items: LinSpaceLike
             | RangeLike
             | NumpyArrayLike
@@ -131,22 +217,55 @@ class Iteration(IterationBase[OpSequence]):
 
 
 class Conditional(ConditionalBase[OpSequence]):
-    """Represents a conditional sequence of operations.
+    """A conditional sequence of operations, with an optional ``else``.
+
+    See :class:`~.control_flow.ConditionalBase`.
 
     :ivar op_type: Operation type, always "if" -- the sole key of its wire object
-    :ivar var: The predicate for the condition.
-    :ivar body: The sequence of operations to execute if the condition is met
+    :ivar cond: The condition
+    :ivar body: The operations run when the condition holds
+    :ivar else_: The operations run when it does not; ``"else"`` on the wire
     """
 
     _context_kind: ClassVar[Literal["sequence"]] = "sequence"
 
     if TYPE_CHECKING:
 
-        def __init__(self, /, *, var: ValueRefLike, body: OpSequenceLike, **data): ...
+        def __init__(
+            self, /, *, cond: bool | ValueRefLike, body: OpSequenceLike, else_: OpSequenceLike | None = None, **data
+        ): ...
+
+
+class While(WhileBase[OpSequence]):
+    """A loop run while its condition holds; see :class:`~.control_flow.WhileBase`.
+
+    :ivar op_type: Operation type, always "while" -- the sole key of its wire object
+    :ivar cond: The condition, checked before each pass
+    :ivar axis: The loop's axis name
+    :ivar max_passes: The most passes the loop runs, if given
+    :ivar body: The operations run on each pass
+    """
+
+    _context_kind: ClassVar[Literal["sequence"]] = "sequence"
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            /,
+            *,
+            cond: bool | ValueRefLike,
+            axis: str,
+            max_passes: int | ValueRefLike | None = None,
+            body: OpSequenceLike,
+            **data,
+        ): ...
 
 
 __all__ = (
+    "Break",
     "Conditional",
+    "Continue",
     "DiscriminableOp",
     "ExternalBlock",
     "Iteration",
@@ -157,4 +276,7 @@ __all__ = (
     "OpSequenceItem",
     "Range",
     "Repetition",
+    "Strict",
+    "Unrolled",
+    "While",
 )

@@ -20,13 +20,13 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, TypeGuard
 
-from ..models.sequence import Conditional, Iteration, OpSequence, Repetition
+from ..models.sequence import Conditional, Iteration, OpSequence, Repetition, Strict, While
 
 if TYPE_CHECKING:
     from ..models.experimental.schedule import SchedConditional, SchedIteration, SchedRepetition, Schedule
     from ..models.sweeps import SweepSpec
 
-type SequenceContext = OpSequence | Repetition | Iteration | Conditional
+type SequenceContext = OpSequence | Repetition | Iteration | Conditional | While | Strict
 """Contexts in which operations are ordered implicitly (sequence semantics)."""
 
 type ScheduleContext = Schedule | SchedRepetition | SchedIteration | SchedConditional
@@ -92,10 +92,6 @@ class BuilderState:
     # id of the sweep_group() declaring it, or None when it was declared on its own. The
     # group id is what the lock-step check compares; nothing else reads it.
     declared_sweeps: list[dict[str, int | None]] = field(default_factory=list)
-    # The for_ consuming each sweep: its name against a description of the loop, recorded in
-    # the frame where the sweep is *declared* rather than the innermost one, so that it lives
-    # exactly as long as the declaration it qualifies.
-    sweep_consumers: list[dict[str, str]] = field(default_factory=list)
     # Specifications collected by an open sweep_group(), and that group's id; None when no
     # group is open. A group is not a scope -- its members are declared in the surrounding
     # context -- so this is a single slot rather than a parallel stack.
@@ -104,6 +100,9 @@ class BuilderState:
     # Source of the ids above. Never reset: two groups in one build must not collide, and the
     # ids are compared for equality only.
     sweep_group_counter: int = 0
+    # Ids of the unrolled() bodies on the context stack, so that break_()/continue_() can refuse
+    # to act on one. Only ids of bodies currently pushed, so no stale id survives its body.
+    unrolled_bodies: set[int] = field(default_factory=set)
 
 
 _state: ContextVar[BuilderState | None] = ContextVar("builder_state", default=None)
@@ -151,19 +150,38 @@ def _push_context(context: BuilderContext) -> None:
     state.declared_externals.append(set())
     state.declared_pulses.append(set())
     state.declared_sweeps.append({})
-    state.sweep_consumers.append({})
 
 
 def _pop_context() -> None:
-    """Pop the innermost context off the builder stack, discarding its tracking state."""
+    """Pop the innermost context off the builder stack, discarding its tracking state.
+
+    An ``unrolled()`` copy pops its own body after taking it off :attr:`BuilderState.unrolled_bodies`.
+    One still listed when something else pops was left open: its iterator was kept past a
+    ``break``. It is popped too, so the stack stays whole, and the build is refused.
+
+    :raises RuntimeError: If an ``unrolled()`` copy was left open
+    """
     state = _get_state()
+    left_open = False
+    while state.context_stack and id(state.context_stack[-1]) in state.unrolled_bodies:
+        state.unrolled_bodies.discard(id(state.context_stack[-1]))
+        _drop_innermost(state)
+        left_open = True
+    _drop_innermost(state)
+    if left_open:
+        raise RuntimeError(
+            "unrolled(): a loop over it was left by break while its iterator was kept, so a copy stayed "
+            "open: write 'for x in unrolled(...)', or iterate what unrolled() returns, not an iterator over it"
+        )
+
+
+def _drop_innermost(state: BuilderState) -> None:
     state.context_stack.pop()
     state.unconsumed_blocks.pop()
     state.declared_variables.pop()
     state.declared_externals.pop()
     state.declared_pulses.pop()
     state.declared_sweeps.pop()
-    state.sweep_consumers.pop()
 
 
 def _current_context(operation_name: str = "") -> Any:
@@ -388,7 +406,6 @@ def _unregister_sweep(name: str, group: int) -> None:
 
     if state.declared_sweeps[-1].get(name) == group:
         del state.declared_sweeps[-1][name]
-        state.sweep_consumers[-1].pop(name, None)
 
 
 def _is_sweep_declared(name: str) -> bool:
@@ -435,35 +452,6 @@ def _sweep_group_of(name: str) -> int | None:
     return None
 
 
-def _consume_sweep(name: str, consumer: str) -> None:
-    """Record that *consumer* is the loop iterating a sweep, rejecting a second one.
-
-    A sweep takes its position in the nesting order from the single ``for_`` that consumes it,
-    so a second consumer leaves that position undefined. The record is kept in the frame where
-    the sweep is declared rather than the innermost one, so that two sibling loops at different
-    depths still see each other.
-
-    :param name: Name of the sweep being consumed; must already be declared
-    :param consumer: Description of the consuming loop, for the error message
-
-    :raises RuntimeError: If another loop already consumes this sweep
-    """
-    state = _get_state()
-
-    for index in range(len(state.declared_sweeps) - 1, -1, -1):
-        if name not in state.declared_sweeps[index]:
-            continue
-        consumers = state.sweep_consumers[index]
-        if name in consumers:
-            raise RuntimeError(
-                f"Sweep '{name}' is already iterated by {consumers[name]}, so a second loop over "
-                f"it has no defined position in the nesting order. Iterate it once and reuse the "
-                f"loop variable, or declare a second sweep."
-            )
-        consumers[name] = consumer
-        return
-
-
 def _not_a_sequence_context(operation_name: str) -> RuntimeError:
     """Build the reciprocal-rejection error for an operation called outside a sequence.
 
@@ -485,7 +473,7 @@ def _add_to_sequence(context: Any, operation: Any) -> None:
 
     :raises RuntimeError: If context is not a sequence
     """
-    if isinstance(context, Repetition | Iteration | Conditional):
+    if isinstance(context, Repetition | Iteration | Conditional | While | Strict):
         context.body.items.append(operation)
     elif isinstance(context, OpSequence):
         context.items.append(operation)

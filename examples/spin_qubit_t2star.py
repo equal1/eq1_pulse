@@ -90,7 +90,7 @@ def example_basic_t2star():
             )
 
             # Store result
-            store("ramsey", "qubit_state", mode="average")
+            store("ramsey", "qubit_state")  # one value per sweep point
 
             # Wait for qubit to relax
             wait("qubit", duration="20us")
@@ -166,7 +166,7 @@ def example_t2star_with_detuning():
             )
 
             # Store
-            store("ramsey_detuned", "qubit_state", mode="average")
+            store("ramsey_detuned", "qubit_state")  # one value per sweep point
 
             # Wait
             wait("qubit", duration="20us")
@@ -245,7 +245,7 @@ def example_t2star_echo():
             )
 
             # Store
-            store("echo", "qubit_state", mode="average")
+            store("echo", "qubit_state")  # one value per sweep point
 
             # Wait
             wait("qubit", duration="30us")
@@ -294,7 +294,7 @@ def example_cpmg_sequence():
 
                 # Apply n refocusing pulses
                 # Note: In real implementation, would repeat based on n
-                with repeat(16):  # Max number
+                with repeat(16, var="pulse"):  # Max number
                     # Wait τ/(2n)
                     wait("qubit", duration="100ns")  # Simplified
 
@@ -328,7 +328,7 @@ def example_cpmg_sequence():
                 )
 
                 # Store
-                store("cpmg", "qubit_state", mode="average")
+                store("cpmg", "qubit_state")  # one value per sweep point
 
                 # Wait
                 wait("qubit", duration="50us")
@@ -404,7 +404,7 @@ def example_t2star_vs_magnetic_field():
                 )
 
                 # Store
-                store("t2_vs_field", "qubit_state", mode="average")
+                store("t2_vs_field", "qubit_state")  # one value per sweep point
 
                 # Wait
                 wait("qubit", duration="20us")
@@ -481,7 +481,7 @@ def example_phase_tomography():
                 )
 
                 # Store
-                store("tomography", "qubit_state", mode="average")
+                store("tomography", "qubit_state")  # one value per sweep point
 
                 # Wait
                 wait("qubit", duration="20us")

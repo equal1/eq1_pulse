@@ -1,0 +1,78 @@
+{
+  "error": "is stored with different modes, folds or axes",
+  "document": {
+    "eq1_pulse": "1.0",
+    "channels": {
+      "ro": {
+        "direction": "in"
+      }
+    },
+    "body": [
+      {
+        "var_decl": {
+          "dtype": "bool",
+          "name": "s"
+        }
+      },
+      {
+        "var_decl": {
+          "dtype": "float",
+          "shape": [
+            3
+          ],
+          "name": "a",
+          "axes": [
+            "x"
+          ]
+        }
+      },
+      {
+        "var_decl": {
+          "dtype": "float",
+          "shape": [
+            4
+          ],
+          "name": "b",
+          "axes": [
+            "x"
+          ]
+        }
+      },
+      {
+        "record": {
+          "channel": "ro",
+          "var": "s",
+          "duration": {
+            "us": 1
+          },
+          "integration": {
+            "integration_type": "full"
+          }
+        }
+      },
+      {
+        "if": {
+          "cond": {
+            "var": "s"
+          },
+          "body": [
+            {
+              "store": {
+                "key": "p",
+                "source": "a"
+              }
+            }
+          ],
+          "else": [
+            {
+              "store": {
+                "key": "p",
+                "source": "b"
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

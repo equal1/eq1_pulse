@@ -24,7 +24,7 @@ Examples
 
     # Using control flow
     with build_sequence() as seq:
-        with repeat(10):
+        with repeat(10, var="shot"):
             play("qubit", square_pulse(duration="50ns", amplitude="100mV"))
             measure("qubit", result_var="readout", duration="1us", amplitude="50mV",
                     integration=full_integration())
@@ -54,9 +54,13 @@ from ..models.channel_ops import (
     ShiftFrequency,
     ShiftPhase,
     Trace,
+    TraceDType,
+    TraceModeLike,
+    TraceUnit,
     Wait,
     WaitForTrigger,
 )
+from ..models.control_flow import Break, Continue
 from ..models.data_ops import (
     Assign,
     Discriminate,
@@ -69,10 +73,18 @@ from ..models.data_ops import (
     ValueLimits,
     VariableDecl,
 )
+from ..models.document import (
+    FORMAT_VERSION,
+    ChannelDecl,
+    ChannelDirection,
+    Document,
+    infer_channel_directions,
+)
+from ..models.expressions import ExprBase
 from ..models.external_block import ExternalBlock
 from ..models.pulse_types import PulseType
 from ..models.reference_types import PulseRef, VariableRef
-from ..models.sequence import Conditional, Iteration, OpSequence, Repetition
+from ..models.sequence import Conditional, Iteration, OpSequence, Repetition, Strict, Unrolled, While
 from ._coerce import (
     as_channel_ref,
     as_duration,
@@ -83,6 +95,7 @@ from ._coerce import (
     as_symbol_value,
     as_threshold,
 )
+from ._expressions import Expr
 from ._expressions import call_expr_ as call_expr_
 from ._expressions import expr as expr
 from ._expressions import len_ as len_
@@ -120,16 +133,18 @@ from ._state import (
     _register_variable,
 )
 from ._state import _get_state as _get_state
-from ._sweeps import _check_zipped_lock_step, _consume_sweeps
+from ._sweeps import _check_zipped_lock_step
 from ._sweeps import sweep as sweep
 from ._sweeps import sweep_decl as sweep_decl
 from ._sweeps import sweep_group as sweep_group
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterable, Iterator, Mapping
 
     from ..models.basic_types import AmplitudeLike, DurationLike, FrequencyLike, MagnitudeLike, PhaseLike, ThresholdLike
+    from ..models.control_flow import LoopOrderLike
     from ..models.data_ops import ComparisonModeLike, ComplexToRealProjectionModeLike, SymbolValueLike
+    from ..models.document import ChannelDirectionLike
     from ..models.reference_types import ChannelRefLike, PulseRefLike, SymbolRefLike, VariableRefLike
     from ._expressions import ExprLike
     from ._factories import IterableLike
@@ -138,12 +153,17 @@ __all__ = (
     "arbitrary_pulse",
     "assign",
     "barrier",
+    "break_",
+    "build_document",
     "build_sequence",
     "call_expr_",
     "channel",
     "compensate_dc",
+    "continue_",
     "demod_integration",
     "discriminate",
+    "elif_",
+    "else_",
     "expr",
     "ext",
     "extern_decl",
@@ -170,16 +190,19 @@ __all__ = (
     "square_pulse",
     "step_pulse",
     "store",
+    "strict",
     "sub_sequence",
     "sweep",
     "sweep_decl",
     "sweep_group",
     "trace",
     "trigger_pulse",
+    "unrolled",
     "var",
     "var_decl",
     "wait",
     "wait_for_trigger",
+    "while_",
 )
 
 
@@ -219,6 +242,144 @@ def build_sequence() -> Iterator[OpSequence]:
         yield seq
     finally:
         _pop_context()
+
+
+@contextmanager
+def build_document(
+    *,
+    channels: Mapping[str, ChannelDirectionLike] | None = None,
+) -> Iterator[Document]:
+    """Context manager for building a :class:`~eq1_pulse.models.Document`: a program ready to store.
+
+    The body is built exactly as with :func:`build_sequence`. When the block ends, the document's
+    channel list is filled in: every channel an operation names, with the direction its operations
+    need -- ``out`` for one only played on, ``in`` for one only recorded from, ``inout`` for both,
+    and ``out`` for one no operation needs a direction of. *channels* adds channels or overrides an
+    inferred direction (a wider one, or a channel only an external block uses), and the finished
+    document is checked as validation would check it.
+
+    :param channels: Channel declarations to add or override, as ``{name: direction}``
+    :yield: The document being built; its ``channels`` are filled in when the block ends
+
+    :raises RuntimeError: If a build_schedule() context is already active
+    :raises ValueError: If an explicit declaration doesn't allow what an operation needs
+
+    Examples
+
+    .. code-block:: python
+
+        from eq1_pulse.builder import *
+
+        with build_document() as doc:
+            play("q1_drive", square_pulse(duration="20ns", amplitude="100mV"))
+
+        doc.channels["q1_drive"].direction  # "out"
+    """
+    with build_sequence() as body:
+        document = Document.model_construct(eq1_pulse=FORMAT_VERSION, channels={}, body=body)
+        yield document
+
+    declared = infer_channel_directions(body)
+    for name, direction in (channels or {}).items():
+        declared[name] = ChannelDirection(direction)
+    document.channels = {name: ChannelDecl(direction=direction) for name, direction in declared.items()}
+    document.check()
+
+
+def unrolled[T: str | int | float | bool](axis: str, values: Iterable[T]) -> Iterable[T]:
+    """Mark a Python loop as an axis of the results stored inside it.
+
+    Written ``for q in unrolled("qubit", ["q1", "q2"]):``.
+
+    A Python loop runs when the program is *built*, so it writes its body once per value. This keeps
+    those copies together as one ``unrolled`` operation -- an axis named *axis*, its coordinates
+    *values*, one body per value, run in order -- so that a result key stored in every copy gets
+    that axis. Use it when the body differs per value in ways a :func:`for_` loop's single body
+    can't express: a loop over qubits, whose channel names are literal.
+
+    A key stored in exactly one copy has no such axis; one stored in some copies but not all is
+    refused when the document is checked. Leaving the loop early with ``break`` keeps the copies
+    already written. Each ``for`` over the returned value makes its own iterator, which the
+    ``break`` closes; an iterator kept past the loop (``it = iter(unrolled(...))``) is not closed,
+    and the block around it refuses to close while it is open.
+
+    :param axis: The axis name
+    :param values: The coordinates, one per copy: strings, numbers or booleans, all different
+    :return: An iterable over *values*, each step building the next copy
+
+    :raises RuntimeError: If not called within a sequence context
+    :raises ValueError: If *values* is empty, or a value is not a JSON scalar
+
+    Examples
+
+    .. code-block:: python
+
+        from eq1_pulse.builder import *
+
+        with build_document():
+            var_decl("s", "bool")
+            with repeat(1000, var="shot"):
+                for q in unrolled("qubit", ["q1", "q2", "q3"]):
+                    play(f"{q}_drive", square_pulse(duration="20ns", amplitude="100mV"))
+                    record(f"{q}_readout", "s", duration="1us", integration=full_integration())
+                    store("p1", "s", mode="average", fold=["shot"])   # shape (qubit=3,)
+    """
+    if not _in_sequence(_current_context("unrolled()")):
+        raise _not_a_sequence_context("unrolled()")
+
+    items = list(values)
+    if not items:
+        raise ValueError(f"unrolled({axis!r}): needs at least one value")
+    for item in items:
+        if not isinstance(item, str | int | float | bool):
+            raise ValueError(
+                f"unrolled({axis!r}): {item!r} is not a coordinate -- use strings, numbers or booleans, "
+                "and look the objects up inside the loop"
+            )
+    return _UnrolledLoop(axis, items)
+
+
+class _UnrolledLoop[T]:
+    """What :func:`unrolled` returns: an iterable, so that the iterator a ``for`` makes is the loop's own.
+
+    A ``break`` drops the ``for``'s iterator, which closes it at once and pops the copy being built.
+    Returning the generator itself would let a caller keep it past a ``break``, leaving that copy
+    open for whatever is built next.
+    """
+
+    def __init__(self, axis: str, items: list[T]) -> None:
+        self._axis = axis
+        self._items = items
+
+    def __iter__(self) -> Iterator[T]:
+        return _unroll(self._axis, self._items)
+
+
+def _unroll[T](axis: str, items: list[T]) -> Iterator[T]:
+    """Build one :class:`Unrolled` copy per item, each while the caller's loop body runs."""
+    parent = _current_context("unrolled()")
+    if not _in_sequence(parent):
+        raise _not_a_sequence_context("unrolled()")
+    op = Unrolled(axis=axis, values=items, bodies=[OpSequence([]) for _ in items])  # type: ignore[arg-type]
+    _add_to_sequence(parent, op)
+    entered = 0
+    try:
+        for item, body in zip(items, op.bodies, strict=True):
+            _push_context(body)
+            _get_state().unrolled_bodies.add(id(body))
+            entered += 1
+            try:
+                yield item
+            finally:
+                # Still listed unless the block around it closed first and refused (see _pop_context).
+                state = _get_state()
+                if id(body) in state.unrolled_bodies:
+                    state.unrolled_bodies.discard(id(body))
+                    _pop_context()
+    finally:
+        # A `break` closes the generator part-way: keep only the copies written.
+        del op.values[entered:]
+        del op.bodies[entered:]
 
 
 @contextmanager
@@ -272,10 +433,58 @@ def sub_sequence() -> Iterator[OpSequence]:
 
 
 @contextmanager
-def repeat(count: int | str | SymbolRefLike | ExprLike) -> Iterator[Repetition]:
+def strict() -> Iterator[Strict]:
+    """Context manager for building a strict block: timing exactly as written.
+
+    The block's channels start together, as after a barrier on all of them, and each channel's
+    operations then run back to back: a consumer inserts no gap inside the block, and refuses the
+    document rather than add one. Strict blocks nest; an inner one adds nothing to the outer.
+
+    :yield: The strict block being built
+
+    :raises RuntimeError: If not called within a sequence context
+
+    Examples
+
+    .. code-block:: python
+
+        from eq1_pulse.builder import *
+
+        with build_sequence():
+            with strict():
+                play("q1_readout_out", square_pulse(duration="2us", amplitude="50mV"))
+                wait("q1_readout_in", duration="200ns")
+                record("q1_readout_in", "r", duration="1.6us", integration=full_integration())
+    """
+    parent = _current_context("strict()")
+    if not _in_sequence(parent):
+        raise _not_a_sequence_context("strict()")
+
+    block = Strict(body=OpSequence([]))
+    _add_to_sequence(parent, block)
+    _push_context(block)
+    try:
+        yield block
+    finally:
+        _pop_context()
+
+
+@contextmanager
+def repeat(
+    count: int | str | SymbolRefLike | ExprLike,
+    *,
+    var: str,
+    axis: str | None = None,
+) -> Iterator[Repetition]:
     """Context manager for building a repetition block.
 
+    Every loop is named: the loop is an axis of each result stored inside it, unless the store
+    folds it (``store(..., fold=["shot"])``).
+
     :param count: Number of times to repeat, or a variable/external reference resolved at run time
+    :param var: The loop's counter, declared by the loop: an integer from 0 to ``count - 1``,
+        readable in the body as ``var("shot")``
+    :param axis: The loop's axis name in results; *var* when not given
 
     :yield: The repetition being built
 
@@ -288,11 +497,11 @@ def repeat(count: int | str | SymbolRefLike | ExprLike) -> Iterator[Repetition]:
         from eq1_pulse.builder import *
 
         with build_sequence():
-            with repeat(10):
+            with repeat(10, var="shot"):
                 play("qubit", square_pulse(duration="50ns", amplitude="100mV"))
 
             var_decl("n", "int")
-            with repeat(var("n")):
+            with repeat(var("n"), var="i"):
                 play("qubit", square_pulse(duration="50ns", amplitude="100mV"))
     """
     parent = _current_context("repeat()")
@@ -301,26 +510,14 @@ def repeat(count: int | str | SymbolRefLike | ExprLike) -> Iterator[Repetition]:
         raise _not_a_sequence_context("repeat()")
 
     count = _validate_or_pass_through(count, param_name="count", context="repeat()")
-    rep = Repetition(count=count, body=OpSequence([]))  # type: ignore[arg-type]
+    rep = Repetition(count=count, var=var, axis=axis, body=OpSequence([]))  # type: ignore[arg-type]
     _add_to_sequence(parent, rep)
     _push_context(rep)
     try:
+        _register_variable(var)
         yield rep
     finally:
         _pop_context()
-
-
-def _loop_description(validated_vars: list[VariableRefLike] | VariableRefLike) -> str:
-    """Spell a ``for_()`` back the way it was written, for the second-consumer error message.
-
-    :param validated_vars: The loop's already-validated variable reference(s)
-
-    :return: A short description such as ``for_('v')`` or ``for_(['a', 'f'])``
-    """
-    if isinstance(validated_vars, list):
-        names = ", ".join(repr(ref.var) for ref in cast("list[VariableRef]", validated_vars))
-        return f"for_([{names}])"
-    return f"for_({cast('VariableRef', validated_vars).var!r})"
 
 
 @overload
@@ -328,6 +525,10 @@ def _loop_description(validated_vars: list[VariableRefLike] | VariableRefLike) -
 def for_(
     var: str | VariableRefLike,
     items: IterableLike,
+    *,
+    axis: str | None = None,
+    order: LoopOrderLike = "linear",
+    unroll: bool = False,
 ) -> Iterator[Iteration]: ...
 
 
@@ -336,6 +537,10 @@ def for_(
 def for_(
     var: list[str | VariableRefLike],
     items: list[IterableLike] | IterableLike,
+    *,
+    axis: str | None = None,
+    order: LoopOrderLike = "linear",
+    unroll: bool = False,
 ) -> Iterator[Iteration]: ...
 
 
@@ -343,8 +548,16 @@ def for_(
 def for_(
     var: str | VariableRefLike | list[str | VariableRefLike],
     items: IterableLike | list[IterableLike],
+    *,
+    axis: str | None = None,
+    order: LoopOrderLike = "linear",
+    unroll: bool = False,
 ) -> Iterator[Iteration]:
     """Context manager for building an iteration (for loop).
+
+    The loop is an axis of each result stored inside it, named by *axis* or the loop variable,
+    unless the store folds it. It is one loop in the document, compiled to one loop on the target --
+    not a Python loop: see :func:`unrolled` for that.
 
     Supports both single and zipped iteration:
 
@@ -360,11 +573,18 @@ def for_(
         - For zipped iteration: list of iterables, one per variable. A single iterable
           is broadcast across all of the variables.
 
+    :param axis: The loop's axis name in results; the loop variable when not given. Required for
+        zipped iteration, which has no single variable
+    :param order: ``"linear"`` (the default) or ``"zigzag"`` (``0, N-1, 1, N-2, ...``). Results are
+        stored in grid order either way
+    :param unroll: Unroll the loop at compile time, each copy seeing its item as a constant; the
+        items are then fixed when the program is compiled
+
     :yield: The iteration being built
 
     :raises RuntimeError: If not called within a sequence context, if an item references an
-        undeclared symbol or sweep, if a sweep it reads is already iterated by another loop, or if
-        a zipped loop's items read sweeps that do not advance together
+        undeclared symbol or sweep, or if a zipped loop's items read sweeps that do not advance
+        together
     :raises ValueError: If var/items length mismatch in zipped iteration
 
     Examples
@@ -385,7 +605,7 @@ def for_(
             var_decl("amp", "float", unit="mV")
             with for_(
                 ["freq", "amp"],
-                [range(4000, 6000, 100), LinSpace(start=10, stop=100, num=100)]
+                [range(4000, 6000, 100), LinSpace(start=10, stop=100, num=100)], axis="freq_amp"
             ):
                 set_frequency("qubit", var("freq"))
                 play("qubit", square_pulse(
@@ -417,7 +637,7 @@ def for_(
         # Multiple variables - items must be a list of iterables (zipped iteration)
         if not isinstance(items, list):
             # A single iterable provided for multiple variables is broadcast, so that
-            # for_(["i", "j"], range(10)) iterates the same range for both. Wrapping it
+            # for_(["i", "j"], range(10), axis="i_j") iterates the same range for both. Wrapping it
             # in a one-element list instead would fail the model's length check.
             validated_items = [_validate_iteration_item(items)] * len(validated_vars)
         else:
@@ -438,13 +658,18 @@ def for_(
     if not _in_sequence(parent):
         raise _not_a_sequence_context("for_()")
 
-    # A loop takes its position in the nesting order from the sweeps it iterates, so each of
-    # them may be iterated by exactly one loop, and a zipped loop -- one level of nesting -- may
-    # only zip sweeps that advance together (parameter sweeps plan, section 7).
-    _consume_sweeps(validated_items, _loop_description(validated_vars))
+    # A zipped loop -- one level of nesting -- may only zip sweeps that advance together
+    # (parameter sweeps plan, section 7). A sweep may be iterated by any number of loops.
     _check_zipped_lock_step(validated_items)
 
-    iter_obj = Iteration(var=validated_vars, items=validated_items, body=OpSequence([]))
+    iter_obj = Iteration(
+        var=validated_vars,
+        items=validated_items,
+        axis=axis,
+        order=order,
+        unroll=unroll,
+        body=OpSequence([]),
+    )  # type: ignore[arg-type]
     _add_to_sequence(parent, iter_obj)
     _push_context(iter_obj)
     try:
@@ -454,19 +679,24 @@ def for_(
 
 
 @contextmanager
-def if_(var: str | SymbolRefLike | ExprLike) -> Iterator[Conditional]:
+def if_(cond: str | SymbolRefLike | ExprLike) -> Iterator[Conditional]:
     """Context manager for building a conditional block.
 
-    :param var: The predicate for the condition: a variable/external reference, an expression
-        built with :func:`~eq1_pulse.builder.expr` (a comparison or boolean connective -- an
-        arithmetic expression is rejected), or a bare :data:`~.expressions.Expression` fragment
+    Follow it with :func:`elif_` or :func:`else_` for the other paths. Only the path taken takes
+    time: a skipped body is not padded.
+
+    :param cond: The condition: a variable/external reference, an expression built with
+        :func:`~eq1_pulse.builder.expr` (a comparison or boolean connective -- an arithmetic
+        expression is rejected), a bare :data:`~.expressions.Expression` fragment, or a literal
+        boolean
 
     :yield: The conditional being built
 
-    :raises RuntimeError: If not called within a sequence context, or *var* is an expression
+    :raises RuntimeError: If not called within a sequence context, or *cond* is an expression
         naming an undeclared variable or external symbol
-    :raises pydantic.ValidationError: If *var* is an expression but not a predicate (e.g. an
+    :raises pydantic.ValidationError: If *cond* is an expression but not a condition (e.g. an
         arithmetic node)
+    :raises TypeError: If *cond* is a literal boolean, as ``expr(a) == b`` gives
 
     Examples
 
@@ -484,20 +714,231 @@ def if_(var: str | SymbolRefLike | ExprLike) -> Iterator[Conditional]:
             with if_(expr(var("count")) > 5):
                 play("qubit", square_pulse(duration="50ns", amplitude="100mV"))
     """
-    validated_var = _validate_or_pass_through(var, param_name="var", context="if_()")
-
+    validated = _validate_cond(cond, "if_()")
     parent = _current_context("if_()")
-
     if not _in_sequence(parent):
         raise _not_a_sequence_context("if_()")
 
-    cond = Conditional(var=validated_var, body=OpSequence([]))  # type: ignore[arg-type]
-    _add_to_sequence(parent, cond)
-    _push_context(cond)
+    conditional = Conditional(cond=validated, body=OpSequence([]))  # type: ignore[arg-type]
+    _add_to_sequence(parent, conditional)
+    _push_context(conditional)
     try:
-        yield cond
+        yield conditional
     finally:
         _pop_context()
+
+
+def _validate_cond(cond: Any, context: str, *, allow_true: bool = False) -> Any:
+    """Resolve a condition: a reference or an expression, or ``True`` where *allow_true* says so.
+
+    A literal boolean is refused otherwise. ``expr(x) == 0`` is a Python comparison, not an
+    expression -- :class:`~eq1_pulse.builder._expressions.Expr` spells equality ``.eq()`` -- and
+    yields a plain :obj:`False`, which would otherwise pass for a condition never taken.
+    """
+    if isinstance(cond, bool):
+        if cond and allow_true:
+            return cond
+        raise TypeError(
+            f"{context}: the condition is the literal {cond!r}. To compare expressions for equality use "
+            "expr(a).eq(b) or .ne(b): == and != compare the Python objects"
+        )
+    return _validate_or_pass_through(cond, param_name="cond", context=context)
+
+
+def _attach_else(context_name: str, body: OpSequence) -> None:
+    """Give the ``if`` just before the current position *body* as its ``else``.
+
+    The ``if`` continued is the operation just before, followed down to the end of its chain: an
+    ``elif`` is an ``if`` standing alone in the ``else`` of the one before. Operations are frozen,
+    so the ``if`` is replaced in its list by a copy carrying the ``else``; its body is shared, not
+    copied.
+
+    :raises RuntimeError: If the operation just before is not an ``if``, or its chain already ends
+        in an ``else``
+    """
+    parent = _current_context(context_name)
+    if not _in_sequence(parent):
+        raise _not_a_sequence_context(context_name)
+    items = parent.items if isinstance(parent, OpSequence) else parent.body.items
+    last = items[-1] if items else None
+    if not isinstance(last, Conditional):
+        raise RuntimeError(f"{context_name} must follow an if_() block (or an elif_() one) directly")
+    index, previous = len(items) - 1, last
+    while previous.else_ is not None:
+        inner = previous.else_.items
+        first = inner[0] if len(inner) == 1 else None
+        if not isinstance(first, Conditional):
+            raise RuntimeError(f"{context_name}: the if_() block before it already has an else_()")
+        items, index, previous = inner, 0, first
+    items[index] = previous.model_copy(update={"else_": body})
+
+
+@contextmanager
+def elif_(cond: str | SymbolRefLike | ExprLike) -> Iterator[Conditional]:
+    """Context manager for an ``elif``: an ``if`` standing alone in the ``else`` of the one before.
+
+    Written directly after an :func:`if_` block or another ``elif_`` one.
+
+    :param cond: The condition, as :func:`if_` takes it
+    :yield: The inner conditional being built
+
+    :raises RuntimeError: If it does not directly follow an ``if_``/``elif_`` block, or that block
+        already has an ``else_``
+
+    Examples
+
+    .. code-block:: python
+
+        from eq1_pulse.builder import *
+
+        with build_sequence():
+            var_decl("n", "int")
+            with if_(expr(var("n")).eq(0)):
+                play("q1_drive", square_pulse(duration="20ns", amplitude="100mV"))
+            with elif_(expr(var("n")).eq(1)):
+                play("q1_drive", square_pulse(duration="40ns", amplitude="100mV"))
+            with else_():
+                wait("q1_drive", duration="40ns")
+    """
+    conditional = Conditional(cond=_validate_cond(cond, "elif_()"), body=OpSequence([]))  # type: ignore[arg-type]
+    _attach_else("elif_()", OpSequence([conditional]))
+    _push_context(conditional)
+    try:
+        yield conditional
+    finally:
+        _pop_context()
+
+
+@contextmanager
+def else_() -> Iterator[OpSequence]:
+    """Context manager for the ``else`` of the :func:`if_` (or :func:`elif_`) block just before it.
+
+    :yield: The ``else`` body being built
+
+    :raises RuntimeError: If it does not directly follow an ``if_``/``elif_`` block, or that block
+        already has an ``else_``
+
+    Examples
+
+    .. code-block:: python
+
+        from eq1_pulse.builder import *
+
+        with build_sequence():
+            var_decl("excited", "bool")
+            # ... measure and discriminate into "excited" ...
+            with if_("excited"):
+                play("q1_drive", square_pulse(duration="20ns", amplitude="100mV"))  # active reset
+            with else_():
+                wait("q1_drive", duration="20ns")
+    """
+    body = OpSequence([])
+    _attach_else("else_()", body)
+    _push_context(body)
+    try:
+        yield body
+    finally:
+        _pop_context()
+
+
+@contextmanager
+def while_(
+    cond: Literal[True] | str | SymbolRefLike | ExprLike,
+    *,
+    axis: str,
+    max_passes: int | str | SymbolRefLike | ExprLike | None = None,
+) -> Iterator[While]:
+    """Context manager for a ``while`` loop: its body runs while *cond* holds, checked before each pass.
+
+    ``while_(True, ...)`` runs until a :func:`break_`. The loop has no counter; it is an axis of
+    the results stored inside it, which in 1.0 must fold it.
+
+    :param cond: The condition, as :func:`if_` takes it, or ``True``
+    :param axis: The loop's axis name, required: there is no loop variable to name it
+    :param max_passes: A hard stop: the loop ends after this many passes, as if *cond* had failed.
+        A literal, a parameter or an external constant; without it the loop is unbounded
+    :yield: The loop being built
+
+    :raises RuntimeError: If not called within a sequence context
+
+    Examples
+
+    .. code-block:: python
+
+        from eq1_pulse.builder import *
+
+        with build_sequence():
+            var_decl("ok", "bool")
+            with while_(True, axis="attempt", max_passes=3):
+                # ... measure and discriminate into "ok" ...
+                with if_("ok"):
+                    break_()
+                play("q1_drive", square_pulse(duration="20ns", amplitude="100mV"))
+    """
+    parent = _current_context("while_()")
+    if not _in_sequence(parent):
+        raise _not_a_sequence_context("while_()")
+
+    passes = (
+        max_passes
+        if max_passes is None or isinstance(max_passes, int)
+        else _validate_or_pass_through(max_passes, param_name="max_passes", context="while_()")
+    )
+    loop = While(
+        cond=_validate_cond(cond, "while_()", allow_true=True),
+        axis=axis,
+        max_passes=passes,  # type: ignore[arg-type]
+        body=OpSequence([]),
+    )
+    _add_to_sequence(parent, loop)
+    _push_context(loop)
+    try:
+        yield loop
+    finally:
+        _pop_context()
+
+
+def break_() -> None:
+    """Leave the innermost enclosing :func:`for_`, :func:`repeat` or :func:`while_` loop.
+
+    Every store inside that loop must fold it: a pass cut short stores nothing.
+
+    :raises RuntimeError: If not inside such a loop, or directly inside an :func:`unrolled` one --
+        use Python's own ``break`` there
+    """
+    _add_to_sequence(_loop_exit_context("break_()"), Break())
+
+
+def continue_() -> None:
+    """Go on to the next pass of the innermost enclosing :func:`for_`, :func:`repeat` or :func:`while_` loop.
+
+    Every store inside that loop must fold it: a pass cut short stores nothing.
+
+    :raises RuntimeError: If not inside such a loop, or directly inside an :func:`unrolled` one --
+        use Python's own ``continue`` there
+    """
+    _add_to_sequence(_loop_exit_context("continue_()"), Continue())
+
+
+def _loop_exit_context(context_name: str) -> Any:
+    """The current context, after checking a ``break``/``continue`` there has a loop to act on."""
+    context = _current_context(context_name)
+    if not _in_sequence(context):
+        raise _not_a_sequence_context(context_name)
+    state = _get_state()
+    for enclosing in reversed(state.context_stack):
+        if isinstance(enclosing, Repetition | Iteration | While):
+            return context
+        if _is_unrolled_body(enclosing):
+            raise RuntimeError(
+                f"{context_name} is directly inside an unrolled() loop: use Python's own break or continue there"
+            )
+    raise RuntimeError(f"{context_name} is outside every loop: use it inside for_(), repeat() or while_()")
+
+
+def _is_unrolled_body(context: Any) -> bool:
+    """Whether *context* is one body of an ``unrolled`` operation being built."""
+    return isinstance(context, OpSequence) and id(context) in _get_state().unrolled_bodies
 
 
 # ============================================================================
@@ -511,6 +952,7 @@ def var_decl(
     *,
     shape: tuple[int, ...] | None = None,
     unit: str | None = None,
+    axes: tuple[str, ...] | None = None,
 ) -> None:
     """Declare a variable for use in the current context.
 
@@ -522,6 +964,8 @@ def var_decl(
     :param dtype: Data type of the variable ("bool", "int", "float", or "complex")
     :param shape: Optional shape for array variables (e.g., (10,) for 1D array)
     :param unit: Optional unit string (e.g., "mV", "ns", "GHz") for the variable
+    :param axes: Names for the variable's own axes, one per entry of *shape*. A stored array
+        variable's axes follow the loop axes of its result, so storing one needs them
 
     Examples
 
@@ -536,10 +980,10 @@ def var_decl(
             # Declare an integer variable for iteration
             var_decl("count", "int")
 
-            # Declare a complex array variable
-            var_decl("iq_data", "complex", shape=(100,))
+            # Declare a complex array variable, naming its axis for storing
+            var_decl("iq_data", "complex", shape=(100,), axes=("sample",))
     """
-    var_decl_obj = VariableDecl(name=name, dtype=dtype, shape=shape, unit=unit)
+    var_decl_obj = VariableDecl(name=name, dtype=dtype, shape=shape, unit=unit, axes=axes)
 
     # Register the variable as declared in the current context
     _register_variable(name)
@@ -616,7 +1060,7 @@ def param_decl(
             # An optional parameter with a fallback default
             param_decl("amp", "float", unit="mV", default=50, min=0, max=200)
 
-            with repeat(var("n_shots")):
+            with repeat(var("n_shots"), var="shot"):
                 play("qubit", square_pulse(duration="50ns", amplitude=var("amp")))
     """
     param_decl_obj = ParameterDecl(
@@ -1071,13 +1515,19 @@ def record(
     *,
     duration: DurationLike | SymbolRefLike | ExprLike,
     integration: FullIntegration | DemodIntegration,
+    time_of_flight: DurationLike | SymbolRefLike | ExprLike | None = None,
 ) -> None:
     """Record (acquire) data from a channel.
+
+    The result is the mean of the (demodulated) samples over the window: a voltage, in the
+    variable's declared unit.
 
     :param channel: Channel to record from
     :param var: Variable to store the result
     :param duration: Recording duration, or a variable/external reference
     :param integration: Integration configuration (use :func:`full_integration` or :func:`demod_integration`)
+    :param time_of_flight: Delay from the start of the operation to the start of the acquisition
+        window, or :obj:`None` to use the target's configured time of flight
 
     Examples
 
@@ -1102,8 +1552,19 @@ def record(
     validated_var = _validate_variable_ref(var)
     channel = as_channel_ref(channel)
     validated_duration = _coerce_or_ref(duration, coerce=as_duration, param_name="duration", context="record()")
+    validated_tof = (
+        None
+        if time_of_flight is None
+        else _coerce_or_ref(time_of_flight, coerce=as_duration, param_name="time_of_flight", context="record()")
+    )
 
-    op = Record(channel=channel, var=validated_var, duration=validated_duration, integration=integration)  # type: ignore[arg-type]
+    op = Record(
+        channel=channel,
+        var=validated_var,
+        duration=validated_duration,  # type: ignore[arg-type]
+        integration=integration,
+        time_of_flight=validated_tof,  # type: ignore[arg-type]
+    )
 
     context = _current_context("record()")
     if not _in_sequence(context):
@@ -1113,54 +1574,61 @@ def record(
 
 def trace(
     channel: ChannelRefLike,
-    var: str | VariableRefLike,
+    key: str,
     *,
     duration: DurationLike | SymbolRefLike | ExprLike,
-    integration: FullIntegration | DemodIntegration | None = None,
     time_of_flight: DurationLike | SymbolRefLike | ExprLike | None = None,
+    dtype: TraceDType = "float",
+    unit: TraceUnit = "V",
+    mode: TraceModeLike | None = None,
+    fold: list[str] | tuple[str, ...] = (),
 ) -> None:
-    """Acquire a full trace from a channel: a repeated, continuous :func:`record`.
+    """Capture the raw samples of a channel's input, straight into the result *key*.
 
-    Unlike ``record()``, the result is array-valued -- one entry per sample of the acquisition
-    window, rather than a single accumulated value -- so ``var`` must have been declared with a
-    ``shape`` (see :func:`var_decl`) sized to hold it.
+    No variable is involved: nothing in the program can read a raw trace. The result's axes are the
+    enclosing loops not in *fold*, then ``sample``, whose coordinates the target reports: the sample
+    times, measured from the start of the trace, so they carry the time of flight and the sample
+    period. As with :func:`store`, *mode* says how the folded loops are folded, and is given exactly
+    when *fold* names one.
 
-    With no ``integration`` (the default), every sample is kept as-is: this is the raw ADC trace,
-    used to inspect the unprocessed readout signal, e.g. to calibrate ``time_of_flight`` or for
-    other debug measurements. Passing :func:`full_integration` or :func:`demod_integration` applies
-    that integration per-sample instead, same as ``record()`` would over each sample individually.
-
-    :param channel: Channel to acquire the trace from
-    :param var: Array variable to store the trace into (declared with a matching ``shape``)
-    :param duration: Total duration of the trace acquisition, or a variable/external reference
-    :param integration: Integration to apply per-sample, or :obj:`None` (default) for the raw,
-        unintegrated ADC trace
-    :param time_of_flight: Optional delay before starting acquisition, or a variable/external
-        reference
+    :param channel: The channel whose input is traced
+    :param key: The result the samples are written to
+    :param duration: The length of the acquisition window, or a variable/external reference
+    :param time_of_flight: The delay from the start of the trace to the opening of its window, or a
+        variable/external reference; :obj:`None` (the default) applies the channel's configured
+        time of flight
+    :param dtype: ``"float"`` (the default) for a channel with one input, ``"complex"`` for one
+        with two (I + jQ)
+    :param unit: The voltage unit of the samples: ``"V"`` (the default) or ``"mV"``
+    :param mode: How the loops in *fold* are folded: ``"last"`` or ``"average"``
+    :param fold: Axis names of enclosing loops to fold; every other enclosing loop is an axis
 
     Examples
 
     .. code-block:: python
 
-        from eq1_pulse.builder import build_sequence, trace, var_decl
+        from eq1_pulse.builder import *
 
-        # Capture the raw readout signal to calibrate time_of_flight
-        var_decl("raw_trace", "complex", shape=(1000,), unit="mV")
-        with build_sequence() as seq:
-            trace("readout", "raw_trace", duration="1us")
+        # Time-of-flight calibration: the mean raw trace over 500 shots
+        with build_document():
+            with repeat(500, var="shot"):
+                play("readout_drive", square_pulse(duration="1us", amplitude="50mV"))
+                trace("readout", "adc", duration="1us", time_of_flight="0ns", mode="average", fold=["shot"])
+                wait("readout_drive", duration="1us")
     """
-    # Validate variable reference
-    validated_var = _validate_variable_ref(var)
     channel = as_channel_ref(channel)
     validated_duration = _coerce_or_ref(duration, coerce=as_duration, param_name="duration", context="trace()")
     validated_tof = _coerce_or_ref(time_of_flight, coerce=as_duration, param_name="time_of_flight", context="trace()")
 
     op = Trace(
         channel=channel,
-        var=validated_var,
+        key=key,
         duration=validated_duration,  # type: ignore[arg-type]
-        integration=integration,
         time_of_flight=validated_tof,  # type: ignore[arg-type]
+        dtype=dtype,
+        unit=unit,
+        mode=mode,  # type: ignore[arg-type]
+        fold=list(fold),
     )
 
     context = _current_context("trace()")
@@ -1170,27 +1638,34 @@ def trace(
 
 
 def compensate_dc(
-    channel: ChannelRefLike,
-    *,
-    duration: DurationLike | SymbolRefLike | ExprLike | None,
+    *channels: ChannelRefLike,
+    duration: Literal["reset", "auto"] | DurationLike | SymbolRefLike | ExprLike,
     max_amp: MagnitudeLike | SymbolRefLike | ExprLike | None = None,
     rise_time: DurationLike | SymbolRefLike | ExprLike | None = None,
     fall_time: DurationLike | SymbolRefLike | ExprLike | None = None,
 ) -> None:
-    """Apply DC offset compensation to a channel.
+    """Apply DC offset compensation to one or more channels.
 
-    Plays a square wave sized so the channel's accumulated (integrated) output returns to a zero
-    average since the last reset. Pass ``duration=None`` to reset the accumulator to zero without
-    playing anything.
+    Each channel plays a square wave sized so its accumulated (integrated) output since its last
+    reset returns to a zero average. Accumulation follows the executed path: a play in a branch not
+    taken counts nothing, a play in a loop counts once per pass, and a compensation pulse never
+    counts. The channels start aligned and end aligned, as between two barriers on all of them.
 
-    :param channel: Channel to compensate
-    :param duration: Duration of the compensation pulse, or :obj:`None` to reset the accumulator
-        without playing anything
-    :param max_amp: Optional cap on the compensation pulse amplitude. If the ideal amplitude would
+    Pass ``duration="reset"`` to zero the channels' accumulators without playing anything or
+    aligning them, or ``duration="auto"`` with a ``max_amp`` to let the compiler pick, for each
+    channel, the shortest duration that stays within it.
+
+    :param channels: Channels to compensate, at least one
+    :param duration: Duration of the compensation pulses; ``"auto"``, the shortest duration on the
+        target's grid within *max_amp*; or ``"reset"`` to reset the accumulators without playing
+        anything
+    :param max_amp: Optional cap on each compensation pulse's amplitude. If the ideal amplitude would
         exceed it, only part of the accumulated area is compensated, leaving the rest for a later
         ``compensate_dc()`` call
-    :param rise_time: Optional linear ramp-up duration at the start of the pulse
-    :param fall_time: Optional linear ramp-down duration at the end of the pulse
+    :param rise_time: Optional linear ramp-up duration at the start of each pulse
+    :param fall_time: Optional linear ramp-down duration at the end of each pulse
+
+    :raises ValueError: If no channel is given, or one is given twice
 
     Examples
 
@@ -1199,15 +1674,21 @@ def compensate_dc(
         from eq1_pulse.builder import build_sequence, compensate_dc, play, square_pulse
 
         with build_sequence() as seq:
-            play("qubit", square_pulse(duration="200ns", amplitude="100mV"))
-            # Bring the accumulated DC offset back to zero
-            compensate_dc("qubit", duration="200ns", max_amp="150mV")
+            compensate_dc("p1", "p2", duration="reset")
+            play("p1", square_pulse(duration="200ns", amplitude="100mV"))
+            play("p2", square_pulse(duration="300ns", amplitude="-40mV"))
+            # Bring both gates' accumulated DC offset back to zero, together
+            compensate_dc("p1", "p2", duration="200ns", max_amp="150mV")
 
-            # Reset the accumulator without playing anything
-            compensate_dc("qubit", duration=None)
+            # Let the compiler choose each duration, within a 150 mV cap
+            compensate_dc("p1", duration="auto", max_amp="150mV")
     """
-    channel = as_channel_ref(channel)
-    validated_duration = _coerce_or_ref(duration, coerce=as_duration, param_name="duration", context="compensate_dc()")
+    channel_refs = [as_channel_ref(channel) for channel in channels]
+    validated_duration = (
+        duration
+        if duration in ("reset", "auto")
+        else _coerce_or_ref(duration, coerce=as_duration, param_name="duration", context="compensate_dc()")
+    )
     validated_max_amp = _coerce_or_ref(max_amp, coerce=as_magnitude, param_name="max_amp", context="compensate_dc()")
     validated_rise_time = _coerce_or_ref(
         rise_time, coerce=as_duration, param_name="rise_time", context="compensate_dc()"
@@ -1216,12 +1697,12 @@ def compensate_dc(
         fall_time, coerce=as_duration, param_name="fall_time", context="compensate_dc()"
     )
 
-    op = CompensateDC(
-        channel=channel,
-        duration=validated_duration,  # type: ignore[arg-type]
-        max_amp=validated_max_amp,  # type: ignore[arg-type]
-        rise_time=validated_rise_time,  # type: ignore[arg-type]
-        fall_time=validated_fall_time,  # type: ignore[arg-type]
+    op = CompensateDC(  # type: ignore[call-overload]
+        channels=channel_refs,
+        duration=validated_duration,  # pyright: ignore[reportArgumentType]
+        max_amp=validated_max_amp,  # pyright: ignore[reportArgumentType]
+        rise_time=validated_rise_time,
+        fall_time=validated_fall_time,
     )
 
     context = _current_context("compensate_dc()")
@@ -1232,7 +1713,7 @@ def compensate_dc(
 
 def discriminate(
     target: str | VariableRefLike,
-    source: str | VariableRefLike,
+    source: str | VariableRefLike | ExprLike,
     threshold: ThresholdLike | SymbolRefLike | ExprLike,
     *,
     rotation: PhaseLike | SymbolRefLike | ExprLike = 0,
@@ -1245,7 +1726,9 @@ def discriminate(
     against a threshold to produce a boolean result.
 
     :param target: Variable to store the discrimination result (boolean)
-    :param source: Source variable containing the measurement data
+    :param source: The record to discriminate -- a complex variable a :func:`record` or
+        :func:`measure` wrote -- or a linear combination of records with coefficients known before
+        the run, built with :func:`expr`: ``expr(var("a")) - var("b")``
     :param threshold: Threshold value for comparison, or a variable/external reference
     :param rotation: Phase rotation to apply before projection, or a variable/external reference (default: 0)
     :param compare: Comparison operator (default: ">=")
@@ -1266,7 +1749,11 @@ def discriminate(
     """
     # Validate variable references
     validated_target = _validate_variable_ref(target)
-    validated_source = _validate_variable_ref(source)
+    validated_source = (
+        _validate_or_pass_through(source, param_name="source", context="discriminate()")
+        if isinstance(source, Expr | ExprBase)
+        else _validate_variable_ref(source)
+    )
     validated_threshold = _coerce_or_ref(
         threshold, coerce=as_threshold, param_name="threshold", context="discriminate()"
     )
@@ -1274,7 +1761,7 @@ def discriminate(
 
     op = Discriminate(
         target=validated_target,
-        source=validated_source,
+        source=validated_source,  # type: ignore[arg-type]
         threshold=validated_threshold,  # type: ignore[arg-type]
         rotation=validated_rotation,  # type: ignore[arg-type]
         compare=compare,  # type: ignore[arg-type]
@@ -1291,17 +1778,22 @@ def store(
     key: str,
     source: str | VariableRefLike,
     *,
-    mode: StoreMode | StoreModeLiteral = "last",
+    mode: StoreMode | StoreModeLiteral | None = None,
+    fold: list[str] | tuple[str, ...] = (),
 ) -> None:
     """Store a variable value for later retrieval.
 
-    This operation stores the value of a variable to persistent storage
-    for analysis after the pulse program completes. Different storage modes
-    allow for averaging, counting, or trace capture.
+    This operation stores the value of a variable to persistent storage for analysis after the
+    pulse program completes. Every loop enclosing the store is an axis of the result -- named by the
+    loop's axis name, outermost first -- unless it is listed in *fold*; nothing is folded
+    implicitly. *mode* says how the folded loops are folded, and is given exactly when *fold* names
+    one: with nothing folded, each pass fills its own slot.
 
-    :param key: Storage key for retrieving the data
+    :param key: Storage key for retrieving the data: the result's name
     :param source: Source variable to store
-    :param mode: Storage mode - how to aggregate multiple values
+    :param mode: How the loops in *fold* are folded: ``"last"``, ``"average"`` or ``"count"`` (of
+        true values). Required when *fold* names a loop, and refused when it names none
+    :param fold: Axis names of enclosing loops to fold; every other enclosing loop is an axis
 
     Examples
 
@@ -1310,27 +1802,20 @@ def store(
         from eq1_pulse.builder import *
 
         with build_sequence():
-            var_decl("measurement", "complex", unit="mV")
-            var_decl("result", "complex", unit="mV")
-            # ... perform measurement to populate measurement ...
-
-            # Store single measurement
-            store("result", "measurement", mode="last")
-
-        # Average multiple measurements
-        with build_sequence():
-            var_decl("i", "int")
             var_decl("m", "complex", unit="mV")
-
-            with repeat(100):
-                measure("drive", result_var="m", duration="1us", amplitude="50mV",
+            var_decl("s", "bool")
+            with repeat(1000, var="shot"):
+                measure("readout", result_var="m", duration="1us", amplitude="50mV",
                         integration=full_integration())
-                store("avg_result", "m", mode="average")
+                discriminate("s", "m", threshold="0.1mV")
+
+                store("iq", "m", mode="average", fold=["shot"])   # one value: the mean IQ
+                store("shots", "s")                               # 1000 values, axis "shot"
     """
     # Validate variable reference
     validated_source = _validate_variable_ref(source)
 
-    op = Store(key=key, source=validated_source, mode=mode)  # type: ignore[arg-type]
+    op = Store(key=key, source=validated_source, mode=mode, fold=list(fold))  # type: ignore[arg-type]
 
     context = _current_context("store()")
     if not _in_sequence(context):
@@ -1383,6 +1868,7 @@ def measure(
     duration: DurationLike,
     amplitude: AmplitudeLike,
     integration: FullIntegration | DemodIntegration,
+    time_of_flight: DurationLike | SymbolRefLike | ExprLike | None = None,
 ) -> None:
     """Perform a measurement (simultaneous play + record).
 
@@ -1395,6 +1881,8 @@ def measure(
     :param duration: Measurement duration
     :param amplitude: Measurement pulse amplitude
     :param integration: Integration configuration (use :func:`full_integration` or :func:`demod_integration`)
+    :param time_of_flight: Delay from the start of the pulse to the start of the acquisition window,
+        or :obj:`None` to use the target's configured time of flight
 
     Examples
 
@@ -1440,6 +1928,7 @@ def measure(
         result_var,
         duration=duration,
         integration=integration,
+        time_of_flight=time_of_flight,
     )
 
 

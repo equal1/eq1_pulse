@@ -1,0 +1,30 @@
+{
+  "error": "A repeat loop needs a 'var'",
+  "document": {
+    "eq1_pulse": "1.0",
+    "channels": {
+      "q1_drive": {
+        "direction": "out"
+      }
+    },
+    "body": [
+      {
+        "repeat": {
+          "count": 3,
+          "body": [
+            {
+              "wait": {
+                "channels": [
+                  "q1_drive"
+                ],
+                "duration": {
+                  "ns": 10
+                }
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

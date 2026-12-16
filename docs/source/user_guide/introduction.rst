@@ -168,7 +168,7 @@ Control Flow
 
     .. code-block:: python
 
-        with repeat(10):
+        with repeat(10, var="shot"):
             play("qubit", pulse)
 
 **Iteration**

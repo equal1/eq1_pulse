@@ -49,7 +49,6 @@ from ._expressions import Expr
 from ._state import (
     _add_to_sequence,
     _check_sweep_declared,
-    _consume_sweep,
     _current_context,
     _get_state,
     _in_sequence,
@@ -374,25 +373,3 @@ def _check_zipped_lock_step(items: Any) -> None:
         f"sweeps declared side by side in one sweep_group(). To iterate them independently, give "
         f"each its own for_() and nest the two loops."
     )
-
-
-def _consume_sweeps(items: Any, consumer: str) -> None:
-    """Record *consumer* as the loop iterating every sweep its items read.
-
-    A loop consumes every sweep its ``items`` trees read, so an inline transform consumes its bases
-    exactly as a bare reference does, and index iteration -- ``indices(len_(sweep("vg")))`` --
-    consumes nothing, since a :class:`~.expressions.LenExpr` reads no sweep through itself.
-
-    :param items: The loop's already-validated items, one or a list of them
-    :param consumer: Description of the loop, for the error message a second consumer gets
-
-    :raises RuntimeError: If any of those sweeps is already consumed by another loop
-    """
-    candidates = items if isinstance(items, list) else [items]
-    names: set[str] = set()
-    for item in candidates:
-        if isinstance(item, ExprBase):
-            names |= sweep_names_in(cast("Expression", item))
-
-    for name in sorted(names):
-        _consume_sweep(name, consumer)

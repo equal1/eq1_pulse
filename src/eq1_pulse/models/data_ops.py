@@ -3,10 +3,10 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from enum import StrEnum
-from typing import TYPE_CHECKING, Annotated, Any, Final, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, Self
 
 import numpy as np
-from pydantic import Discriminator, Tag
+from pydantic import Discriminator, Field, Tag, model_validator
 
 from .base_models import LeanModel
 from .basic_types import (
@@ -25,9 +25,11 @@ from .basic_types import (
     dimension_unit_tag_map,
 )
 from .complex import complex_from_tuple
+from .folding import check_fold
 from .identifier_str import ExternalSymbolStr, IdentifierStr
 from .pulse_types import PulseType
 from .reference_types import VarName
+from .schema_marks import resource
 
 if TYPE_CHECKING:
     from .basic_types import (
@@ -39,7 +41,7 @@ if TYPE_CHECKING:
         TimeLike,
         VoltageLike,
     )
-    from .expressions import ValueRefLike
+    from .expressions import Expression, ValueRefLike
     from .reference_types import VariableRefLike
 
 __all__ = (
@@ -195,8 +197,28 @@ class VariableDecl(SymbolDeclBase):
     name: IdentifierStr
     """Name of the variable. Must be a valid identifier."""
 
+    axes: tuple[IdentifierStr, ...] | None = None
+    """Names for the variable's own axes, one per entry of :attr:`shape`.
+
+    A stored array variable's axes follow the loop axes of its result, so they need names: required
+    when an array variable is stored.
+    """
+
     def __init__(self, name: str, **data):
         super().__init__(name=name, **data)
+
+    @model_validator(mode="after")
+    def _validate_axes(self) -> Self:
+        if self.axes is None:
+            return self
+        if self.shape is None or len(self.axes) != len(self.shape):
+            raise ValueError(
+                f"var_decl {self.name!r}: 'axes' names one axis per entry of 'shape': "
+                f"axes {self.axes}, shape {self.shape}"
+            )
+        if len(set(self.axes)) != len(self.axes):
+            raise ValueError(f"var_decl {self.name!r}: 'axes' names an axis twice: {self.axes}")
+        return self
 
 
 class ParameterDecl(SymbolDeclBase):
@@ -314,14 +336,21 @@ if TYPE_CHECKING:
 
 
 class Discriminate(DataOpBase):
-    """Discriminate operation to convert complex data to boolean based on threshold comparison."""
+    """Discriminate operation to convert complex data to boolean based on threshold comparison.
+
+    The source is a record -- a complex variable a ``record`` or ``measure`` wrote -- or a linear
+    combination of records with coefficients known before the run: ``a - b`` for a differential
+    readout, ``0.5*a + 0.5*b``. A compiler may fold the coefficients into each record's integration
+    weights. Nothing more general is accepted: :class:`~.document.Document` refuses a source that is
+    not linear in its variables, or whose coefficients read a variable.
+    """
 
     op_type: Literal["discriminate"] = "discriminate"
     """The type discriminator, always "discriminate"."""
     target: VarName
     """The target variable to store the discrimination result."""
-    source: VarName
-    """The source variable containing the data to discriminate."""
+    source: VarName | ScalarExpression
+    """The record to discriminate, or a linear combination of records."""
     threshold: Threshold | ValueRef
     """The threshold value for discrimination."""
     rotation: Phase | ValueRef = Phase(0)
@@ -338,7 +367,7 @@ class Discriminate(DataOpBase):
             /,
             *,
             target: VariableRefLike,
-            source: VariableRefLike,
+            source: VariableRefLike | Expression,
             threshold: ThresholdLike | ValueRefLike,
             rotation: PhaseLike | ValueRefLike = 0,
             compare: ComparisonModeLike = ComparisonMode.GreaterEqual,
@@ -348,29 +377,45 @@ class Discriminate(DataOpBase):
 
 
 class StoreMode(StrEnum):
-    """Storage modes for storing variable data."""
+    """How a store folds the loops it lists in ``fold``: into the last value, the mean, or the number of true values.
+
+    A mode is given exactly when ``fold`` names a loop. With nothing folded, every enclosing loop is
+    an axis and each pass fills its own slot, so there is nothing for a mode to say.
+    """
 
     Last = "last"
     Average = "average"
     Count = "count"
-    Trace = "trace"
 
 
-type StoreModeLiteral = Literal["last", "average", "count", "trace"]
+type StoreModeLiteral = Literal["last", "average", "count"]
 type StoreModeLike = StoreMode | StoreModeLiteral
 
 
 class Store(DataOpBase):
-    """Store operation to save variable data for later retrieval."""
+    """Store a variable's value into a result, for retrieval after the program completes.
+
+    Every loop enclosing the store is an axis of the result -- named by the loop's axis name,
+    outermost first -- unless the store lists it in :attr:`fold`; nothing is folded implicitly, and
+    :attr:`mode` says how the folded loops are folded, given exactly when something is. A stored
+    array variable's own axes follow, named by its declaration. The result's shape is
+    therefore the program's to declare and the compiler's to work out; a store has no shape field.
+    The document validates the rules that involve the enclosing program (see
+    :mod:`~.results`): fold names must name enclosing loops, one key stored on several paths must
+    agree, a buffered axis may not leave a slot unfilled.
+    """
 
     op_type: Literal["store"] = "store"
     """The type discriminator, always "store"."""
-    key: str
-    """The key to identify the stored data."""
+    key: Annotated[str, resource("stream")]
+    """The key to identify the stored data: the result stream it is written to."""
     source: VarName
     """The source variable to store."""
-    mode: StoreMode
-    """The storage mode to use."""
+    mode: StoreMode | None = None
+    """How the loops in :attr:`fold` are folded: ``last``, ``average`` or ``count``. Given exactly
+    when :attr:`fold` names a loop."""
+    fold: list[IdentifierStr] = Field(default_factory=list)
+    """The axis names of the enclosing loops to fold, by :attr:`mode`. Every other loop is an axis."""
 
     if TYPE_CHECKING:
 
@@ -380,9 +425,15 @@ class Store(DataOpBase):
             *,
             key: str,
             source: VariableRefLike,
-            mode: StoreModeLike,
+            mode: StoreModeLike | None = None,
+            fold: list[str] | None = None,
             **data,
         ): ...
+
+    @model_validator(mode="after")
+    def _validate_fold(self) -> Self:
+        check_fold("store", self.key, self.mode, self.fold)
+        return self
 
 
 class Assign(DataOpBase):
@@ -431,7 +482,7 @@ and :class:`~.basic_types.OperationDiscriminator` selects the member by that sol
 # top would be a real cycle rather than a forward reference. By the time this runs, `expressions`
 # has already defined `ValueRef`/`ValueRefLike` (see its own bottom-of-module comment), so this
 # succeeds regardless of which of the two modules is imported first.
-from .expressions import ValueRef  # noqa: E402
+from .expressions import ScalarExpression, ValueRef  # noqa: E402
 
 Discriminate.model_rebuild()
 Assign.model_rebuild()

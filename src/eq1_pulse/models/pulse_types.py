@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Annotated, Any, Final, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, Self
 
 import numpy as np
 from pydantic import (
     ConfigDict,
     Discriminator,
     Tag,
+    model_validator,
 )
 
 from .base_models import LeanModel as _LeanModel
@@ -226,30 +227,59 @@ class ArbitrarySampledPulse(AnalogPulseBase):
 
 
 class StepPulse(AnalogPulseBase):
-    """Pulse that steps the channel to a new amplitude and leaves it there.
+    """Pulse that moves the channel to a new held level and leaves it there.
 
-    The amplitude is reached instantaneously at the start of the pulse -- there is no ramp, unlike
-    :class:`SquarePulse` with ``rise_time`` set.
+    ``amplitude`` is **absolute**: the level the channel holds afterwards, not a change from the
+    level it holds now. Unlike every other pulse, the level does not return when the pulse ends: it
+    **persists** and becomes the channel's held level, which subsequent pulses on that channel are
+    relative to. A channel holds 0 until its first step.
 
-    Unlike every other pulse, the level does not return to the previous base level afterwards: it
-    **persists** past the end of the pulse and becomes the channel's new base level, which subsequent
-    pulses on that channel are relative to.
+    Without ``ramp_time`` the level is reached instantaneously at the start of the pulse. With it,
+    the channel ramps linearly from the level it holds now -- which need not be known when the
+    document is written: a swept or computed level is fine -- to ``amplitude`` over ``ramp_time``,
+    and holds it from then on. A ramp to zero is a step to amplitude 0 with a ``ramp_time``.
 
     ``duration`` is how long the step **occupies the channel**, not how long the level lasts -- the
     level outlives the pulse. ``duration`` exists so that the next operation on the channel is
-    correctly ordered after this one. This is what distinguishes a step from a :class:`SquarePulse`
-    of the same duration and amplitude, and it cannot be inferred from the fields alone::
+    correctly ordered after this one, and it includes ``ramp_time``, which may not exceed it. This
+    is what distinguishes a step from a :class:`SquarePulse` of the same duration and amplitude,
+    and it cannot be inferred from the fields alone::
 
-        amp
-             ┌──────────────────────────────
-             │
-        ─────┘
-             |<-dur->|
-                     ^ next operation starts here, relative to the new base level
+        amp                                      amp
+             ┌──────────────────────                   /──────────────────
+             │                                        /
+        ─────┘                                   ────/
+             |<-dur->|                               |<-ramp->|
+                     ^ next operation                |<---dur--->|
+                                                                 ^ next operation
     """
 
     pulse_type: Literal["step"] = "step"
     """The type discriminator, always "step"."""
+    ramp_time: Duration | ValueRef | None = None
+    """The time of a linear ramp from the held level to ``amplitude``, at the start of the pulse and
+    included in ``duration``; :obj:`None` for an instantaneous step."""
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            *,
+            duration: Duration | dict[str, float] | ValueRefLike,
+            amplitude: Amplitude | dict[str, float | complex] | ValueRefLike,
+            ramp_time: Duration | dict[str, float] | ValueRefLike | None = None,
+            **data,
+        ): ...
+
+    @model_validator(mode="after")
+    def _validate_ramp_time(self) -> Self:
+        ramp, duration = self.ramp_time, self.duration
+        if isinstance(ramp, Duration) and isinstance(duration, Duration) and ramp > duration:
+            raise ValueError(
+                f"A step's ramp_time ({ramp.model_dump()}) is part of its duration ({duration.model_dump()}) "
+                "and may not exceed it."
+            )
+        return self
 
 
 class DigitalTriggerPulse(PulseBase):

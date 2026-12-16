@@ -157,7 +157,7 @@ class TestMixingRejection:
         with pytest.warns(FutureWarning):
             with build_schedule():
                 with pytest.raises(RuntimeError, match="requires a build_sequence"):
-                    with sequence_repeat(1):
+                    with sequence_repeat(1, var="i"):
                         pass
 
     def test_experimental_repeat_inside_sequence_context_raises(self):

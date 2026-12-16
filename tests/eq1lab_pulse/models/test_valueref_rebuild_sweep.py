@@ -66,7 +66,7 @@ def test_external_block_rebuild_sweep():
 
 
 def test_control_flow_and_sequence_rebuild_sweep():
-    """Repetition.count and Conditional.var -- control_flow.py's and sequence.py's model_rebuild sweep."""
+    """Repetition.count and Conditional.cond -- control_flow.py's and sequence.py's model_rebuild sweep."""
     compare_document = {
         "compare_op": {
             "op": ">",
@@ -74,8 +74,10 @@ def test_control_flow_and_sequence_rebuild_sweep():
             "rhs": {"value": 1},
         },
     }
-    rep: Any = TypeAdapter(DiscriminableOp).validate_python({"repeat": {"count": _EXPR_DOCUMENT, "body": []}})
+    rep: Any = TypeAdapter(DiscriminableOp).validate_python(
+        {"repeat": {"count": _EXPR_DOCUMENT, "var": "i", "body": []}}
+    )
     assert isinstance(rep.count, BinaryExpr)
 
-    cond: Any = TypeAdapter(OpSequenceItem).validate_python({"if": {"var": compare_document, "body": []}})
-    assert isinstance(cond.var, CompareExpr)
+    cond: Any = TypeAdapter(OpSequenceItem).validate_python({"if": {"cond": compare_document, "body": []}})
+    assert isinstance(cond.cond, CompareExpr)

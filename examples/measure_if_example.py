@@ -186,7 +186,7 @@ def example_active_reset():
         var_decl("raw_state", "complex", unit="mV")
         var_decl("is_excited", "bool")
         # Repeat measurement and reset until ground state
-        with repeat(3):  # Max 3 attempts
+        with repeat(3, var="attempt"):  # Max 3 attempts
             measure(
                 "readout",
                 result_var="raw_state",

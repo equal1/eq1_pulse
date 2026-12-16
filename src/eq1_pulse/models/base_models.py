@@ -8,9 +8,10 @@ Inheriting from these models ensures consistent behavior across the codebase.
 
 from __future__ import annotations
 
+import contextvars
 from collections.abc import Mapping
 from functools import cache
-from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, get_args
+from typing import TYPE_CHECKING, Any, ClassVar, ForwardRef, Literal, Self, cast, get_args, get_type_hints
 
 from pydantic import (
     BaseModel,
@@ -82,7 +83,9 @@ def field_json_schemas(cls: type[BaseModel], handler: GetJsonSchemaHandler) -> d
         ``$defs`` collection as the rest of the document.
     :return: a mapping of field name to that field's own JSON schema.
     """
-    return {name: handler(TypeAdapter(field.annotation).core_schema) for name, field in cls.model_fields.items()}
+    return {
+        name: handler(TypeAdapter(cast(Any, field.annotation)).core_schema) for name, field in cls.model_fields.items()
+    }
 
 
 def _find_model_schema(core_schema: CoreSchema) -> dict[str, Any]:
@@ -250,7 +253,18 @@ class LeanModel(NoExtrasModel):
                 case _:
                     return attribute_value == default_value
 
-        return {k: v for k, v in dumped.items() if not is_eq(getattr(self, k), self._default_value_of(k))}
+        names = self._field_names_by_wire_key()
+        return {
+            k: v
+            for k, v in dumped.items()
+            if not is_eq(getattr(self, names.get(k, k)), self._default_value_of(names.get(k, k)))
+        }
+
+    @classmethod
+    @cache
+    def _field_names_by_wire_key(cls) -> dict[str, str]:
+        """Map each aliased field's wire key -- ``"else"`` -- to its Python name -- ``else_``."""
+        return {field.alias: name for name, field in cls.model_fields.items() if field.alias}
 
     @classmethod
     def __get_pydantic_json_schema__(cls, core_schema: CoreSchema, handler: GetJsonSchemaHandler) -> JsonSchemaValue:
@@ -277,10 +291,39 @@ class LeanModel(NoExtrasModel):
         :return: the JSON schema, rebuilt from the field annotations in serialization mode.
         """
         if handler.mode != "serialization":
-            return handler(core_schema)
+            schema = handler(core_schema)
+        else:
+            generator = handler.generate_json_schema  # type: ignore[attr-defined]
+            schema = generator.model_schema(_find_model_schema(core_schema))
+        cls._add_schema_marks(handler.resolve_ref_schema(schema))
+        return schema  # type: ignore[no-any-return]
 
-        generator = handler.generate_json_schema  # type: ignore[attr-defined]
-        return generator.model_schema(_find_model_schema(core_schema))  # type: ignore[no-any-return]
+    @classmethod
+    def _add_schema_marks(cls, schema: JsonSchemaValue) -> None:
+        """Add each field's ``x-eq1-*`` marks to its property schema in *schema*, in place.
+
+        See :mod:`~.schema_marks`. An explicit mark set through a field's ``json_schema_extra`` is
+        already in the property schema and wins over a derived one.
+
+        :param schema: The model's flat object schema.
+        """
+        from .schema_marks import field_marks
+
+        properties = schema.get("properties", {})
+        hints: dict[str, Any] | None = None
+        for name, field in cls.model_fields.items():
+            prop = properties.get(field.alias or name)
+            if prop is None:
+                continue
+            annotation: Any = field.annotation
+            if isinstance(annotation, ForwardRef | str):
+                # A model completed without a rebuild keeps the forward reference its field was
+                # declared with; its module is fully imported by now, so it resolves.
+                if hints is None:
+                    hints = get_type_hints(cls, include_extras=True)
+                annotation = hints[name]
+            for key, value in field_marks(annotation).items():
+                prop.setdefault(key, value)
 
     @classmethod
     @cache
@@ -299,6 +342,24 @@ class LeanModel(NoExtrasModel):
     def _default_value_of(cls, field_name: str) -> Any:
         fields = cls._non_discriminator_fields()
         return fields[field_name].get_default(call_default_factory=True) if field_name in fields else None
+
+
+_wire_serializing: contextvars.ContextVar[frozenset[int]] = contextvars.ContextVar(
+    "_wire_serializing", default=frozenset()
+)
+"""Object ids of :class:`NestedWireModel` instances whose wrap serializer is currently on the call stack.
+
+Works around a pydantic-core defect in recursive models with a ``@model_serializer(mode="wrap")``
+(upstream `pydantic#11812 <https://github.com/pydantic/pydantic/issues/11812>`_ and the related
+`pydantic#11563 <https://github.com/pydantic/pydantic/issues/11563>`_): when such a model is
+reached *through another model's field* and its own schema is also self-referential, pydantic-core
+may insert the wrap serializer twice in series for that outer reference. The spurious second call
+receives the *same* instance, so it is detectable by object identity and made a no-op: only the
+outer (first) call lifts the tag, the inner one passes the plain field dump straight through.
+
+Expressions recurse through their operands, and control-flow operations through their bodies --
+an ``if`` or a ``while`` directly in a sequence was hit -- so the guard sits on the shared base.
+"""
 
 
 class NestedWireModel(LeanModel):
@@ -448,13 +509,18 @@ class NestedWireModel(LeanModel):
 
     @model_serializer(mode="wrap")
     def _wrap_serializer(self, wrapped) -> Any:
-        # No double-invoke guard here: that pydantic-core defect (see `ExprBase._wrap_serializer`)
-        # only bites a subclass that is both reached through another model's field *and*
-        # self-referential, which no shipped NestedWireModel besides ExprBase is today. A future
-        # subclass with that shape needs the same guard ExprBase carries, not one added back here
-        # speculatively -- see the docstring there for why it is kept next to its one user instead
-        # of on every NestedWireModel.
-        return self._wrap_payload(wrapped)
+        key = id(self)
+        in_progress = _wire_serializing.get()
+        if key in in_progress:
+            # The pydantic-core duplicate-call defect described at `_wire_serializing`: this is the
+            # spurious inner invocation for the instance the outer call is already wrapping.
+            return wrapped(self)
+
+        token = _wire_serializing.set(in_progress | {key})
+        try:
+            return self._wrap_payload(wrapped)
+        finally:
+            _wire_serializing.reset(token)
 
     def _wrap_payload(self, wrapped) -> Any:
         payload = self._elide_defaults(wrapped(self))

@@ -35,7 +35,7 @@ SCHEDULE_OPERATIONS = {
     "shift_phase": lambda: experimental.shift_phase("q", "45deg"),
     "record": lambda: experimental.record("q", "raw", duration="1us", integration=full_integration()),
     "discriminate": lambda: experimental.discriminate("flag", "raw", threshold="0.5mV"),
-    "store": lambda: experimental.store("key", "raw", mode="average"),
+    "store": lambda: experimental.store("key", "raw"),
     "measure": lambda: experimental.measure(
         "q", result_var="raw", duration="1us", amplitude="30mV", integration=demod_integration()
     ),
