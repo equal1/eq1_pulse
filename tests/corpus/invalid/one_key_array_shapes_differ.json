@@ -1,5 +1,5 @@
 {
-  "error": "is stored with different modes, folds or axes",
+  "error": "is stored with different modes, folds, axes or source types",
   "document": {
     "eq1_pulse": "1.0",
     "channels": {

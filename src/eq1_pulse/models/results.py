@@ -16,8 +16,8 @@ say "store" for either:
 - **Own axes.** A stored array variable's axes come after the loop axes and must be named
   (``var_decl(..., axes=...)``). A trace's own axis is ``sample``, which no enclosing loop's axis
   may be named.
-- **One key, several paths.** Every store of one key has the same mode, folds and source shape,
-  and so the same axes; every trace of one key is the same operation; and no key is both stored
+- **One key, several paths.** Every store of one key has the same mode, folds, source type and
+  source shape, and so the same axes; every trace of one key is the same operation; and no key is both stored
   and traced. The same axes means the same loops: the same names, lengths and coordinates (a
   ``repeat``'s count, a ``for``'s items, an ``unrolled``'s values, as written). Under a buffered
   axis, a store on a path not always taken is refused -- there is no fill value, unless every
@@ -246,6 +246,12 @@ def _own_axes(op: Store, program: _Program) -> tuple[tuple[str, int], ...]:
     )
 
 
+def _source_type(op: Store, program: _Program) -> str | None:
+    """The stored variable's declared type, or :obj:`None` for a loop variable, which declares none."""
+    decl = program.variables.get(op.source.var)
+    return None if decl is None else decl.dtype
+
+
 def _axes(site: _Site, single_body_unrolled: set[tuple[str, int]]) -> tuple[_Loop, ...]:
     """The buffered loops of *site*: its enclosing loops, less folded ones and unrolled ones it skips."""
     return tuple(
@@ -311,6 +317,7 @@ def _check_sites(program: _Program, unrolled_bodies: dict[int, int], conditional
                         loop_axes,
                         loop_extents,
                         _own_axes(site.op, program),
+                        _source_type(site.op, program),
                     )
                 )
         for (first, first_shape), (second, second_shape) in _pairs(list(zip(sites, shapes, strict=True))):
@@ -324,8 +331,8 @@ def _check_sites(program: _Program, unrolled_bodies: dict[int, int], conditional
                     "one key is the same operation, apart from where it sits, under loops of the same lengths"
                 )
             raise ValueError(
-                f"store {key!r} is stored with different modes, folds or axes: the same axes means loops "
-                "of the same lengths and coordinates, and arrays of the same shape"
+                f"store {key!r} is stored with different modes, folds, axes or source types: the same axes "
+                "means loops of the same lengths and coordinates, and arrays of the same shape"
             )
 
         # A slot of a buffered axis is filled once per pass. Below a folded loop that lies inside

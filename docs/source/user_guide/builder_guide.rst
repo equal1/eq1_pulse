@@ -1511,6 +1511,8 @@ leave early. A folded mean is over the passes that actually stored, not over the
 
 One key may be stored on both paths of an ``if_``/``else_``: under a loop that is an axis, a key
 must be stored on every path, since a pass that doesn't store it would leave its slot unfilled.
+Every store of one key has the same mode, folds, loops and source: a source of the same type and
+shape. A ``bool`` stored on one path and a ``float`` on the other is refused.
 
 A condition that reads only parameters, external constants and literals is decided before the
 run, when the arguments are bound, so its two branches never meet in one run. Each is checked as if

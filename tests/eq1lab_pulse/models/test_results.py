@@ -343,7 +343,7 @@ class TestOneKeySeveralPaths:
                             store("p", "s", mode="average", fold=["shot"])
 
     def test_different_modes_for_one_key_are_refused(self):
-        with _refused("store 'p' is stored with different modes, folds or axes"):
+        with _refused("store 'p' is stored with different modes, folds, axes or source types"):
             with build_document():
                 var_decl("s", "bool")
                 with repeat(10, var="shot"):
@@ -358,7 +358,7 @@ class TestOneKeySeveralPaths:
             store("p", "s")
 
     def test_loops_of_different_lengths_are_different_axes(self):
-        with _refused("store 'p' is stored with different modes, folds or axes"):
+        with _refused("store 'p' is stored with different modes, folds, axes or source types"):
             with build_document():
                 var_decl("s", "bool")
                 record("ro", "s", duration="1us", integration=full_integration())
@@ -370,7 +370,7 @@ class TestOneKeySeveralPaths:
                         store("p", "s")
 
     def test_loops_over_different_coordinates_are_different_axes(self):
-        with _refused("store 'p' is stored with different modes, folds or axes"):
+        with _refused("store 'p' is stored with different modes, folds, axes or source types"):
             with build_document():
                 var_decl("s", "bool")
                 var_decl("a", "float", unit="mV")
@@ -394,8 +394,29 @@ class TestOneKeySeveralPaths:
                 with repeat(var("n"), var="i"):
                     store("p", "s")
 
+    def test_sources_of_different_types_are_refused(self):
+        with _refused("store 'p' is stored with different modes, folds, axes or source types"):
+            with build_document():
+                var_decl("s", "bool")
+                var_decl("x", "float", unit="mV")
+                record("ro", "s", duration="1us", integration=full_integration())
+                with if_(var("s")):
+                    store("p", "s")
+                with else_():
+                    store("p", "x")
+
+    def test_sources_of_different_types_on_fixed_branches(self):
+        with build_document():
+            param_decl("raw", "bool")
+            var_decl("s", "bool")
+            var_decl("x", "float", unit="mV")
+            with if_(var("raw")):
+                store("p", "x")
+            with else_():
+                store("p", "s")
+
     def test_arrays_of_different_shapes_are_refused(self):
-        with _refused("store 'p' is stored with different modes, folds or axes"):
+        with _refused("store 'p' is stored with different modes, folds, axes or source types"):
             with build_document():
                 var_decl("s", "bool")
                 var_decl("a", "float", shape=(3,), axes=("x",))
@@ -421,7 +442,7 @@ class TestBranchesFixedBeforeTheRun:
                     store("p", "s")
 
     def test_branches_of_a_run_time_condition_may_not(self):
-        with _refused("store 'p' is stored with different modes, folds or axes"):
+        with _refused("store 'p' is stored with different modes, folds, axes or source types"):
             with build_document():
                 var_decl("averaged", "bool")
                 var_decl("s", "bool")
@@ -458,7 +479,7 @@ class TestBranchesFixedBeforeTheRun:
                         store("p", "s")
 
     def test_a_store_outside_the_fixed_conditional_must_match_both_branches(self):
-        with _refused("store 'p' is stored with different modes, folds or axes"):
+        with _refused("store 'p' is stored with different modes, folds, axes or source types"):
             with build_document():
                 param_decl("averaged", "bool")
                 var_decl("s", "bool")
