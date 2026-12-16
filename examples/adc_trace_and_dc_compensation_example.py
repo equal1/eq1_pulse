@@ -107,9 +107,9 @@ def example_dc_compensation_reset():
 
     with build_sequence() as seq:
         play("qubit", square_pulse(duration="200ns", amplitude="100mV"))
-        # duration=None resets the accumulated value to zero without playing anything --
+        # duration="reset" resets the accumulated value to zero without playing anything --
         # useful at the start of a new shot, so compensation doesn't carry over between shots.
-        compensate_dc("qubit", duration=None)
+        compensate_dc("qubit", duration="reset")
 
     print(f"Created sequence with {len(seq.items)} operations")
     print(seq.model_dump_json(indent=2))

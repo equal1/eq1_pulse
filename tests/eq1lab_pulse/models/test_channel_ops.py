@@ -121,8 +121,8 @@ def test_compensate_dc():
     assert comp.max_amp.V == 0.5
 
     # Test reset case
-    reset_comp = CompensateDC(channel="ch1", duration=None)
-    assert reset_comp.duration is None
+    reset_comp = CompensateDC(channel="ch1", duration="reset")
+    assert reset_comp.duration == "reset"
 
 
 def test_compensate_dc_alt():
@@ -134,8 +134,32 @@ def test_compensate_dc_alt():
     assert comp.max_amp.V == 0.5
 
     # Test reset case
-    reset_comp = CompensateDC(channel="ch1", duration=None)
-    assert reset_comp.duration is None
+    reset_comp = CompensateDC(channel="ch1", duration="reset")
+    assert reset_comp.duration == "reset"
+
+
+def test_compensate_dc_reset_and_auto():
+    assert CompensateDC("ch1", duration="reset").model_dump(mode="json") == {
+        "dc_comp": {"channel": "ch1", "duration": "reset"}
+    }
+    auto = CompensateDC("ch1", duration="auto", max_amp={"mV": 150})
+    assert auto.model_dump(mode="json") == {"dc_comp": {"channel": "ch1", "duration": "auto", "max_amp": {"mV": 150}}}
+    assert CompensateDC.model_validate(auto.model_dump(mode="json")) == auto
+
+
+def test_compensate_dc_none_is_no_longer_a_reset():
+    with pytest.raises(ValidationError):
+        CompensateDC("ch1", duration=None)  # type: ignore[arg-type]
+
+
+def test_compensate_dc_auto_needs_max_amp():
+    with pytest.raises(ValidationError, match="'auto' duration is the shortest one within max_amp"):
+        CompensateDC("ch1", duration="auto")
+
+
+def test_compensate_dc_reset_takes_nothing_else():
+    with pytest.raises(ValidationError, match="a 'reset' plays nothing"):
+        CompensateDC("ch1", duration="reset", max_amp={"mV": 150})
 
 
 def test_compensate_dc_var():

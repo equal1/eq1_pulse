@@ -313,8 +313,11 @@ Example:
         # Bring the accumulated DC offset back to zero, capped at 150mV
         compensate_dc("qubit", duration="200ns", max_amp="150mV")
 
+        # Or let the compiler pick the shortest duration within the cap
+        compensate_dc("qubit", duration="auto", max_amp="150mV")
+
         # Elsewhere: reset the accumulator without playing anything
-        compensate_dc("qubit", duration=None)
+        compensate_dc("qubit", duration="reset")
 
 Pulse Shapes
 ------------

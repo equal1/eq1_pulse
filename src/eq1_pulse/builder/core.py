@@ -1340,7 +1340,7 @@ def trace(
 def compensate_dc(
     channel: ChannelRefLike,
     *,
-    duration: DurationLike | SymbolRefLike | ExprLike | None,
+    duration: Literal["reset", "auto"] | DurationLike | SymbolRefLike | ExprLike,
     max_amp: MagnitudeLike | SymbolRefLike | ExprLike | None = None,
     rise_time: DurationLike | SymbolRefLike | ExprLike | None = None,
     fall_time: DurationLike | SymbolRefLike | ExprLike | None = None,
@@ -1348,12 +1348,14 @@ def compensate_dc(
     """Apply DC offset compensation to a channel.
 
     Plays a square wave sized so the channel's accumulated (integrated) output returns to a zero
-    average since the last reset. Pass ``duration=None`` to reset the accumulator to zero without
-    playing anything.
+    average since the last reset. Pass ``duration="reset"`` to reset the accumulator to zero without
+    playing anything, or ``duration="auto"`` with a ``max_amp`` to let the compiler pick the
+    shortest duration that stays within it.
 
     :param channel: Channel to compensate
-    :param duration: Duration of the compensation pulse, or :obj:`None` to reset the accumulator
-        without playing anything
+    :param duration: Duration of the compensation pulse; ``"auto"``, the shortest duration on the
+        target's grid within *max_amp*; or ``"reset"`` to reset the accumulator without playing
+        anything
     :param max_amp: Optional cap on the compensation pulse amplitude. If the ideal amplitude would
         exceed it, only part of the accumulated area is compensated, leaving the rest for a later
         ``compensate_dc()`` call
@@ -1371,11 +1373,18 @@ def compensate_dc(
             # Bring the accumulated DC offset back to zero
             compensate_dc("qubit", duration="200ns", max_amp="150mV")
 
+            # Let the compiler choose the duration, within a 150 mV cap
+            compensate_dc("qubit", duration="auto", max_amp="150mV")
+
             # Reset the accumulator without playing anything
-            compensate_dc("qubit", duration=None)
+            compensate_dc("qubit", duration="reset")
     """
     channel = as_channel_ref(channel)
-    validated_duration = _coerce_or_ref(duration, coerce=as_duration, param_name="duration", context="compensate_dc()")
+    validated_duration = (
+        duration
+        if duration in ("reset", "auto")
+        else _coerce_or_ref(duration, coerce=as_duration, param_name="duration", context="compensate_dc()")
+    )
     validated_max_amp = _coerce_or_ref(max_amp, coerce=as_magnitude, param_name="max_amp", context="compensate_dc()")
     validated_rise_time = _coerce_or_ref(
         rise_time, coerce=as_duration, param_name="rise_time", context="compensate_dc()"

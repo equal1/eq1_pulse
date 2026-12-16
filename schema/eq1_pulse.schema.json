@@ -342,7 +342,7 @@
     },
     "CompensateDC": {
       "additionalProperties": false,
-      "description": "Apply DC offset compensation to the channel.\n\nA square wave of specified duration is played on the channel. The amplitude of the wave is calculated to\nresult in a zero average value when integrated over the duration since the laste reset.\n\nIf ``null``/:obj:`None` duration is specified, the accumulated value is reset to zero, without\nplaying a compensation pulse.\n\nIf ``max_amp`` is specified, the amplitude of the compensation pulse is limited to that value.\nIf the amplitude is calculated to be higher, the pulse area is subtracted from the accumulated value,\nleaving the possibility to compensate the rest in the following operations.\n\nIf ``rise_time`` and ``fall_time`` are specified, they define the duration of linear ramps\nat the beginning and end of the compensation pulse. The ramps are included in the area calculation.\nThe rise and fall times are also included in the total duration of the compensation pulse.",
+      "description": "Apply DC offset compensation to the channel.\n\nA square wave of specified duration is played on the channel. The amplitude of the wave is calculated to\nresult in a zero average value when integrated over the duration since the last reset.\n\nA ``\"reset\"`` duration zeroes the accumulated value without playing a compensation pulse. An\n``\"auto\"`` duration is the shortest duration on the target's grid whose compensating amplitude\nstays within ``max_amp``, which it therefore requires.\n\nIf ``max_amp`` is specified, the amplitude of the compensation pulse is limited to that value.\nIf the amplitude is calculated to be higher, the pulse area is subtracted from the accumulated value,\nleaving the possibility to compensate the rest in the following operations.\n\nIf ``rise_time`` and ``fall_time`` are specified, they define the duration of linear ramps\nat the beginning and end of the compensation pulse. The ramps are included in the area calculation.\nThe rise and fall times are also included in the total duration of the compensation pulse.",
       "properties": {
         "dc_comp": {
           "additionalProperties": false,
@@ -355,13 +355,17 @@
             "duration": {
               "anyOf": [
                 {
+                  "enum": [
+                    "reset",
+                    "auto"
+                  ],
+                  "type": "string"
+                },
+                {
                   "$ref": "#/$defs/Duration"
                 },
                 {
                   "$ref": "#/$defs/ValueRef"
-                },
-                {
-                  "type": "null"
                 }
               ],
               "title": "Duration",
@@ -558,7 +562,7 @@
     },
     "DemodIntegration": {
       "additionalProperties": false,
-      "description": "Demodulation integration of measured values.\n\nThe demodulation operation will multiply the measured signal with\nthe channels' output signal before integration.\nIf scale_cos/scale_sin are specified they can be used to scale and \"flip\" the real/imaginary parts of the result.\n\nAn optional phase may be applied to rotate the result.",
+      "description": "Demodulation integration of measured values.\n\nThe demodulation operation will multiply the measured signal with\nthe channels' output signal before integration. As with :class:`FullIntegration`, the result is\nthe mean over the window: a voltage, in the declared unit of the variable it is written to.\nIf scale_cos/scale_sin are specified they can be used to scale and \"flip\" the real/imaginary parts of the result.\n\nAn optional phase may be applied to rotate the result.",
       "properties": {
         "integration_type": {
           "const": "demod",
@@ -1178,7 +1182,7 @@
     },
     "FullIntegration": {
       "additionalProperties": false,
-      "description": "Full summation of measured values.",
+      "description": "The mean of the measured samples over the acquisition window.\n\nThe result is a voltage, in the declared unit of the variable it is written to. Hardware that\nsums instead of averaging is scaled by the consumer -- by the window length, the hardware's own\nscaling and the unit conversion -- so that results come back in that unit.",
       "properties": {
         "integration_type": {
           "const": "full",
@@ -2069,7 +2073,7 @@
     },
     "Record": {
       "additionalProperties": false,
-      "description": "Acquire scalar data from the channel with integration.\n\nThe integration type can be either \"full\" or \"demod\".\nFull integration is a simple accumulation of the signal.\nDemod integration is a complex multiplication of the signal with the channel's\nfrequency and phase followed by accumulation.\n\nThe result of the integration is saved into a scalar (complex) variable.\n\nFurther processing may be applied to the result, such as projection to real/imaginary parts,\nsee :class:`Discriminate`.",
+      "description": "Acquire scalar data from the channel with integration.\n\nThe integration type can be either \"full\" or \"demod\".\nFull integration is the mean of the signal over the window.\nDemod integration is a complex multiplication of the signal with the channel's\nfrequency and phase followed by the mean over the window.\nEither way the result is a voltage, in the declared unit of the variable it is written to.\n\nThe result of the integration is saved into a scalar (complex) variable.\n\nFurther processing may be applied to the result, such as projection to real/imaginary parts,\nsee :class:`Discriminate`.",
       "properties": {
         "record": {
           "additionalProperties": false,

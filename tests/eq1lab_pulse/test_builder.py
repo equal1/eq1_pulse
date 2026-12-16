@@ -726,13 +726,21 @@ class TestTraceAndCompensateDC:
         assert seq.items[1].duration == Duration("200ns")
 
     def test_compensate_dc_reset(self):
-        """Test compensate_dc() with duration=None resets the accumulator without playing anything."""
+        """Test compensate_dc() with duration="reset" resets the accumulator without playing anything."""
         with build_sequence() as seq:
-            compensate_dc("qubit", duration=None)
+            compensate_dc("qubit", duration="reset")
 
         assert len(seq.items) == 1
         assert isinstance(seq.items[0], CompensateDC)
-        assert seq.items[0].duration is None
+        assert seq.items[0].duration == "reset"
+
+    def test_compensate_dc_auto(self):
+        """Test compensate_dc() with duration="auto" leaves the duration to the compiler, within max_amp."""
+        with build_sequence() as seq:
+            compensate_dc("qubit", duration="auto", max_amp="150mV")
+
+        assert isinstance(seq.items[0], CompensateDC)
+        assert seq.items[0].duration == "auto"
 
     def test_compensate_dc_outside_context_raises_error(self):
         """Test that compensate_dc() outside a sequence context raises RuntimeError."""

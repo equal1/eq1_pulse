@@ -7,7 +7,9 @@ and recording data.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal, overload
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal, Self, overload
+
+from pydantic import model_validator
 
 from .base_models import LeanModel
 from .basic_types import Duration, Frequency, Magnitude, OpBase, OperationDiscriminator, Phase
@@ -46,7 +48,12 @@ class IntegrationType(LeanModel):
 
 
 class FullIntegration(IntegrationType):
-    """Full summation of measured values."""
+    """The mean of the measured samples over the acquisition window.
+
+    The result is a voltage, in the declared unit of the variable it is written to. Hardware that
+    sums instead of averaging is scaled by the consumer -- by the window length, the hardware's own
+    scaling and the unit conversion -- so that results come back in that unit.
+    """
 
     integration_type: Literal["full"] = "full"
     """The type discriminator, always "full"."""
@@ -56,7 +63,8 @@ class DemodIntegration(IntegrationType):
     """Demodulation integration of measured values.
 
     The demodulation operation will multiply the measured signal with
-    the channels' output signal before integration.
+    the channels' output signal before integration. As with :class:`FullIntegration`, the result is
+    the mean over the window: a voltage, in the declared unit of the variable it is written to.
     If scale_cos/scale_sin are specified they can be used to scale and "flip" the real/imaginary parts of the result.
 
     An optional phase may be applied to rotate the result.
@@ -261,9 +269,10 @@ class Record(ChannelOpBase):
     """Acquire scalar data from the channel with integration.
 
     The integration type can be either "full" or "demod".
-    Full integration is a simple accumulation of the signal.
+    Full integration is the mean of the signal over the window.
     Demod integration is a complex multiplication of the signal with the channel's
-    frequency and phase followed by accumulation.
+    frequency and phase followed by the mean over the window.
+    Either way the result is a voltage, in the declared unit of the variable it is written to.
 
     The result of the integration is saved into a scalar (complex) variable.
 
@@ -350,10 +359,11 @@ class CompensateDC(ChannelOpBase):
     """Apply DC offset compensation to the channel.
 
     A square wave of specified duration is played on the channel. The amplitude of the wave is calculated to
-    result in a zero average value when integrated over the duration since the laste reset.
+    result in a zero average value when integrated over the duration since the last reset.
 
-    If ``null``/:obj:`None` duration is specified, the accumulated value is reset to zero, without
-    playing a compensation pulse.
+    A ``"reset"`` duration zeroes the accumulated value without playing a compensation pulse. An
+    ``"auto"`` duration is the shortest duration on the target's grid whose compensating amplitude
+    stays within ``max_amp``, which it therefore requires.
 
     If ``max_amp`` is specified, the amplitude of the compensation pulse is limited to that value.
     If the amplitude is calculated to be higher, the pulse area is subtracted from the accumulated value,
@@ -368,8 +378,10 @@ class CompensateDC(ChannelOpBase):
 
     op_type: Literal["dc_comp"] = "dc_comp"
     """The type discriminator, always "dc_comp"."""
-    duration: Duration | ValueRef | None
-    """If :obj:`None`, reset channel-accumulated value without playing anything."""
+    duration: Literal["reset", "auto"] | Duration | ValueRef
+    """The compensation pulse's duration; ``"auto"``, the shortest duration on the target's grid whose
+    compensating amplitude stays within :attr:`max_amp`; or ``"reset"``, which zeroes the
+    accumulator without playing anything."""
 
     max_amp: Magnitude | ValueRef | None = None
     """Maximum amplitude limit for the compensation pulse."""
@@ -386,10 +398,20 @@ class CompensateDC(ChannelOpBase):
             /,
             channel: ChannelRefLike,
             *,
-            duration: DurationLike | ValueRefLike | None,
+            duration: Literal["reset", "auto"] | DurationLike | ValueRefLike,
             max_amp: MagnitudeLike | ValueRefLike | None = None,
             **data,
         ): ...
+
+    @model_validator(mode="after")
+    def _validate_duration(self) -> Self:
+        if self.duration == "reset" and (
+            self.max_amp is not None or self.rise_time is not None or self.fall_time is not None
+        ):
+            raise ValueError("dc_comp: a 'reset' plays nothing, so it takes no max_amp, rise_time or fall_time")
+        if self.duration == "auto" and self.max_amp is None:
+            raise ValueError("dc_comp: an 'auto' duration is the shortest one within max_amp, so it needs max_amp")
+        return self
 
 
 type ChannelOp = Annotated[
