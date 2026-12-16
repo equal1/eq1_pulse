@@ -28,6 +28,7 @@ from .complex import complex_from_tuple
 from .identifier_str import ExternalSymbolStr, IdentifierStr
 from .pulse_types import PulseType
 from .reference_types import VarName
+from .schema_marks import resource
 
 if TYPE_CHECKING:
     from .basic_types import (
@@ -365,8 +366,8 @@ class Store(DataOpBase):
 
     op_type: Literal["store"] = "store"
     """The type discriminator, always "store"."""
-    key: str
-    """The key to identify the stored data."""
+    key: Annotated[str, resource("stream")]
+    """The key to identify the stored data: the result stream it is written to."""
     source: VarName
     """The source variable to store."""
     mode: StoreMode

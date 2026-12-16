@@ -5,6 +5,21 @@ This module provides functionality to automatically generate OpenAPI 3.1.0 schem
 This is an AI generated module for the `eq1_pulse`  based on the Speakeasy Pydantic guide, [available here](https://www.speakeasy.com/openapi/frameworks/pydantic):
 
 
+## The committed schema files
+
+The published schemas live in `schema/` and are regenerated with:
+
+```bash
+python -m eq1_pulse.schema            # writes schema/eq1_pulse.schema.json and schema/eq1_pulse.openapi.json
+python -m eq1_pulse.schema --check    # exits 1 if either file is stale
+```
+
+`eq1_pulse.schema.json` is a JSON Schema (draft 2020-12) whose root is the `Document` object;
+`eq1_pulse.openapi.json` is the OpenAPI document this module generates, with a named `Document` schema for an API to
+reference. A test fails when either file is stale. Both carry the `x-eq1-resource`, `x-eq1-dimension` and
+`x-eq1-stage` field marks (see `eq1_pulse.models.schema_marks`). This module remains the library API for generating an
+OpenAPI document with other settings.
+
 ## Overview
 
 The OpenAPI schema generator discovers all Pydantic models in the eq1_pulse models package and creates a comprehensive OpenAPI schema that can be used for:
@@ -88,7 +103,7 @@ schema = generate_openapi_schema(
 )
 
 # Save with custom path
-save_openapi_schema(schema, "output/my_schema.yaml", format="yaml")
+save_openapi_schema(schema, "my_schema.yaml", format="yaml")
 ```
 
 ## Generated Schema Structure

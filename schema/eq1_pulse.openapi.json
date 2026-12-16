@@ -1,10 +1,4 @@
 {
-  "openapi": "3.1.0",
-  "info": {
-    "title": "Equal1 Pulse Models API",
-    "version": "0.8.1.post12+git.fc357ef9.dirty",
-    "description": "OpenAPI schema for Equal1 Pulse library models. This schema defines all the Pydantic models used for pulse sequencing, channel operations, control flow, and data operations."
-  },
   "components": {
     "schemas": {
       "Amplitude": {
@@ -20,7 +14,7 @@
         "title": "Amplitude"
       },
       "Angle": {
-        "description": "A model representing an angle in either degrees, radians, turns or half-turns.\n\nTurns are also known as revolutions or cycles, also :math:`\\tau=2\\pi` radians or 360\u00b0.\nHalf-turns are also known as half-cycles, also :math:`\\pi` radians or 180\u00b0.",
+        "description": "A model representing an angle in either degrees, radians, turns or half-turns.\n\nTurns are also known as revolutions or cycles, also :math:`\\tau=2\\pi` radians or 360°.\nHalf-turns are also known as half-cycles, also :math:`\\pi` radians or 180°.",
         "oneOf": [
           {
             "$ref": "#/components/schemas/Degrees"
@@ -41,11 +35,18 @@
         "additionalProperties": false,
         "description": "Pulse type that uses arbitrary sampled waveform data.\n\nThe amplitude refers to the reference amplitude of the pulse, which is usually the peak amplitude.\nThe duration refers to the total duration of the pulse.\nThe samples (complex or real) are expected to be normalized between -1 and 1, and will be scaled by the amplitude.\nThe samples are distributed over the duration of the pulse (uniformly or according to custom `time_points`),\nwith interpolation applied as needed.",
         "properties": {
-          "pulse_type": {
-            "const": "arbitrary",
-            "default": "arbitrary",
-            "title": "Pulse Type",
-            "type": "string"
+          "amplitude": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Amplitude"
+              },
+              {
+                "$ref": "#/components/schemas/ValueRef"
+              }
+            ],
+            "title": "Amplitude",
+            "x-eq1-dimension": "voltage",
+            "x-eq1-stage": "run"
           },
           "duration": {
             "anyOf": [
@@ -56,29 +57,9 @@
                 "$ref": "#/components/schemas/ValueRef"
               }
             ],
-            "title": "Duration"
-          },
-          "amplitude": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Amplitude"
-              },
-              {
-                "$ref": "#/components/schemas/ValueRef"
-              }
-            ],
-            "title": "Amplitude"
-          },
-          "samples": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/NumpyFloatArray1D"
-              },
-              {
-                "$ref": "#/components/schemas/NumpyComplexArray1D"
-              }
-            ],
-            "title": "Samples"
+            "title": "Duration",
+            "x-eq1-dimension": "time",
+            "x-eq1-stage": "run"
           },
           "interpolation": {
             "anyOf": [
@@ -91,6 +72,23 @@
             ],
             "default": null,
             "title": "Interpolation"
+          },
+          "pulse_type": {
+            "const": "arbitrary",
+            "default": "arbitrary",
+            "title": "Pulse Type",
+            "type": "string"
+          },
+          "samples": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NumpyFloatArray1D"
+              },
+              {
+                "$ref": "#/components/schemas/NumpyComplexArray1D"
+              }
+            ],
+            "title": "Samples"
           },
           "time_points": {
             "anyOf": [
@@ -112,6 +110,43 @@
         "title": "ArbitrarySampledPulse",
         "type": "object"
       },
+      "Assign": {
+        "additionalProperties": false,
+        "description": "Assign operation: write a computed value into an already-declared variable.\n\n``for_``'s loop variable, :class:`~.channel_ops.Record`'s ``var`` and :class:`Discriminate`'s\n``target`` each write a variable as a side effect of doing something else; ``assign`` is the\ngeneral form, with no other effect -- computing a value and remembering it under a name.\n\nAssignment is scoped like every other operation: :attr:`target` must already be declared in\nthe current context or an enclosing one, exactly as :func:`~eq1_pulse.builder.var_decl`\nrequires for any other read or write of a variable.",
+        "properties": {
+          "assign": {
+            "additionalProperties": false,
+            "properties": {
+              "target": {
+                "$ref": "#/components/schemas/VarName"
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/SymbolValue"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ValueRef"
+                  }
+                ],
+                "title": "Value",
+                "x-eq1-dimension": "none",
+                "x-eq1-stage": "run"
+              }
+            },
+            "required": [
+              "target",
+              "value"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "assign"
+        ],
+        "title": "Assign",
+        "type": "object"
+      },
       "Barrier": {
         "additionalProperties": false,
         "description": "Synchronize channels.\n\nThe barrier operation causes channels to wait until all channels have reached the barrier.",
@@ -124,7 +159,9 @@
                   "$ref": "#/components/schemas/ChannelTarget"
                 },
                 "title": "Channels",
-                "type": "array"
+                "type": "array",
+                "x-eq1-resource": "channel",
+                "x-eq1-stage": "bind"
               }
             },
             "required": [
@@ -153,6 +190,10 @@
           "binary_op": {
             "additionalProperties": false,
             "properties": {
+              "lhs": {
+                "$ref": "#/components/schemas/Expression",
+                "x-eq1-stage": "run"
+              },
               "op": {
                 "enum": [
                   "+",
@@ -164,11 +205,9 @@
                 "title": "Op",
                 "type": "string"
               },
-              "lhs": {
-                "$ref": "#/components/schemas/Expression"
-              },
               "rhs": {
-                "$ref": "#/components/schemas/Expression"
+                "$ref": "#/components/schemas/Expression",
+                "x-eq1-stage": "run"
               }
             },
             "required": [
@@ -192,15 +231,16 @@
           "function": {
             "additionalProperties": false,
             "properties": {
-              "name": {
-                "$ref": "#/components/schemas/ExpressionFunction"
-              },
               "args": {
                 "items": {
                   "$ref": "#/components/schemas/Expression"
                 },
                 "title": "Args",
-                "type": "array"
+                "type": "array",
+                "x-eq1-stage": "run"
+              },
+              "name": {
+                "$ref": "#/components/schemas/ExpressionFunction"
               }
             },
             "required": [
@@ -216,15 +256,41 @@
         "title": "CallExpr",
         "type": "object"
       },
+      "ChannelDecl": {
+        "additionalProperties": false,
+        "description": "A configured channel the document uses, as ``{\"direction\": \"out\"}``.\n\nAn object rather than a bare direction, so that channel additions can add fields to it.",
+        "properties": {
+          "direction": {
+            "$ref": "#/components/schemas/ChannelDirection"
+          }
+        },
+        "required": [
+          "direction"
+        ],
+        "title": "ChannelDecl",
+        "type": "object"
+      },
+      "ChannelDirection": {
+        "description": "The direction a document needs a channel to have.",
+        "enum": [
+          "out",
+          "in",
+          "inout"
+        ],
+        "title": "ChannelDirection",
+        "type": "string"
+      },
       "ChannelOpBase": {
         "additionalProperties": false,
         "description": "Base class for operations involving a single channel.",
         "properties": {
+          "channel": {
+            "$ref": "#/components/schemas/ChannelTarget",
+            "x-eq1-resource": "channel",
+            "x-eq1-stage": "bind"
+          },
           "op_type": {
             "title": "Op Type"
-          },
-          "channel": {
-            "$ref": "#/components/schemas/ChannelTarget"
           }
         },
         "required": [
@@ -253,15 +319,17 @@
         "additionalProperties": false,
         "description": "Base class for operations involving multiple channels.",
         "properties": {
-          "op_type": {
-            "title": "Op Type"
-          },
           "channels": {
             "items": {
               "$ref": "#/components/schemas/ChannelTarget"
             },
             "title": "Channels",
-            "type": "array"
+            "type": "array",
+            "x-eq1-resource": "channel",
+            "x-eq1-stage": "bind"
+          },
+          "op_type": {
+            "title": "Op Type"
           }
         },
         "required": [
@@ -278,6 +346,10 @@
           "compare_op": {
             "additionalProperties": false,
             "properties": {
+              "lhs": {
+                "$ref": "#/components/schemas/Expression",
+                "x-eq1-stage": "run"
+              },
               "op": {
                 "enum": [
                   "<",
@@ -290,11 +362,9 @@
                 "title": "Op",
                 "type": "string"
               },
-              "lhs": {
-                "$ref": "#/components/schemas/Expression"
-              },
               "rhs": {
-                "$ref": "#/components/schemas/Expression"
+                "$ref": "#/components/schemas/Expression",
+                "x-eq1-stage": "run"
               }
             },
             "required": [
@@ -330,7 +400,9 @@
             "additionalProperties": false,
             "properties": {
               "channel": {
-                "$ref": "#/components/schemas/ChannelTarget"
+                "$ref": "#/components/schemas/ChannelTarget",
+                "x-eq1-resource": "channel",
+                "x-eq1-stage": "bind"
               },
               "duration": {
                 "anyOf": [
@@ -344,37 +416,9 @@
                     "type": "null"
                   }
                 ],
-                "title": "Duration"
-              },
-              "max_amp": {
-                "anyOf": [
-                  {
-                    "$ref": "#/components/schemas/Magnitude"
-                  },
-                  {
-                    "$ref": "#/components/schemas/ValueRef"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "title": "Max Amp"
-              },
-              "rise_time": {
-                "anyOf": [
-                  {
-                    "$ref": "#/components/schemas/Duration"
-                  },
-                  {
-                    "$ref": "#/components/schemas/ValueRef"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "title": "Rise Time"
+                "title": "Duration",
+                "x-eq1-dimension": "time",
+                "x-eq1-stage": "run"
               },
               "fall_time": {
                 "anyOf": [
@@ -389,7 +433,43 @@
                   }
                 ],
                 "default": null,
-                "title": "Fall Time"
+                "title": "Fall Time",
+                "x-eq1-dimension": "time",
+                "x-eq1-stage": "run"
+              },
+              "max_amp": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Magnitude"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ValueRef"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Max Amp",
+                "x-eq1-dimension": "voltage",
+                "x-eq1-stage": "run"
+              },
+              "rise_time": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Duration"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ValueRef"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Rise Time",
+                "x-eq1-dimension": "time",
+                "x-eq1-stage": "run"
               }
             },
             "required": [
@@ -485,11 +565,12 @@
           "if": {
             "additionalProperties": false,
             "properties": {
-              "var": {
-                "$ref": "#/components/schemas/ValueRef"
-              },
               "body": {
                 "$ref": "#/components/schemas/OpSequence"
+              },
+              "var": {
+                "$ref": "#/components/schemas/ValueRef",
+                "x-eq1-stage": "run"
               }
             },
             "required": [
@@ -564,7 +645,9 @@
               }
             ],
             "default": null,
-            "title": "Phase"
+            "title": "Phase",
+            "x-eq1-dimension": "angle",
+            "x-eq1-stage": "run"
           },
           "scale_cos": {
             "anyOf": [
@@ -576,7 +659,9 @@
               }
             ],
             "default": 1,
-            "title": "Scale Cos"
+            "title": "Scale Cos",
+            "x-eq1-dimension": "none",
+            "x-eq1-stage": "run"
           },
           "scale_sin": {
             "anyOf": [
@@ -588,10 +673,42 @@
               }
             ],
             "default": 1,
-            "title": "Scale Sin"
+            "title": "Scale Sin",
+            "x-eq1-dimension": "none",
+            "x-eq1-stage": "run"
           }
         },
         "title": "DemodIntegration",
+        "type": "object"
+      },
+      "DigitalTriggerPulse": {
+        "additionalProperties": false,
+        "description": "Pulse that sets a digital trigger line high for its duration.\n\nThe line goes high at the start of the pulse and returns low at the end -- unlike\n:class:`StepPulse`, nothing persists past the pulse. It carries no amplitude: it is played on a\ndigital output line, which the target's hardware configuration -- not this model -- identifies as\ndigital.",
+        "properties": {
+          "duration": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Duration"
+              },
+              {
+                "$ref": "#/components/schemas/ValueRef"
+              }
+            ],
+            "title": "Duration",
+            "x-eq1-dimension": "time",
+            "x-eq1-stage": "run"
+          },
+          "pulse_type": {
+            "const": "trigger",
+            "default": "trigger",
+            "title": "Pulse Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "duration"
+        ],
+        "title": "DigitalTriggerPulse",
         "type": "object"
       },
       "DiscriminableOp": {
@@ -601,6 +718,9 @@
           },
           {
             "$ref": "#/components/schemas/Wait"
+          },
+          {
+            "$ref": "#/components/schemas/WaitForTrigger"
           },
           {
             "$ref": "#/components/schemas/Barrier"
@@ -643,6 +763,9 @@
           },
           {
             "$ref": "#/components/schemas/Store"
+          },
+          {
+            "$ref": "#/components/schemas/Assign"
           },
           {
             "$ref": "#/components/schemas/ExternalBlock"
@@ -655,6 +778,12 @@
           },
           {
             "$ref": "#/components/schemas/Conditional"
+          },
+          {
+            "$ref": "#/components/schemas/SweepDecl"
+          },
+          {
+            "$ref": "#/components/schemas/SweepGroup"
           }
         ]
       },
@@ -665,6 +794,9 @@
           },
           {
             "$ref": "#/components/schemas/Wait"
+          },
+          {
+            "$ref": "#/components/schemas/WaitForTrigger"
           },
           {
             "$ref": "#/components/schemas/Barrier"
@@ -707,6 +839,9 @@
           },
           {
             "$ref": "#/components/schemas/Store"
+          },
+          {
+            "$ref": "#/components/schemas/Assign"
           },
           {
             "$ref": "#/components/schemas/SchedRepetition"
@@ -726,22 +861,13 @@
           "discriminate": {
             "additionalProperties": false,
             "properties": {
-              "target": {
-                "$ref": "#/components/schemas/VarName"
+              "compare": {
+                "$ref": "#/components/schemas/ComparisonMode",
+                "default": ">="
               },
-              "source": {
-                "$ref": "#/components/schemas/VarName"
-              },
-              "threshold": {
-                "anyOf": [
-                  {
-                    "$ref": "#/components/schemas/Threshold"
-                  },
-                  {
-                    "$ref": "#/components/schemas/ValueRef"
-                  }
-                ],
-                "title": "Threshold"
+              "project": {
+                "$ref": "#/components/schemas/ComplexToRealProjectionMode",
+                "default": "real"
               },
               "rotation": {
                 "anyOf": [
@@ -755,15 +881,28 @@
                 "default": {
                   "deg": 0
                 },
-                "title": "Rotation"
+                "title": "Rotation",
+                "x-eq1-dimension": "angle",
+                "x-eq1-stage": "run"
               },
-              "compare": {
-                "$ref": "#/components/schemas/ComparisonMode",
-                "default": ">="
+              "source": {
+                "$ref": "#/components/schemas/VarName"
               },
-              "project": {
-                "$ref": "#/components/schemas/ComplexToRealProjectionMode",
-                "default": "real"
+              "target": {
+                "$ref": "#/components/schemas/VarName"
+              },
+              "threshold": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Threshold"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ValueRef"
+                  }
+                ],
+                "title": "Threshold",
+                "x-eq1-dimension": "voltage",
+                "x-eq1-stage": "run"
               }
             },
             "required": [
@@ -778,6 +917,34 @@
           "discriminate"
         ],
         "title": "Discriminate",
+        "type": "object"
+      },
+      "Document": {
+        "additionalProperties": false,
+        "description": "A stored eq1_pulse program: format version, the channels it uses, and its body.\n\nSee :mod:`~eq1_pulse.models.document` for the rules. Build one with\n:func:`~eq1_pulse.builder.build_document`, or validate one from JSON with\n:meth:`~pydantic.BaseModel.model_validate`.",
+        "properties": {
+          "body": {
+            "$ref": "#/components/schemas/OpSequence"
+          },
+          "channels": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ChannelDecl"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/IdentifierStr"
+            },
+            "title": "Channels",
+            "type": "object"
+          },
+          "eq1_pulse": {
+            "$ref": "#/components/schemas/FormatVersionStr",
+            "default": "1.0"
+          }
+        },
+        "required": [
+          "body"
+        ],
+        "title": "Document",
         "type": "object"
       },
       "Duration": {
@@ -807,6 +974,9 @@
             "$ref": "#/components/schemas/SymbolExpr"
           },
           {
+            "$ref": "#/components/schemas/SweepExpr"
+          },
+          {
             "$ref": "#/components/schemas/UnaryExpr"
           },
           {
@@ -823,6 +993,12 @@
           },
           {
             "$ref": "#/components/schemas/CallExpr"
+          },
+          {
+            "$ref": "#/components/schemas/IndexExpr"
+          },
+          {
+            "$ref": "#/components/schemas/LenExpr"
           }
         ]
       },
@@ -847,23 +1023,31 @@
           "external_block": {
             "additionalProperties": false,
             "properties": {
-              "program": {
-                "anyOf": [
-                  {
-                    "$ref": "#/components/schemas/FullyQualifiedIdentifier"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
               "channels": {
                 "additionalProperties": {
                   "$ref": "#/components/schemas/ChannelTarget"
                 },
                 "title": "Channels",
-                "type": "object"
+                "type": "object",
+                "x-eq1-resource": "channel",
+                "x-eq1-stage": "bind"
+              },
+              "duration": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Duration"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ValueRef"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Duration",
+                "x-eq1-dimension": "time",
+                "x-eq1-stage": "run"
               },
               "params": {
                 "anyOf": [
@@ -878,7 +1062,20 @@
                   }
                 ],
                 "default": null,
-                "title": "Params"
+                "title": "Params",
+                "x-eq1-dimension": "none",
+                "x-eq1-stage": "run"
+              },
+              "program": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/FullyQualifiedIdentifier"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
               },
               "results": {
                 "anyOf": [
@@ -894,21 +1091,6 @@
                 ],
                 "default": null,
                 "title": "Results"
-              },
-              "duration": {
-                "anyOf": [
-                  {
-                    "$ref": "#/components/schemas/Duration"
-                  },
-                  {
-                    "$ref": "#/components/schemas/ValueRef"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "title": "Duration"
               }
             },
             "required": [
@@ -930,8 +1112,33 @@
           "extern_decl": {
             "additionalProperties": false,
             "properties": {
+              "default": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/SymbolValue"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
               "dtype": {
                 "$ref": "#/components/schemas/VariableDTypeType"
+              },
+              "limits": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ValueLimits"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "name": {
+                "$ref": "#/components/schemas/ExternalSymbolStr"
               },
               "shape": {
                 "anyOf": [
@@ -959,31 +1166,6 @@
                 ],
                 "default": null,
                 "title": "Unit"
-              },
-              "name": {
-                "$ref": "#/components/schemas/ExternalSymbolStr"
-              },
-              "default": {
-                "anyOf": [
-                  {
-                    "$ref": "#/components/schemas/SymbolValue"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "limits": {
-                "anyOf": [
-                  {
-                    "$ref": "#/components/schemas/ValueLimits"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
               }
             },
             "required": [
@@ -1029,7 +1211,7 @@
             "$ref": "#/components/schemas/PulseType"
           },
           {
-            "$ref": "#/components/schemas/Expression"
+            "$ref": "#/components/schemas/ScalarExpression"
           },
           {
             "type": "boolean"
@@ -1052,11 +1234,18 @@
         "additionalProperties": false,
         "description": "Pulse type that references an externally defined pulse function.\n\nThe amplitude refers to the reference amplitude of the pulse, which is usually the peak amplitude.\nThe duration refers to the total duration of the pulse.\n\nThe pulse function is expected to be defined elsewhere, such as in a pulse library or a hardware definition.",
         "properties": {
-          "pulse_type": {
-            "const": "external",
-            "default": "external",
-            "title": "Pulse Type",
-            "type": "string"
+          "amplitude": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Amplitude"
+              },
+              {
+                "$ref": "#/components/schemas/ValueRef"
+              }
+            ],
+            "title": "Amplitude",
+            "x-eq1-dimension": "voltage",
+            "x-eq1-stage": "run"
           },
           "duration": {
             "anyOf": [
@@ -1067,18 +1256,9 @@
                 "$ref": "#/components/schemas/ValueRef"
               }
             ],
-            "title": "Duration"
-          },
-          "amplitude": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Amplitude"
-              },
-              {
-                "$ref": "#/components/schemas/ValueRef"
-              }
-            ],
-            "title": "Amplitude"
+            "title": "Duration",
+            "x-eq1-dimension": "time",
+            "x-eq1-stage": "run"
           },
           "function": {
             "$ref": "#/components/schemas/FullyQualifiedIdentifier"
@@ -1096,7 +1276,15 @@
               }
             ],
             "default": null,
-            "title": "Params"
+            "title": "Params",
+            "x-eq1-dimension": "none",
+            "x-eq1-stage": "run"
+          },
+          "pulse_type": {
+            "const": "external",
+            "default": "external",
+            "title": "Pulse Type",
+            "type": "string"
           }
         },
         "required": [
@@ -1122,6 +1310,10 @@
         "type": "object"
       },
       "ExternalSymbolStr": {
+        "type": "string"
+      },
+      "FormatVersionStr": {
+        "pattern": "^[0-9]+\\.[0-9]+$",
         "type": "string"
       },
       "Frequency": {
@@ -1183,7 +1375,7 @@
       },
       "HalfTurns": {
         "additionalProperties": false,
-        "description": "Half turns as a unit of angle.\n\nA half turn is half a full rotation, i.e. 180 degrees or \u03c0 radians.",
+        "description": "Half turns as a unit of angle.\n\nA half turn is half a full rotation, i.e. 180 degrees or π radians.",
         "properties": {
           "half_turns": {
             "anyOf": [
@@ -1228,6 +1420,64 @@
       "IdentifierStr": {
         "type": "string"
       },
+      "IndexExpr": {
+        "additionalProperties": false,
+        "description": "One item of a sweep, as a scalar.\n\nModelled on :class:`NotExpr` -- a single-valued :obj:`~typing.Literal` tag field read off the\nfield *name*, so the wire form is\n``{\"index_op\": {\"operand\": {\"sweep\": \"vg\"}, \"indices\": [{\"symbol\": {\"var\": \"i\"}}]}}``.\n\n:attr:`operand` is :data:`SweepSource`, so any sweep-valued tree is indexable, and the node\n**produces a scalar** whatever that tree reads -- which is what makes\n``amplitude=sweep(\"vg\")[var(\"i\")]`` legal at a :data:`ValueRef` field. :attr:`indices` is\n:data:`ScalarExpression`: an index is a position, and a sweep of positions would be a gather,\nwhich nothing downstream could schedule. Being a list, ``a[i, j]`` needs no second node.\n\nStructure and depth are validated; bounds are not, and the indices are not checked against a\ndeclaration's ``shape``. Same *declare, never enforce* line the rest of the IR sits on.",
+        "properties": {
+          "index_op": {
+            "additionalProperties": false,
+            "properties": {
+              "indices": {
+                "items": {
+                  "$ref": "#/components/schemas/ScalarExpression"
+                },
+                "minItems": 1,
+                "title": "Indices",
+                "type": "array",
+                "x-eq1-stage": "run"
+              },
+              "operand": {
+                "$ref": "#/components/schemas/SweepSource",
+                "x-eq1-stage": "run"
+              }
+            },
+            "required": [
+              "operand",
+              "indices"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "index_op"
+        ],
+        "title": "IndexExpr",
+        "type": "object"
+      },
+      "Indices": {
+        "additionalProperties": false,
+        "description": "Iterate ``0 .. count-1``, binding the position rather than an item.\n\n``for_``'s other iterable form: :data:`SweepSource` binds each item of a sweep, this binds each\nposition, most often paired with :class:`~.expressions.LenExpr` -- ``indices(len_(sweep(\"vg\")))``\n-- to iterate the positions of a sweep whose length is not known until invocation.",
+        "properties": {
+          "count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "$ref": "#/components/schemas/ValueRef"
+              }
+            ],
+            "title": "Count",
+            "x-eq1-dimension": "none",
+            "x-eq1-stage": "run"
+          }
+        },
+        "required": [
+          "count"
+        ],
+        "title": "Indices",
+        "type": "object"
+      },
       "IntegrationType": {
         "additionalProperties": false,
         "description": "Base class for different types of integration operations.",
@@ -1251,13 +1501,13 @@
             "$ref": "#/components/schemas/Range"
           },
           {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
+            "$ref": "#/components/schemas/NumpyIterableArray"
           },
           {
-            "$ref": "#/components/schemas/NumpyIterableArray"
+            "$ref": "#/components/schemas/SweepSource"
+          },
+          {
+            "$ref": "#/components/schemas/Indices"
           }
         ]
       },
@@ -1268,19 +1518,8 @@
           "for": {
             "additionalProperties": false,
             "properties": {
-              "var": {
-                "anyOf": [
-                  {
-                    "items": {
-                      "$ref": "#/components/schemas/VarName"
-                    },
-                    "type": "array"
-                  },
-                  {
-                    "$ref": "#/components/schemas/VarName"
-                  }
-                ],
-                "title": "Var"
+              "body": {
+                "$ref": "#/components/schemas/OpSequence"
               },
               "items": {
                 "anyOf": [
@@ -1294,10 +1533,22 @@
                     "$ref": "#/components/schemas/IterableSequence"
                   }
                 ],
-                "title": "Items"
+                "title": "Items",
+                "x-eq1-stage": "run"
               },
-              "body": {
-                "$ref": "#/components/schemas/OpSequence"
+              "var": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "$ref": "#/components/schemas/VarName"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "$ref": "#/components/schemas/VarName"
+                  }
+                ],
+                "title": "Var"
               }
             },
             "required": [
@@ -1336,10 +1587,39 @@
         "title": "Kilohertz",
         "type": "object"
       },
+      "LenExpr": {
+        "additionalProperties": false,
+        "description": "The number of items in a sweep, as an int.\n\nIts own node rather than a member of :data:`ExpressionFunction`, on the precedent\n:class:`CompareExpr` sets: that split is by **result kind**, and ``len`` is the one operation\nreturning an :class:`int` from something that is not a number. Keeping it out also leaves\n:class:`CallExpr` honest -- every remaining member there is a scalar mathematical function,\nwhich over a sweep is that function applied elementwise.\n\nLike :class:`IndexExpr`, it takes a sweep and returns a scalar, so it is rank-0 whatever its\noperand reads.",
+        "properties": {
+          "len_op": {
+            "additionalProperties": false,
+            "properties": {
+              "operand": {
+                "$ref": "#/components/schemas/SweepSource",
+                "x-eq1-stage": "run"
+              }
+            },
+            "required": [
+              "operand"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "len_op"
+        ],
+        "title": "LenExpr",
+        "type": "object"
+      },
       "LinSpace": {
         "additionalProperties": false,
         "description": "Represents a linear space between two values.\n\n:ivar start: Starting value (can be real or complex)\n:ivar stop: Ending value (can be real or complex)\n:ivar num: Number of points in the space, including endpoints.\n\n.. note::\n    Units should be specified in the variable declaration, not in the LinSpace itself.",
         "properties": {
+          "num": {
+            "minimum": 1,
+            "title": "Num",
+            "type": "integer"
+          },
           "start": {
             "anyOf": [
               {
@@ -1367,11 +1647,6 @@
               }
             ],
             "title": "Stop"
-          },
-          "num": {
-            "minimum": 1,
-            "title": "Num",
-            "type": "integer"
           }
         },
         "required": [
@@ -1403,6 +1678,10 @@
           "logical_op": {
             "additionalProperties": false,
             "properties": {
+              "lhs": {
+                "$ref": "#/components/schemas/Expression",
+                "x-eq1-stage": "run"
+              },
               "op": {
                 "enum": [
                   "and",
@@ -1411,11 +1690,9 @@
                 "title": "Op",
                 "type": "string"
               },
-              "lhs": {
-                "$ref": "#/components/schemas/Expression"
-              },
               "rhs": {
-                "$ref": "#/components/schemas/Expression"
+                "$ref": "#/components/schemas/Expression",
+                "x-eq1-stage": "run"
               }
             },
             "required": [
@@ -1555,7 +1832,8 @@
             "additionalProperties": false,
             "properties": {
               "rhs": {
-                "$ref": "#/components/schemas/Expression"
+                "$ref": "#/components/schemas/Expression",
+                "x-eq1-stage": "run"
               }
             },
             "required": [
@@ -1631,8 +1909,33 @@
           "param_decl": {
             "additionalProperties": false,
             "properties": {
+              "default": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/SymbolValue"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
               "dtype": {
                 "$ref": "#/components/schemas/VariableDTypeType"
+              },
+              "limits": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ValueLimits"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "name": {
+                "$ref": "#/components/schemas/IdentifierStr"
               },
               "shape": {
                 "anyOf": [
@@ -1660,31 +1963,6 @@
                 ],
                 "default": null,
                 "title": "Unit"
-              },
-              "name": {
-                "$ref": "#/components/schemas/IdentifierStr"
-              },
-              "default": {
-                "anyOf": [
-                  {
-                    "$ref": "#/components/schemas/SymbolValue"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "limits": {
-                "anyOf": [
-                  {
-                    "$ref": "#/components/schemas/ValueLimits"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
               }
             },
             "required": [
@@ -1726,7 +2004,21 @@
             "additionalProperties": false,
             "properties": {
               "channel": {
-                "$ref": "#/components/schemas/ChannelTarget"
+                "$ref": "#/components/schemas/ChannelTarget",
+                "x-eq1-resource": "channel",
+                "x-eq1-stage": "bind"
+              },
+              "cond": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ValueRef"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "x-eq1-stage": "run"
               },
               "pulse": {
                 "anyOf": [
@@ -1755,18 +2047,9 @@
                   }
                 ],
                 "default": null,
-                "title": "Scale Amp"
-              },
-              "cond": {
-                "anyOf": [
-                  {
-                    "$ref": "#/components/schemas/ValueRef"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
+                "title": "Scale Amp",
+                "x-eq1-dimension": "none",
+                "x-eq1-stage": "run"
               }
             },
             "required": [
@@ -1780,6 +2063,31 @@
           "play"
         ],
         "title": "Play",
+        "type": "object"
+      },
+      "ProgramArguments": {
+        "additionalProperties": false,
+        "description": "What a caller supplies to invoke a stored program.\n\n``parameters`` is a scalar per declared parameter; ``sweeps`` is a list of nesting levels,\noutermost first, in which a one-entry level supplies a single sweep and a multi-entry level\nsupplies a group. The two are separate fields on purpose (see the module docstring).\n\nOnly the payload's own shape is validated here: every level is non-empty and no sweep name is\nsupplied in two levels. Matching a payload against a particular program -- name coverage, unit\nagreement, nesting agreement -- is ``check_arguments()`` in :mod:`~.utilities`, which is where\na program is in scope (plan §16, §9 Q16).",
+        "properties": {
+          "parameters": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SymbolValue"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/IdentifierStr"
+            },
+            "title": "Parameters",
+            "type": "object"
+          },
+          "sweeps": {
+            "items": {
+              "$ref": "#/components/schemas/SweepLevel"
+            },
+            "title": "Sweeps",
+            "type": "array"
+          }
+        },
+        "title": "ProgramArguments",
         "type": "object"
       },
       "PulseDecl": {
@@ -1830,7 +2138,9 @@
             "arbitrary": "#/components/schemas/ArbitrarySampledPulse",
             "external": "#/components/schemas/ExternalPulse",
             "sine": "#/components/schemas/SinePulse",
-            "square": "#/components/schemas/SquarePulse"
+            "square": "#/components/schemas/SquarePulse",
+            "step": "#/components/schemas/StepPulse",
+            "trigger": "#/components/schemas/DigitalTriggerPulse"
           },
           "propertyName": "pulse_type"
         },
@@ -1846,8 +2156,22 @@
           },
           {
             "$ref": "#/components/schemas/ArbitrarySampledPulse"
+          },
+          {
+            "$ref": "#/components/schemas/StepPulse"
+          },
+          {
+            "$ref": "#/components/schemas/DigitalTriggerPulse"
           }
         ]
+      },
+      "QualifiedSweepValue": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/SweepValue"
+        },
+        "description": "A sweep value tagged with the unit it is expressed in: ``{\"mV\": {...}}``.\n\nThe list-valued lift of the ``{\"mV\": 100}`` wrapper :data:`~.data_ops.SymbolValue` already uses\nfor a scalar quantity. Exactly one key, and it must be a known unit -- checked with\n:func:`~.basic_types.dimension_tag_of_unit_mapping`, the same reader\n:data:`~.data_ops.SymbolValue` discriminates with, so a new unit needs no change here.\n\nA supplied value with *no* unit is the bare :data:`~.sweeps.SweepValue`, not this -- see\n:data:`SweepArgument`.",
+        "title": "QualifiedSweepValue",
+        "type": "object"
       },
       "Radians": {
         "additionalProperties": false,
@@ -1882,20 +2206,6 @@
             ],
             "title": "Start"
           },
-          "stop": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "number"
-              },
-              {
-                "type": "string"
-              }
-            ],
-            "title": "Stop"
-          },
           "step": {
             "anyOf": [
               {
@@ -1909,6 +2219,20 @@
               }
             ],
             "title": "Step"
+          },
+          "stop": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Stop"
           }
         },
         "required": [
@@ -1927,10 +2251,9 @@
             "additionalProperties": false,
             "properties": {
               "channel": {
-                "$ref": "#/components/schemas/ChannelTarget"
-              },
-              "var": {
-                "$ref": "#/components/schemas/VarName"
+                "$ref": "#/components/schemas/ChannelTarget",
+                "x-eq1-resource": "channel",
+                "x-eq1-stage": "bind"
               },
               "duration": {
                 "anyOf": [
@@ -1941,7 +2264,9 @@
                     "$ref": "#/components/schemas/ValueRef"
                   }
                 ],
-                "title": "Duration"
+                "title": "Duration",
+                "x-eq1-dimension": "time",
+                "x-eq1-stage": "run"
               },
               "integration": {
                 "anyOf": [
@@ -1967,7 +2292,12 @@
                   }
                 ],
                 "default": null,
-                "title": "Time Of Flight"
+                "title": "Time Of Flight",
+                "x-eq1-dimension": "time",
+                "x-eq1-stage": "run"
+              },
+              "var": {
+                "$ref": "#/components/schemas/VarName"
               }
             },
             "required": [
@@ -2011,10 +2341,10 @@
             "$ref": "#/components/schemas/Nanoseconds"
           }
         ],
-        "title": "RelTime",
         "tags": [
           "experimental"
-        ]
+        ],
+        "title": "RelTime"
       },
       "Repetition": {
         "additionalProperties": false,
@@ -2023,6 +2353,9 @@
           "repeat": {
             "additionalProperties": false,
             "properties": {
+              "body": {
+                "$ref": "#/components/schemas/OpSequence"
+              },
               "count": {
                 "anyOf": [
                   {
@@ -2033,10 +2366,9 @@
                     "$ref": "#/components/schemas/ValueRef"
                   }
                 ],
-                "title": "Count"
-              },
-              "body": {
-                "$ref": "#/components/schemas/OpSequence"
+                "title": "Count",
+                "x-eq1-dimension": "none",
+                "x-eq1-stage": "run"
               }
             },
             "required": [
@@ -2052,6 +2384,9 @@
         "title": "Repetition",
         "type": "object"
       },
+      "ScalarExpression": {
+        "$ref": "#/components/schemas/Expression"
+      },
       "SchedConditional": {
         "additionalProperties": false,
         "description": "A class representing a conditional embedded in a schedule.",
@@ -2059,11 +2394,12 @@
           "if": {
             "additionalProperties": false,
             "properties": {
-              "var": {
-                "$ref": "#/components/schemas/ValueRef"
-              },
               "body": {
                 "$ref": "#/components/schemas/Schedule"
+              },
+              "var": {
+                "$ref": "#/components/schemas/ValueRef",
+                "x-eq1-stage": "run"
               }
             },
             "required": [
@@ -2076,11 +2412,11 @@
         "required": [
           "if"
         ],
-        "title": "SchedConditional",
-        "type": "object",
         "tags": [
           "experimental"
-        ]
+        ],
+        "title": "SchedConditional",
+        "type": "object"
       },
       "SchedIteration": {
         "additionalProperties": false,
@@ -2089,19 +2425,8 @@
           "for": {
             "additionalProperties": false,
             "properties": {
-              "var": {
-                "anyOf": [
-                  {
-                    "items": {
-                      "$ref": "#/components/schemas/VarName"
-                    },
-                    "type": "array"
-                  },
-                  {
-                    "$ref": "#/components/schemas/VarName"
-                  }
-                ],
-                "title": "Var"
+              "body": {
+                "$ref": "#/components/schemas/Schedule"
               },
               "items": {
                 "anyOf": [
@@ -2115,10 +2440,22 @@
                     "$ref": "#/components/schemas/IterableSequence"
                   }
                 ],
-                "title": "Items"
+                "title": "Items",
+                "x-eq1-stage": "run"
               },
-              "body": {
-                "$ref": "#/components/schemas/Schedule"
+              "var": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "$ref": "#/components/schemas/VarName"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "$ref": "#/components/schemas/VarName"
+                  }
+                ],
+                "title": "Var"
               }
             },
             "required": [
@@ -2132,11 +2469,11 @@
         "required": [
           "for"
         ],
-        "title": "SchedIteration",
-        "type": "object",
         "tags": [
           "experimental"
-        ]
+        ],
+        "title": "SchedIteration",
+        "type": "object"
       },
       "SchedRepetition": {
         "additionalProperties": false,
@@ -2145,6 +2482,9 @@
           "repeat": {
             "additionalProperties": false,
             "properties": {
+              "body": {
+                "$ref": "#/components/schemas/Schedule"
+              },
               "count": {
                 "anyOf": [
                   {
@@ -2155,10 +2495,9 @@
                     "$ref": "#/components/schemas/ValueRef"
                   }
                 ],
-                "title": "Count"
-              },
-              "body": {
-                "$ref": "#/components/schemas/Schedule"
+                "title": "Count",
+                "x-eq1-dimension": "none",
+                "x-eq1-stage": "run"
               }
             },
             "required": [
@@ -2171,11 +2510,11 @@
         "required": [
           "repeat"
         ],
-        "title": "SchedRepetition",
-        "type": "object",
         "tags": [
           "experimental"
-        ]
+        ],
+        "title": "SchedRepetition",
+        "type": "object"
       },
       "Schedulable": {
         "anyOf": [
@@ -2192,11 +2531,11 @@
         "items": {
           "$ref": "#/components/schemas/ScheduledOperation"
         },
-        "title": "Schedule",
-        "type": "array",
         "tags": [
           "experimental"
-        ]
+        ],
+        "title": "Schedule",
+        "type": "array"
       },
       "ScheduledOperation": {
         "additionalProperties": false,
@@ -2214,16 +2553,8 @@
             "default": null,
             "title": "Name"
           },
-          "rel_time": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/RelTime"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
+          "op": {
+            "$ref": "#/components/schemas/Schedulable"
           },
           "ref_op": {
             "anyOf": [
@@ -2259,18 +2590,27 @@
             ],
             "default": null
           },
-          "op": {
-            "$ref": "#/components/schemas/Schedulable"
+          "rel_time": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RelTime"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "x-eq1-dimension": "time"
           }
         },
         "required": [
           "op"
         ],
-        "title": "ScheduledOperation",
-        "type": "object",
         "tags": [
           "experimental"
-        ]
+        ],
+        "title": "ScheduledOperation",
+        "type": "object"
       },
       "Seconds": {
         "additionalProperties": false,
@@ -2295,7 +2635,9 @@
             "additionalProperties": false,
             "properties": {
               "channel": {
-                "$ref": "#/components/schemas/ChannelTarget"
+                "$ref": "#/components/schemas/ChannelTarget",
+                "x-eq1-resource": "channel",
+                "x-eq1-stage": "bind"
               },
               "frequency": {
                 "anyOf": [
@@ -2306,7 +2648,9 @@
                     "$ref": "#/components/schemas/ValueRef"
                   }
                 ],
-                "title": "Frequency"
+                "title": "Frequency",
+                "x-eq1-dimension": "frequency",
+                "x-eq1-stage": "run"
               }
             },
             "required": [
@@ -2330,7 +2674,9 @@
             "additionalProperties": false,
             "properties": {
               "channel": {
-                "$ref": "#/components/schemas/ChannelTarget"
+                "$ref": "#/components/schemas/ChannelTarget",
+                "x-eq1-resource": "channel",
+                "x-eq1-stage": "bind"
               },
               "phase": {
                 "anyOf": [
@@ -2341,7 +2687,9 @@
                     "$ref": "#/components/schemas/ValueRef"
                   }
                 ],
-                "title": "Phase"
+                "title": "Phase",
+                "x-eq1-dimension": "angle",
+                "x-eq1-stage": "run"
               }
             },
             "required": [
@@ -2365,7 +2713,9 @@
             "additionalProperties": false,
             "properties": {
               "channel": {
-                "$ref": "#/components/schemas/ChannelTarget"
+                "$ref": "#/components/schemas/ChannelTarget",
+                "x-eq1-resource": "channel",
+                "x-eq1-stage": "bind"
               },
               "frequency": {
                 "anyOf": [
@@ -2376,7 +2726,9 @@
                     "$ref": "#/components/schemas/ValueRef"
                   }
                 ],
-                "title": "Frequency"
+                "title": "Frequency",
+                "x-eq1-dimension": "frequency",
+                "x-eq1-stage": "run"
               }
             },
             "required": [
@@ -2400,7 +2752,9 @@
             "additionalProperties": false,
             "properties": {
               "channel": {
-                "$ref": "#/components/schemas/ChannelTarget"
+                "$ref": "#/components/schemas/ChannelTarget",
+                "x-eq1-resource": "channel",
+                "x-eq1-stage": "bind"
               },
               "phase": {
                 "anyOf": [
@@ -2411,7 +2765,9 @@
                     "$ref": "#/components/schemas/ValueRef"
                   }
                 ],
-                "title": "Phase"
+                "title": "Phase",
+                "x-eq1-dimension": "angle",
+                "x-eq1-stage": "run"
               }
             },
             "required": [
@@ -2431,11 +2787,18 @@
         "additionalProperties": false,
         "description": "Sine wave pulse with optional frequency sweep.",
         "properties": {
-          "pulse_type": {
-            "const": "sine",
-            "default": "sine",
-            "title": "Pulse Type",
-            "type": "string"
+          "amplitude": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Amplitude"
+              },
+              {
+                "$ref": "#/components/schemas/ValueRef"
+              }
+            ],
+            "title": "Amplitude",
+            "x-eq1-dimension": "voltage",
+            "x-eq1-stage": "run"
           },
           "duration": {
             "anyOf": [
@@ -2446,18 +2809,9 @@
                 "$ref": "#/components/schemas/ValueRef"
               }
             ],
-            "title": "Duration"
-          },
-          "amplitude": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Amplitude"
-              },
-              {
-                "$ref": "#/components/schemas/ValueRef"
-              }
-            ],
-            "title": "Amplitude"
+            "title": "Duration",
+            "x-eq1-dimension": "time",
+            "x-eq1-stage": "run"
           },
           "frequency": {
             "anyOf": [
@@ -2468,7 +2822,15 @@
                 "$ref": "#/components/schemas/ValueRef"
               }
             ],
-            "title": "Frequency"
+            "title": "Frequency",
+            "x-eq1-dimension": "frequency",
+            "x-eq1-stage": "run"
+          },
+          "pulse_type": {
+            "const": "sine",
+            "default": "sine",
+            "title": "Pulse Type",
+            "type": "string"
           },
           "to_frequency": {
             "anyOf": [
@@ -2483,7 +2845,9 @@
               }
             ],
             "default": null,
-            "title": "To Frequency"
+            "title": "To Frequency",
+            "x-eq1-dimension": "frequency",
+            "x-eq1-stage": "run"
           }
         },
         "required": [
@@ -2498,11 +2862,18 @@
         "additionalProperties": false,
         "description": "Square pulse with optional rise and fall times.\n\nIf rise and fall times are specified, the pulse will\nhave linear ramps at the beginning and end.\n\nThese ramps shorten the flat top duration accordingly.",
         "properties": {
-          "pulse_type": {
-            "const": "square",
-            "default": "square",
-            "title": "Pulse Type",
-            "type": "string"
+          "amplitude": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Amplitude"
+              },
+              {
+                "$ref": "#/components/schemas/ValueRef"
+              }
+            ],
+            "title": "Amplitude",
+            "x-eq1-dimension": "voltage",
+            "x-eq1-stage": "run"
           },
           "duration": {
             "anyOf": [
@@ -2513,33 +2884,9 @@
                 "$ref": "#/components/schemas/ValueRef"
               }
             ],
-            "title": "Duration"
-          },
-          "amplitude": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Amplitude"
-              },
-              {
-                "$ref": "#/components/schemas/ValueRef"
-              }
-            ],
-            "title": "Amplitude"
-          },
-          "rise_time": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Duration"
-              },
-              {
-                "$ref": "#/components/schemas/ValueRef"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Rise Time"
+            "title": "Duration",
+            "x-eq1-dimension": "time",
+            "x-eq1-stage": "run"
           },
           "fall_time": {
             "anyOf": [
@@ -2554,7 +2901,32 @@
               }
             ],
             "default": null,
-            "title": "Fall Time"
+            "title": "Fall Time",
+            "x-eq1-dimension": "time",
+            "x-eq1-stage": "run"
+          },
+          "pulse_type": {
+            "const": "square",
+            "default": "square",
+            "title": "Pulse Type",
+            "type": "string"
+          },
+          "rise_time": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Duration"
+              },
+              {
+                "$ref": "#/components/schemas/ValueRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Rise Time",
+            "x-eq1-dimension": "time",
+            "x-eq1-stage": "run"
           }
         },
         "required": [
@@ -2562,6 +2934,50 @@
           "amplitude"
         ],
         "title": "SquarePulse",
+        "type": "object"
+      },
+      "StepPulse": {
+        "additionalProperties": false,
+        "description": "Pulse that steps the channel to a new amplitude and leaves it there.\n\nThe amplitude is reached instantaneously at the start of the pulse -- there is no ramp, unlike\n:class:`SquarePulse` with ``rise_time`` set.\n\nUnlike every other pulse, the level does not return to the previous base level afterwards: it\n**persists** past the end of the pulse and becomes the channel's new base level, which subsequent\npulses on that channel are relative to.\n\n``duration`` is how long the step **occupies the channel**, not how long the level lasts -- the\nlevel outlives the pulse. ``duration`` exists so that the next operation on the channel is\ncorrectly ordered after this one. This is what distinguishes a step from a :class:`SquarePulse`\nof the same duration and amplitude, and it cannot be inferred from the fields alone::\n\n    amp\n         ┌──────────────────────────────\n         │\n    ─────┘\n         |<-dur->|\n                 ^ next operation starts here, relative to the new base level",
+        "properties": {
+          "amplitude": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Amplitude"
+              },
+              {
+                "$ref": "#/components/schemas/ValueRef"
+              }
+            ],
+            "title": "Amplitude",
+            "x-eq1-dimension": "voltage",
+            "x-eq1-stage": "run"
+          },
+          "duration": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Duration"
+              },
+              {
+                "$ref": "#/components/schemas/ValueRef"
+              }
+            ],
+            "title": "Duration",
+            "x-eq1-dimension": "time",
+            "x-eq1-stage": "run"
+          },
+          "pulse_type": {
+            "const": "step",
+            "default": "step",
+            "title": "Pulse Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "duration",
+          "amplitude"
+        ],
+        "title": "StepPulse",
         "type": "object"
       },
       "Store": {
@@ -2573,13 +2989,14 @@
             "properties": {
               "key": {
                 "title": "Key",
-                "type": "string"
-              },
-              "source": {
-                "$ref": "#/components/schemas/VarName"
+                "type": "string",
+                "x-eq1-resource": "stream"
               },
               "mode": {
                 "$ref": "#/components/schemas/StoreMode"
+              },
+              "source": {
+                "$ref": "#/components/schemas/VarName"
               }
             },
             "required": [
@@ -2607,12 +3024,233 @@
         "title": "StoreMode",
         "type": "string"
       },
+      "SweepArgument": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/SweepValue"
+          },
+          {
+            "$ref": "#/components/schemas/QualifiedSweepValue"
+          }
+        ]
+      },
+      "SweepDecl": {
+        "additionalProperties": false,
+        "description": "Sweep declaration operation: one named list of values, supplied at invocation.\n\n:class:`SweepSpec` plus ``op_type`` and nothing else. This is the form used at top level; a\nmember of a :class:`SweepGroup` is the bare specification.\n\nSweep declarations are scoped to the surrounding context and its children, exactly as\n:class:`~.data_ops.ParameterDecl` is.",
+        "properties": {
+          "sweep_decl": {
+            "additionalProperties": false,
+            "properties": {
+              "default": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/SweepValue"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "dtype": {
+                "$ref": "#/components/schemas/VariableDTypeType"
+              },
+              "limits": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ValueLimits"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "name": {
+                "$ref": "#/components/schemas/IdentifierStr"
+              },
+              "shape": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Shape"
+              },
+              "unit": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Unit"
+              }
+            },
+            "required": [
+              "name",
+              "dtype"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "sweep_decl"
+        ],
+        "title": "SweepDecl",
+        "type": "object"
+      },
+      "SweepExpr": {
+        "additionalProperties": false,
+        "description": "A reference to a declared sweep appearing in an expression.\n\nFlat, like :class:`LiteralExpr` and :class:`SymbolExpr` -- one field, so there is nothing to\nwrap and the wire form is ``{\"sweep\": \"vg\"}`` everywhere, in a union or out of one.\n\n**It is the only leaf that is rank-1**, and the only node whose rank is not read off its\noperands: a tree reads a sweep exactly when one of these is somewhere in it, below any\n:class:`IndexExpr` or :class:`LenExpr`. See :func:`sweep_names_in`.",
+        "properties": {
+          "sweep": {
+            "$ref": "#/components/schemas/IdentifierStr"
+          }
+        },
+        "required": [
+          "sweep"
+        ],
+        "title": "SweepExpr",
+        "type": "object"
+      },
+      "SweepGroup": {
+        "additionalProperties": false,
+        "description": "Independent sweeps advanced in lock-step. Occupies one level of nesting.\n\nThe declarations of eq1lab's ``TogetherSweep``: two or more sweeps whose items are consumed\ntogether, one item from each per iteration. Members are full :class:`SweepSpec` bodies rather\nthan names, because each keeps its own ``dtype``, ``unit`` and ``limits``.\n\nA group is *only* for independently declared sweeps that must advance together. A transform is\nimplicitly lock-step with the sweeps it reads, so it needs no group and has none.",
+        "properties": {
+          "sweep_group": {
+            "additionalProperties": false,
+            "properties": {
+              "sweeps": {
+                "items": {
+                  "$ref": "#/components/schemas/SweepSpec"
+                },
+                "minItems": 2,
+                "title": "Sweeps",
+                "type": "array"
+              }
+            },
+            "required": [
+              "sweeps"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "sweep_group"
+        ],
+        "title": "SweepGroup",
+        "type": "object"
+      },
+      "SweepLevel": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/SweepArgument"
+        },
+        "propertyNames": {
+          "$ref": "#/components/schemas/IdentifierStr"
+        },
+        "type": "object"
+      },
+      "SweepSource": {
+        "$ref": "#/components/schemas/Expression"
+      },
+      "SweepSpec": {
+        "additionalProperties": false,
+        "description": "The body of a sweep declaration: everything about a sweep except its being an operation.\n\nSplit out of :class:`SweepDecl` so :attr:`SweepGroup.sweeps` can hold specifications without\nrepeating ``sweep_decl:`` on every member of a container that already says they are sweeps --\n:class:`~.basic_types.OpBase` lifts every operation to ``{op_type: payload}`` unconditionally,\nso a list of *operations* is a list of single-key wrappers.\n\n``dtype``, ``shape`` and ``unit`` are restated here rather than inherited from\n:class:`~.data_ops.SymbolDeclBase`: that class is an :class:`~.basic_types.OpBase` descendant,\nand inheriting it is exactly the thing this split exists to avoid.",
+        "properties": {
+          "default": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SweepValue"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "dtype": {
+            "$ref": "#/components/schemas/VariableDTypeType"
+          },
+          "limits": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ValueLimits"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "name": {
+            "$ref": "#/components/schemas/IdentifierStr"
+          },
+          "shape": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Shape"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Unit"
+          }
+        },
+        "required": [
+          "name",
+          "dtype"
+        ],
+        "title": "SweepSpec",
+        "type": "object"
+      },
+      "SweepValue": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/LinSpace"
+          },
+          {
+            "$ref": "#/components/schemas/Range"
+          },
+          {
+            "$ref": "#/components/schemas/NumpyIterableArray"
+          }
+        ]
+      },
       "SymbolExpr": {
         "additionalProperties": false,
         "description": "A reference to a declared symbol appearing in an expression.\n\n``symbol`` is :data:`~.reference_types.SymbolRef`, so a variable, a parameter and an external\nconstant are all spelled the same way here.",
         "properties": {
           "symbol": {
-            "$ref": "#/components/schemas/SymbolRef"
+            "$ref": "#/components/schemas/SymbolRef",
+            "x-eq1-stage": "run"
           }
         },
         "required": [
@@ -2694,16 +3332,15 @@
       },
       "Trace": {
         "additionalProperties": false,
-        "description": "Acquire trace data from the channel with integration.\n\nSimilar to :class:`Record`, but the result is saved into an array variable,\nand it essentially a repeated, continuous record operation.\n\nThe duration is the total time of the trace, the number of records\nis determined by the length of the array variable.\n\nFurther processing may be applied to the result, such as projection to real/imaginary parts,\nsee :class:`Discriminate`.",
+        "description": "Acquire trace data from the channel with integration.\n\nSimilar to :class:`Record`, but the result is saved into an array variable,\nand it essentially a repeated, continuous record operation.\n\nThe duration is the total time of the trace, the number of records\nis determined by the length of the array variable.\n\nThe integration type can be \"full\", \"demod\", or :obj:`None`. Full and demod integration behave\nas in :class:`Record`, applied per-sample. :obj:`None` applies no integration or demodulation at\nall, keeping the raw ADC samples -- this is the mode used for ``time_of_flight`` calibration and\nother debug measurements of the unprocessed readout signal.\n\nFurther processing may be applied to the result, such as projection to real/imaginary parts,\nsee :class:`Discriminate`.",
         "properties": {
           "trace": {
             "additionalProperties": false,
             "properties": {
               "channel": {
-                "$ref": "#/components/schemas/ChannelTarget"
-              },
-              "var": {
-                "$ref": "#/components/schemas/VarName"
+                "$ref": "#/components/schemas/ChannelTarget",
+                "x-eq1-resource": "channel",
+                "x-eq1-stage": "bind"
               },
               "duration": {
                 "anyOf": [
@@ -2714,7 +3351,9 @@
                     "$ref": "#/components/schemas/ValueRef"
                   }
                 ],
-                "title": "Duration"
+                "title": "Duration",
+                "x-eq1-dimension": "time",
+                "x-eq1-stage": "run"
               },
               "integration": {
                 "anyOf": [
@@ -2744,7 +3383,12 @@
                   }
                 ],
                 "default": null,
-                "title": "Time Of Flight"
+                "title": "Time Of Flight",
+                "x-eq1-dimension": "time",
+                "x-eq1-stage": "run"
+              },
+              "var": {
+                "$ref": "#/components/schemas/VarName"
               }
             },
             "required": [
@@ -2763,7 +3407,7 @@
       },
       "Turns": {
         "additionalProperties": false,
-        "description": "Turns as a unit of angle.\n\nA turn is a full rotation, i.e. 360 degrees or 2\u03c0 radians.",
+        "description": "Turns as a unit of angle.\n\nA turn is a full rotation, i.e. 360 degrees or 2π radians.",
         "properties": {
           "turns": {
             "anyOf": [
@@ -2796,7 +3440,8 @@
                 "type": "string"
               },
               "rhs": {
-                "$ref": "#/components/schemas/Expression"
+                "$ref": "#/components/schemas/Expression",
+                "x-eq1-stage": "run"
               }
             },
             "required": [
@@ -2816,28 +3461,6 @@
         "additionalProperties": false,
         "description": "Declared bounds on a symbol's value.\n\nThese bounds are carried on the declaration and never enforced by eq1_pulse itself: eq1_pulse\ndoes not perform unit conversion, so checking a bound would require the outside framework's\ncooperation anyway. This model exists so a bound can be expressed and travel with the program.",
         "properties": {
-          "minimum": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SymbolValue"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "maximum": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SymbolValue"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
           "allowed": {
             "anyOf": [
               {
@@ -2852,6 +3475,28 @@
             ],
             "default": null,
             "title": "Allowed"
+          },
+          "maximum": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SymbolValue"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "minimum": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SymbolValue"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           }
         },
         "title": "ValueLimits",
@@ -2863,7 +3508,7 @@
             "$ref": "#/components/schemas/SymbolRef"
           },
           {
-            "$ref": "#/components/schemas/Expression"
+            "$ref": "#/components/schemas/ScalarExpression"
           }
         ]
       },
@@ -2888,6 +3533,9 @@
             "properties": {
               "dtype": {
                 "$ref": "#/components/schemas/VariableDTypeType"
+              },
+              "name": {
+                "$ref": "#/components/schemas/IdentifierStr"
               },
               "shape": {
                 "anyOf": [
@@ -2915,9 +3563,6 @@
                 ],
                 "default": null,
                 "title": "Unit"
-              },
-              "name": {
-                "$ref": "#/components/schemas/IdentifierStr"
               }
             },
             "required": [
@@ -2993,7 +3638,9 @@
                   "$ref": "#/components/schemas/ChannelTarget"
                 },
                 "title": "Channels",
-                "type": "array"
+                "type": "array",
+                "x-eq1-resource": "channel",
+                "x-eq1-stage": "bind"
               },
               "duration": {
                 "anyOf": [
@@ -3004,7 +3651,9 @@
                     "$ref": "#/components/schemas/ValueRef"
                   }
                 ],
-                "title": "Duration"
+                "title": "Duration",
+                "x-eq1-dimension": "time",
+                "x-eq1-stage": "run"
               }
             },
             "required": [
@@ -3020,6 +3669,31 @@
         "title": "Wait",
         "type": "object"
       },
+      "WaitForTrigger": {
+        "additionalProperties": false,
+        "description": "Wait on a channel until a digital trigger line goes high.\n\nThe channel must be a digital input line. Nothing in the IR enforces this; it is a property of\nthe target's hardware configuration, same as every other channel property.\n\nThis operation blocks only its own channel's timeline until the line goes high. It is **not** a\nbarrier -- other channels continue independently. To make several channels wait on one trigger,\ncombine ``barrier`` with a ``wait_for_trigger`` on each:\n\n.. code-block:: text\n\n    barrier(a, b) ; wait_for_trigger(a) ; wait_for_trigger(b)",
+        "properties": {
+          "wait_for_trigger": {
+            "additionalProperties": false,
+            "properties": {
+              "channel": {
+                "$ref": "#/components/schemas/ChannelTarget",
+                "x-eq1-resource": "channel",
+                "x-eq1-stage": "bind"
+              }
+            },
+            "required": [
+              "channel"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "wait_for_trigger"
+        ],
+        "title": "WaitForTrigger",
+        "type": "object"
+      },
       "complex_from_tuple": {
         "items": {
           "type": "number"
@@ -3030,47 +3704,61 @@
       }
     }
   },
+  "info": {
+    "description": "OpenAPI schema for Equal1 Pulse library models. This schema defines all the Pydantic models used for pulse sequencing, channel operations, control flow, and data operations.",
+    "title": "eq1_pulse document format",
+    "version": "1.0"
+  },
+  "openapi": "3.1.0",
   "paths": {},
   "tags": [
     {
-      "name": "basic-types",
-      "description": "Basic types like Amplitude, Duration, Frequency, etc."
+      "description": "Program invocation arguments (parameters and sweep values)",
+      "name": "arguments"
     },
     {
-      "name": "expressions",
-      "description": "Expression nodes for building computed values"
+      "description": "Basic types like Amplitude, Duration, Frequency, etc.",
+      "name": "basic-types"
     },
     {
-      "name": "pulse-types",
-      "description": "Pulse type definitions (Square, Sine, Arbitrary, etc.)"
+      "description": "Expression nodes for building computed values",
+      "name": "expressions"
     },
     {
-      "name": "channel-ops",
-      "description": "Channel operations (Play, Record, Barrier, etc.)"
+      "description": "Pulse type definitions (Square, Sine, Arbitrary, etc.)",
+      "name": "pulse-types"
     },
     {
-      "name": "control-flow",
-      "description": "Control flow operations (Repetition, Iteration, Conditional)"
+      "description": "Channel operations (Play, Record, Barrier, etc.)",
+      "name": "channel-ops"
     },
     {
-      "name": "data-ops",
-      "description": "Data operations (Assignment, Arithmetic, etc.)"
+      "description": "Control flow operations (Repetition, Iteration, Conditional)",
+      "name": "control-flow"
     },
     {
-      "name": "sequences",
-      "description": "Operation sequences"
+      "description": "Data operations (Assignment, Arithmetic, etc.)",
+      "name": "data-ops"
     },
     {
-      "name": "reference-types",
-      "description": "Reference types for variables and parameters"
+      "description": "Operation sequences",
+      "name": "sequences"
     },
     {
-      "name": "units",
-      "description": "Unit types (Seconds, Volts, Hertz, etc.)"
+      "description": "Reference types for variables and parameters",
+      "name": "reference-types"
     },
     {
-      "name": "experimental",
-      "description": "Unused / experimental models, subject to removal"
+      "description": "Sweep declarations and sweep operations",
+      "name": "sweeps"
+    },
+    {
+      "description": "Unit types (Seconds, Volts, Hertz, etc.)",
+      "name": "units"
+    },
+    {
+      "description": "Unused / experimental models, subject to removal",
+      "name": "experimental"
     }
   ]
 }

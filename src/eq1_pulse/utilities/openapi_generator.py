@@ -78,6 +78,7 @@ def get_all_pydantic_models() -> list[type[BaseModel]]:
         "complex",
         "control_flow",
         "data_ops",
+        "document",
         "expressions",
         "identifier_str",
         "nd_array",

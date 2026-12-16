@@ -1,0 +1,209 @@
+"""The document object: the top level of a stored eq1_pulse program.
+
+A document names the format it follows and its version, lists the configured channels it uses,
+and holds the program::
+
+    {
+        "eq1_pulse": "1.0",
+        "channels": {"q1_drive": {"direction": "out"}, "q1_readout": {"direction": "inout"}},
+        "body": [ ... ]
+    }
+
+**Version.** ``eq1_pulse`` is ``"MAJOR.MINOR"``. A consumer refuses a major version it does not
+know and a minor version newer than its own; a minor version only adds. The builder writes the
+lowest version that covers the features a document uses.
+
+**Channels.** The channel map -- which line and frame stand behind a channel name -- is the
+target's configuration, not part of this format; a document only names the configured channels it
+uses, each with the direction it needs: ``out``, ``in`` or ``inout``. Validation refuses an
+operation naming a channel the document does not declare, and one whose direction the declaration
+does not allow (a ``play`` on an ``in`` channel, a ``record`` on an ``out`` one). A declared channel
+no operation uses is allowed: an external block may reserve it. A channel given as an external
+reference (``{"ext": "q1.drive"}``) is only known once it is resolved, so a consumer checks it
+against the declarations then.
+
+**Body.** An operation sequence. A bare sequence -- the top level of a 0.x document -- is not a
+document and is refused with a message saying to wrap it.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from enum import StrEnum
+from typing import TYPE_CHECKING, Annotated, Any, Final, Literal
+
+from pydantic import BaseModel, Field, RootModel, model_validator
+
+from .base_models import LeanModel, NoExtrasModel
+from .channel_ops import ChannelOpBase
+from .identifier_str import IdentifierStr
+from .reference_types import ChannelRef
+from .sequence import OpSequence
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+__all__ = (
+    "FORMAT_VERSION",
+    "ChannelDecl",
+    "ChannelDirection",
+    "Document",
+    "channel_uses",
+    "infer_channel_directions",
+)
+
+FORMAT_VERSION: Final = "1.0"
+"""The newest format version this package reads and writes."""
+
+_SUPPORTED_MAJOR: Final = 1
+_SUPPORTED_MINOR: Final = 0
+
+type FormatVersionStr = Annotated[str, Field(pattern=r"^[0-9]+\.[0-9]+$")]
+
+
+class ChannelDirection(StrEnum):
+    """The direction a document needs a channel to have."""
+
+    Out = "out"
+    In = "in"
+    InOut = "inout"
+
+    def allows(self, use: Literal["out", "in"]) -> bool:
+        """Whether a channel declared with this direction allows an operation needing *use*."""
+        return self is ChannelDirection.InOut or self.value == use
+
+
+type ChannelDirectionLike = ChannelDirection | Literal["out", "in", "inout"]
+
+
+class ChannelDecl(LeanModel):
+    """A configured channel the document uses, as ``{"direction": "out"}``.
+
+    An object rather than a bare direction, so that channel additions can add fields to it.
+    """
+
+    direction: ChannelDirection
+    """The direction the document needs: ``out``, ``in`` or ``inout``."""
+
+
+def channel_uses(node: Any) -> Iterator[tuple[str, Literal["out", "in"] | None]]:
+    """Yield every literal channel name *node* reaches, with the direction its operation needs.
+
+    Channels given as external references are not yielded: their names are known only once they
+    are resolved.
+
+    :param node: A model, a sequence, or any value nested in one.
+    :return: An iterator of ``(channel name, needed direction or None)``.
+    """
+
+    def walk(value: Any, use: Literal["out", "in"] | None) -> Iterator[tuple[str, Literal["out", "in"] | None]]:
+        if isinstance(value, ChannelRef):
+            yield value.root, use
+        elif isinstance(value, RootModel):
+            yield from walk(value.root, use)
+        elif isinstance(value, BaseModel):
+            if isinstance(value, ChannelOpBase):
+                use = type(value)._channel_use_
+            for item in value.__dict__.values():
+                yield from walk(item, use)
+        elif isinstance(value, list | tuple):
+            for item in value:
+                yield from walk(item, use)
+        elif isinstance(value, dict):
+            for item in value.values():
+                yield from walk(item, use)
+
+    yield from walk(node, None)
+
+
+def infer_channel_directions(body: Any) -> dict[str, ChannelDirection]:
+    """Infer the direction each channel *body* uses needs.
+
+    A channel only played on is ``out``, one only recorded from is ``in``, one used both ways is
+    ``inout``. A channel no operation needs a direction of -- only waited on, or only changing its
+    frame -- is ``out``.
+
+    :param body: The program, or any part of one.
+    :return: The channel declarations, in order of first use.
+    """
+    uses: dict[str, set[str]] = {}
+    for name, use in channel_uses(body):
+        found = uses.setdefault(name, set())
+        if use is not None:
+            found.add(use)
+    return {
+        name: ChannelDirection.InOut
+        if found == {"out", "in"}
+        else ChannelDirection.In
+        if found == {"in"}
+        else ChannelDirection.Out
+        for name, found in uses.items()
+    }
+
+
+class Document(NoExtrasModel):
+    """A stored eq1_pulse program: format version, the channels it uses, and its body.
+
+    See :mod:`~eq1_pulse.models.document` for the rules. Build one with
+    :func:`~eq1_pulse.builder.build_document`, or validate one from JSON with
+    :meth:`~pydantic.BaseModel.model_validate`.
+    """
+
+    eq1_pulse: FormatVersionStr = FORMAT_VERSION
+    """The format version, ``"MAJOR.MINOR"``."""
+
+    channels: dict[IdentifierStr, ChannelDecl] = Field(default_factory=dict)
+    """The configured channels the document uses, by name."""
+
+    body: OpSequence
+    """The program."""
+
+    if TYPE_CHECKING:
+
+        def __init__(  # noqa: D107
+            self,
+            *,
+            eq1_pulse: str = FORMAT_VERSION,
+            channels: Mapping[str, ChannelDecl | Mapping[str, Any]] | None = None,
+            body: OpSequence | list[Any],
+        ) -> None: ...
+
+    @model_validator(mode="before")
+    @classmethod
+    def _refuse_bare_sequence(cls, data: Any) -> Any:
+        if isinstance(data, list | OpSequence):
+            raise ValueError(
+                "a bare operation sequence is not a document; wrap it as "
+                f'{{"eq1_pulse": "{FORMAT_VERSION}", "channels": {{...}}, "body": [...]}}'
+            )
+        return data
+
+    @model_validator(mode="after")
+    def _check(self) -> Document:
+        self.check()
+        return self
+
+    def check(self) -> None:
+        """Check the version and the channel declarations against the body.
+
+        Run by validation, and by the builder once it has filled in the channels.
+
+        :raises ValueError: If the version is not supported, or a channel is undeclared or
+            declared without the direction an operation needs.
+        """
+        major, minor = (int(part) for part in self.eq1_pulse.split("."))
+        if major != _SUPPORTED_MAJOR:
+            raise ValueError(f"format version {self.eq1_pulse} is not supported: this package reads {FORMAT_VERSION}")
+        if minor > _SUPPORTED_MINOR:
+            raise ValueError(
+                f"format version {self.eq1_pulse} is newer than this package's {FORMAT_VERSION}: update eq1_pulse"
+            )
+
+        for name, use in channel_uses(self.body):
+            declared = self.channels.get(name)
+            if declared is None:
+                raise ValueError(f"channel {name!r} is used but not declared in the document's channels")
+            if use is not None and not declared.direction.allows(use):
+                raise ValueError(
+                    f"channel {name!r} is declared {declared.direction.value!r} but an operation needs it {use!r}"
+                )

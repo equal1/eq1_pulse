@@ -69,6 +69,13 @@ from ..models.data_ops import (
     ValueLimits,
     VariableDecl,
 )
+from ..models.document import (
+    FORMAT_VERSION,
+    ChannelDecl,
+    ChannelDirection,
+    Document,
+    infer_channel_directions,
+)
 from ..models.external_block import ExternalBlock
 from ..models.pulse_types import PulseType
 from ..models.reference_types import PulseRef, VariableRef
@@ -126,10 +133,11 @@ from ._sweeps import sweep_decl as sweep_decl
 from ._sweeps import sweep_group as sweep_group
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
 
     from ..models.basic_types import AmplitudeLike, DurationLike, FrequencyLike, MagnitudeLike, PhaseLike, ThresholdLike
     from ..models.data_ops import ComparisonModeLike, ComplexToRealProjectionModeLike, SymbolValueLike
+    from ..models.document import ChannelDirectionLike
     from ..models.reference_types import ChannelRefLike, PulseRefLike, SymbolRefLike, VariableRefLike
     from ._expressions import ExprLike
     from ._factories import IterableLike
@@ -138,6 +146,7 @@ __all__ = (
     "arbitrary_pulse",
     "assign",
     "barrier",
+    "build_document",
     "build_sequence",
     "call_expr_",
     "channel",
@@ -219,6 +228,48 @@ def build_sequence() -> Iterator[OpSequence]:
         yield seq
     finally:
         _pop_context()
+
+
+@contextmanager
+def build_document(
+    *,
+    channels: Mapping[str, ChannelDirectionLike] | None = None,
+) -> Iterator[Document]:
+    """Context manager for building a :class:`~eq1_pulse.models.Document`: a program ready to store.
+
+    The body is built exactly as with :func:`build_sequence`. When the block ends, the document's
+    channel list is filled in: every channel an operation names, with the direction its operations
+    need -- ``out`` for one only played on, ``in`` for one only recorded from, ``inout`` for both,
+    and ``out`` for one no operation needs a direction of. *channels* adds channels or overrides an
+    inferred direction (a wider one, or a channel only an external block uses), and the finished
+    document is checked as validation would check it.
+
+    :param channels: Channel declarations to add or override, as ``{name: direction}``
+    :yield: The document being built; its ``channels`` are filled in when the block ends
+
+    :raises RuntimeError: If a build_schedule() context is already active
+    :raises ValueError: If an explicit declaration doesn't allow what an operation needs
+
+    Examples
+
+    .. code-block:: python
+
+        from eq1_pulse.builder import *
+
+        with build_document() as doc:
+            play("q1_drive", square_pulse(duration="20ns", amplitude="100mV"))
+
+        doc.channels["q1_drive"].direction  # "out"
+    """
+    with build_sequence() as body:
+        document = Document.model_construct(eq1_pulse=FORMAT_VERSION, channels={}, body=body)
+        yield document
+
+    declared = infer_channel_directions(body)
+    for name, direction in (channels or {}).items():
+        declared[name] = ChannelDirection(direction)
+    document.channels = {name: ChannelDecl(direction=direction) for name, direction in declared.items()}
+    document.check()
 
 
 @contextmanager

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from functools import cache
-from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, get_args
+from typing import TYPE_CHECKING, Any, ClassVar, ForwardRef, Literal, Self, get_args, get_type_hints
 
 from pydantic import (
     BaseModel,
@@ -277,10 +277,39 @@ class LeanModel(NoExtrasModel):
         :return: the JSON schema, rebuilt from the field annotations in serialization mode.
         """
         if handler.mode != "serialization":
-            return handler(core_schema)
+            schema = handler(core_schema)
+        else:
+            generator = handler.generate_json_schema  # type: ignore[attr-defined]
+            schema = generator.model_schema(_find_model_schema(core_schema))
+        cls._add_schema_marks(handler.resolve_ref_schema(schema))
+        return schema  # type: ignore[no-any-return]
 
-        generator = handler.generate_json_schema  # type: ignore[attr-defined]
-        return generator.model_schema(_find_model_schema(core_schema))  # type: ignore[no-any-return]
+    @classmethod
+    def _add_schema_marks(cls, schema: JsonSchemaValue) -> None:
+        """Add each field's ``x-eq1-*`` marks to its property schema in *schema*, in place.
+
+        See :mod:`~.schema_marks`. An explicit mark set through a field's ``json_schema_extra`` is
+        already in the property schema and wins over a derived one.
+
+        :param schema: The model's flat object schema.
+        """
+        from .schema_marks import field_marks
+
+        properties = schema.get("properties", {})
+        hints: dict[str, Any] | None = None
+        for name, field in cls.model_fields.items():
+            prop = properties.get(field.alias or name)
+            if prop is None:
+                continue
+            annotation: Any = field.annotation
+            if isinstance(annotation, ForwardRef | str):
+                # A model completed without a rebuild keeps the forward reference its field was
+                # declared with; its module is fully imported by now, so it resolves.
+                if hints is None:
+                    hints = get_type_hints(cls, include_extras=True)
+                annotation = hints[name]
+            for key, value in field_marks(annotation).items():
+                prop.setdefault(key, value)
 
     @classmethod
     @cache

@@ -7,7 +7,7 @@ and recording data.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Annotated, Any, Literal, overload
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal, overload
 
 from .base_models import LeanModel
 from .basic_types import Duration, Frequency, Magnitude, OpBase, OperationDiscriminator, Phase
@@ -75,6 +75,12 @@ class DemodIntegration(IntegrationType):
 class ChannelOpBase(OpBase):
     """Base class for operations involving a single channel."""
 
+    _channel_use_: ClassVar[Literal["out", "in"] | None] = None
+    """The direction this operation needs its channel to have, or :obj:`None` for either.
+
+    A :class:`~.document.Document` refuses an operation whose channel is declared without it.
+    """
+
     channel: ChannelTarget
     """The channel on which the operation is performed."""
 
@@ -84,6 +90,8 @@ class ChannelOpBase(OpBase):
 
 class Play(ChannelOpBase):
     """Play a pulse on a channel."""
+
+    _channel_use_: ClassVar[Literal["out", "in"] | None] = "out"
 
     op_type: Literal["play"] = "play"
     """The operation type discriminator, always set to "play"."""
@@ -191,6 +199,8 @@ class WaitForTrigger(ChannelOpBase):
         barrier(a, b) ; wait_for_trigger(a) ; wait_for_trigger(b)
     """
 
+    _channel_use_: ClassVar[Literal["out", "in"] | None] = "in"
+
     op_type: Literal["wait_for_trigger"] = "wait_for_trigger"
     """The type discriminator, always "wait_for_trigger"."""
 
@@ -261,6 +271,8 @@ class Record(ChannelOpBase):
     see :class:`Discriminate`.
     """
 
+    _channel_use_: ClassVar[Literal["out", "in"] | None] = "in"
+
     op_type: Literal["record"] = "record"
     """The type discriminator, always "record"."""
     var: VarName
@@ -304,6 +316,8 @@ class Trace(ChannelOpBase):
     Further processing may be applied to the result, such as projection to real/imaginary parts,
     see :class:`Discriminate`.
     """
+
+    _channel_use_: ClassVar[Literal["out", "in"] | None] = "in"
 
     op_type: Literal["trace"] = "trace"
     """The type discriminator, always "trace"."""
@@ -349,6 +363,8 @@ class CompensateDC(ChannelOpBase):
     at the beginning and end of the compensation pulse. The ramps are included in the area calculation.
     The rise and fall times are also included in the total duration of the compensation pulse.
     """
+
+    _channel_use_: ClassVar[Literal["out", "in"] | None] = "out"
 
     op_type: Literal["dc_comp"] = "dc_comp"
     """The type discriminator, always "dc_comp"."""
