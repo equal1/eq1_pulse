@@ -1,0 +1,19 @@
+{
+  "error": "max_passes",
+  "document": {
+    "eq1_pulse": "1.0",
+    "channels": {},
+    "body": [
+      {
+        "while": {
+          "cond": true,
+          "axis": "attempt",
+          "max_passes": 0,
+          "body": [
+            "break"
+          ]
+        }
+      }
+    ]
+  }
+}

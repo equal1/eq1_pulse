@@ -79,6 +79,7 @@ def test_pulse_decl_creation(pulse_decl: PulseDecl):
 
 def test_discriminate_creation(discriminate: Discriminate):
     assert discriminate.target.var == "result"
+    assert isinstance(discriminate.source, VariableRef)
     assert discriminate.source.var == "data"
     assert isinstance(discriminate.threshold, Threshold)
     assert isinstance(discriminate.rotation, Phase)

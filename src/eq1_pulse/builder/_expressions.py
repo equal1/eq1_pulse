@@ -230,6 +230,29 @@ class Expr:
         """
         return Expr(LogicalExpr(logical_op="or", lhs=self.unwrap(), rhs=expr(other).unwrap()))
 
+    @property
+    def real(self) -> Expr:
+        """The real part of this complex expression, as a ``real`` call.
+
+        :return: An :class:`Expr` wrapping the call.
+        """
+        return Expr(CallExpr(function="real", args=[self.unwrap()]))
+
+    @property
+    def imag(self) -> Expr:
+        """The imaginary part of this complex expression, as an ``imag`` call.
+
+        :return: An :class:`Expr` wrapping the call.
+        """
+        return Expr(CallExpr(function="imag", args=[self.unwrap()]))
+
+    def conj(self) -> Expr:
+        """The complex conjugate of this expression, as a ``conj`` call.
+
+        :return: An :class:`Expr` wrapping the call.
+        """
+        return Expr(CallExpr(function="conj", args=[self.unwrap()]))
+
     def not_(self) -> Expr:
         """Build a :class:`~.expressions.NotExpr` negating this expression.
 

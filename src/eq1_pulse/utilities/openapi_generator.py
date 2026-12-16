@@ -112,6 +112,7 @@ def get_all_pydantic_models() -> list[type[BaseModel]]:
         "ConditionalBase",
         "StrictBase",
         "UnrolledBase",
+        "WhileBase",
     }
 
     pydantic_models = []
@@ -240,7 +241,10 @@ def generate_openapi_schema(
             {"name": "expressions", "description": "Expression nodes for building computed values"},
             {"name": "pulse-types", "description": "Pulse type definitions (Square, Sine, Arbitrary, etc.)"},
             {"name": "channel-ops", "description": "Channel operations (Play, Record, Barrier, etc.)"},
-            {"name": "control-flow", "description": "Control flow operations (Repetition, Iteration, Conditional)"},
+            {
+                "name": "control-flow",
+                "description": "Control flow operations (Repetition, Iteration, Conditional, While, Break, Continue)",
+            },
             {"name": "data-ops", "description": "Data operations (Assignment, Arithmetic, etc.)"},
             {"name": "sequences", "description": "Operation sequences"},
             {"name": "reference-types", "description": "Reference types for variables and parameters"},

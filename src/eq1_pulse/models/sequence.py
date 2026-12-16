@@ -36,7 +36,17 @@ from pydantic import model_validator
 
 from .basic_types import LinSpace, OpBase, OperationDiscriminator, Range
 from .channel_ops import ChannelOp
-from .control_flow import ConditionalBase, IterationBase, RepetitionBase, SequenceBase, StrictBase, UnrolledBase
+from .control_flow import (
+    Break,
+    ConditionalBase,
+    Continue,
+    IterationBase,
+    RepetitionBase,
+    SequenceBase,
+    StrictBase,
+    UnrolledBase,
+    WhileBase,
+)
 from .data_ops import DataOp
 from .external_block import ExternalBlock
 from .nd_array import NumpyArray
@@ -50,7 +60,18 @@ if TYPE_CHECKING:
     from .reference_types import VariableRefLike
 
 type DiscriminableOp = Annotated[
-    ChannelOp | DataOp | ExternalBlock | Repetition | Iteration | Unrolled | Conditional | Strict | SweepOp,
+    ChannelOp
+    | DataOp
+    | ExternalBlock
+    | Repetition
+    | Iteration
+    | Unrolled
+    | Conditional
+    | While
+    | Break
+    | Continue
+    | Strict
+    | SweepOp,
     OperationDiscriminator(),
 ]
 """Every operation, selected by the sole key of its ``{op_type: payload}`` wire object."""
@@ -192,22 +213,55 @@ class Iteration(IterationBase[OpSequence]):
 
 
 class Conditional(ConditionalBase[OpSequence]):
-    """Represents a conditional sequence of operations.
+    """A conditional sequence of operations, with an optional ``else``.
+
+    See :class:`~.control_flow.ConditionalBase`.
 
     :ivar op_type: Operation type, always "if" -- the sole key of its wire object
-    :ivar var: The predicate for the condition.
-    :ivar body: The sequence of operations to execute if the condition is met
+    :ivar cond: The condition
+    :ivar body: The operations run when the condition holds
+    :ivar else_: The operations run when it does not; ``"else"`` on the wire
     """
 
     _context_kind: ClassVar[Literal["sequence"]] = "sequence"
 
     if TYPE_CHECKING:
 
-        def __init__(self, /, *, var: ValueRefLike, body: OpSequenceLike, **data): ...
+        def __init__(
+            self, /, *, cond: bool | ValueRefLike, body: OpSequenceLike, else_: OpSequenceLike | None = None, **data
+        ): ...
+
+
+class While(WhileBase[OpSequence]):
+    """A loop run while its condition holds; see :class:`~.control_flow.WhileBase`.
+
+    :ivar op_type: Operation type, always "while" -- the sole key of its wire object
+    :ivar cond: The condition, checked before each pass
+    :ivar axis: The loop's axis name
+    :ivar max_passes: The most passes the loop runs, if given
+    :ivar body: The operations run on each pass
+    """
+
+    _context_kind: ClassVar[Literal["sequence"]] = "sequence"
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            /,
+            *,
+            cond: bool | ValueRefLike,
+            axis: str,
+            max_passes: int | ValueRefLike | None = None,
+            body: OpSequenceLike,
+            **data,
+        ): ...
 
 
 __all__ = (
+    "Break",
     "Conditional",
+    "Continue",
     "DiscriminableOp",
     "ExternalBlock",
     "Iteration",
@@ -220,4 +274,5 @@ __all__ = (
     "Repetition",
     "Strict",
     "Unrolled",
+    "While",
 )

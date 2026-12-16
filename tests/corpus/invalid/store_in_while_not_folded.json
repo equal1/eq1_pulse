@@ -1,0 +1,44 @@
+{
+  "error": "loop 'attempt' is a while loop",
+  "document": {
+    "eq1_pulse": "1.0",
+    "channels": {},
+    "body": [
+      {
+        "var_decl": {
+          "dtype": "complex",
+          "unit": "mV",
+          "name": "a"
+        }
+      },
+      {
+        "var_decl": {
+          "dtype": "complex",
+          "unit": "mV",
+          "name": "b"
+        }
+      },
+      {
+        "var_decl": {
+          "dtype": "bool",
+          "name": "s"
+        }
+      },
+      {
+        "while": {
+          "cond": true,
+          "axis": "attempt",
+          "max_passes": 3,
+          "body": [
+            {
+              "store": {
+                "key": "k",
+                "source": "s"
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

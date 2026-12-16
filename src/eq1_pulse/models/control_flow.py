@@ -20,13 +20,16 @@ from .nd_array import NumpyIterableArray
 from .reference_types import ExternalRef, VariableRef, VarName
 
 __all__ = (
+    "Break",
     "ConditionalBase",
+    "Continue",
     "IterationBase",
     "LoopOrder",
     "RepetitionBase",
     "StrictBase",
     "UnrolledBase",
     "UnrolledValue",
+    "WhileBase",
 )
 
 
@@ -292,41 +295,141 @@ class UnrolledBase[BodyT](OpBase):
         return self
 
 
+def _is_predicate(cond: object) -> bool:
+    """Whether *cond* is a condition: ``true``/``false``, a symbol, a comparison or a connective."""
+    if isinstance(cond, bool):
+        return True
+    if isinstance(cond, LiteralExpr):
+        return isinstance(cond.value, bool)
+    if isinstance(cond, SymbolExpr):
+        return True
+    return isinstance(cond, VariableRef | ExternalRef | CompareExpr | NotExpr | LogicalExpr)
+
+
 class ConditionalBase[BodyT](OpBase):
-    """Base class for conditional sequence of operations.
+    """Base class for a conditional: a body run when a condition holds, and an optional ``else``.
+
+    Wire form: ``{"if": {"cond": ..., "body": [...], "else": [...]}}``. An ``elif`` is an ``if``
+    standing alone in the ``else`` body, which is what :func:`~eq1_pulse.builder.elif_` writes.
+
+    Only the path taken takes time: a skipped body is not padded (time saving is the default). A
+    frame change inside a body happens only on the path it is written on.
 
     :ivar op_type: Operation type, always "if" -- the sole key of its wire object
-    :ivar var: The predicate for the condition: a symbol, a comparison, or a boolean connective.
-    :ivar body: The sequence of operations to execute if the condition is met
+    :ivar cond: The condition: a symbol, a comparison, a boolean connective, or a literal boolean
+    :ivar body: The operations run when the condition holds
+    :ivar else_: The operations run when it does not, ``"else"`` on the wire; none by default
     """
+
+    model_config = ConfigDict(validate_by_name=True, validate_by_alias=True, serialize_by_alias=True)
 
     op_type: Literal["if"] = "if"
     """The type discriminator, always "if"."""
-    var: ValueRef
-    """The predicate for the condition.
+    cond: bool | ValueRef
+    """The condition.
 
     Typed as :data:`~.expressions.ValueRef` like every other widened field, but restricted by
-    :meth:`_validate_predicate` to what is actually a predicate: a symbol, a comparison, or a
-    boolean connective. An arithmetic node types the same as the rest of the union but is not a
-    condition, so it is rejected here instead of at the framework that would otherwise have to
-    reject it after the fact.
+    :meth:`_validate_predicate` to what is actually a condition: a symbol, a comparison, a boolean
+    connective, or a literal boolean. An arithmetic node types the same as the rest of the union but
+    is not a condition, so it is rejected here instead of at the framework that would otherwise have
+    to reject it after the fact. Whether a symbol is a *boolean* is checked against the declarations
+    by :class:`~.document.Document`.
     """
     body: BodyT
-    """The sequence of operations to execute if the condition is met."""
+    """The operations run when the condition holds."""
+    else_: BodyT | None = Field(default=None, alias="else")
+    """The operations run when the condition does not hold; ``"else"`` on the wire."""
 
     @model_validator(mode="after")
     def _validate_predicate(self) -> Self:
-        if isinstance(self.var, VariableRef | ExternalRef | CompareExpr | NotExpr | LogicalExpr):
+        if _is_predicate(self.cond):
             return self
         raise ValueError(
-            f"if_(): {self.var!r} is not a predicate -- expected a symbol reference, a comparison, "
-            "or a boolean connective, not an arithmetic expression"
+            f"if_(): {self.cond!r} is not a predicate -- expected a symbol reference, a comparison, "
+            "a boolean connective or a literal boolean, not an arithmetic expression"
         )
+
+
+class WhileBase[BodyT](OpBase):
+    """A loop run while its condition holds, checked before each pass.
+
+    Wire form: ``{"while": {"cond": ..., "axis": "attempt", "max_passes": 3, "body": [...]}}``.
+    ``while True`` is ``"cond": true``, left by a ``break``.
+
+    The loop has no counter. It is an axis of the results stored inside it, named by :attr:`axis`,
+    and in 1.0 every store inside it folds that axis: its number of passes is known only at run
+    time.
+
+    Its duration has no upper bound unless :attr:`max_passes` gives one, and needs none: a compiler
+    refuses the loop only where its target needs a bound and none is stated.
+
+    :ivar op_type: Operation type, always "while" -- the sole key of its wire object
+    :ivar cond: The condition, checked before each pass
+    :ivar axis: The loop's axis name, required: the loop has no variable to name it
+    :ivar max_passes: The most passes the loop runs, if given
+    :ivar body: The operations run on each pass
+    """
+
+    op_type: Literal["while"] = "while"
+    """The type discriminator, always "while"."""
+    cond: bool | ValueRef
+    """The condition, checked before each pass; restricted as :attr:`ConditionalBase.cond` is."""
+    axis: IdentifierStr
+    """The name of the loop's axis in results stored inside it, which always fold it in 1.0."""
+    max_passes: Annotated[int, Field(ge=1)] | ValueRef | None = None
+    """A hard stop: the loop ends after this many passes, as if its condition had failed.
+
+    A literal, or a value known before the run (a parameter or an external constant). It gives a
+    compiler a bound for unrolling, padding and worst-case timing, and keeps a program from waiting
+    forever on a condition that never fails. Without it the loop is unbounded.
+    """
+    body: BodyT
+    """The operations run on each pass."""
+
+    @model_validator(mode="after")
+    def _validate_predicate(self) -> Self:
+        if _is_predicate(self.cond):
+            return self
+        raise ValueError(
+            f"while_(): {self.cond!r} is not a predicate -- expected a symbol reference, a comparison, "
+            "a boolean connective or a literal boolean, not an arithmetic expression"
+        )
+
+
+class Break(OpBase):
+    """Leave the innermost enclosing ``for``, ``repeat`` or ``while`` loop.
+
+    Wire form: the bare tag ``"break"``. Refused outside a loop, and directly inside an
+    ``unrolled`` (a loop the builder unrolled, left with Python's own ``break``). Every store
+    inside the loop it leaves folds that loop: a pass it cuts short stores nothing.
+    """
+
+    op_type: Literal["break"] = "break"
+    """The type discriminator, always "break"."""
+
+
+class Continue(OpBase):
+    """Go on to the next pass of the innermost enclosing ``for``, ``repeat`` or ``while`` loop.
+
+    Wire form: the bare tag ``"continue"``. Refused where :class:`Break` is, and, like it, makes
+    every store inside its loop fold that loop.
+    """
+
+    op_type: Literal["continue"] = "continue"
+    """The type discriminator, always "continue"."""
 
 
 # Deferred: this module is reachable (via `data_ops` -> `pulse_types`) before `expressions` has
 # finished defining `ValueRef`, so importing it at the top would recurse back through that edge.
-from .expressions import CompareExpr, LogicalExpr, NotExpr, SweepSource, ValueRef  # noqa: E402
+from .expressions import (  # noqa: E402
+    CompareExpr,
+    LiteralExpr,
+    LogicalExpr,
+    NotExpr,
+    SweepSource,
+    SymbolExpr,
+    ValueRef,
+)
 
 Indices.model_rebuild()
 RepetitionBase.model_rebuild()
@@ -334,3 +437,4 @@ StrictBase.model_rebuild()
 UnrolledBase.model_rebuild()
 IterationBase.model_rebuild()
 ConditionalBase.model_rebuild()
+WhileBase.model_rebuild()

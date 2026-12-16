@@ -41,6 +41,7 @@ from pydantic import BaseModel, Field, RootModel, model_validator
 from .base_models import LeanModel, NoExtrasModel
 from .channel_ops import ChannelOpBase, ChannelsOpBase
 from .identifier_str import IdentifierStr
+from .program_checks import check_control_flow, check_types
 from .reference_types import ChannelRef
 from .results import check_results
 from .sequence import OpSequence
@@ -194,7 +195,8 @@ class Document(NoExtrasModel):
         Run by validation, and by the builder once it has filled in the channels.
 
         :raises ValueError: If the version is not supported, a channel is undeclared or declared
-            without the direction an operation needs, or a rule of :mod:`~.results` is broken.
+            without the direction an operation needs, or a rule of :mod:`~.program_checks` or
+            :mod:`~.results` is broken.
         """
         major, minor = (int(part) for part in self.eq1_pulse.split("."))
         if major != _SUPPORTED_MAJOR:
@@ -213,4 +215,6 @@ class Document(NoExtrasModel):
                     f"channel {name!r} is declared {declared.direction.value!r} but an operation needs it {use!r}"
                 )
 
+        check_control_flow(self.body)
+        check_types(self.body)
         check_results(self.body)

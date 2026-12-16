@@ -216,6 +216,29 @@
       "title": "BinaryExpr",
       "type": "object"
     },
+    "Break": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "break": {
+              "additionalProperties": false,
+              "type": "object"
+            }
+          },
+          "required": [
+            "break"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "break",
+          "type": "string"
+        }
+      ],
+      "description": "Leave the innermost enclosing ``for``, ``repeat`` or ``while`` loop.\n\nWire form: the bare tag ``\"break\"``. Refused outside a loop, and directly inside an\n``unrolled`` (a loop the builder unrolled, left with Python's own ``break``). Every store\ninside the loop it leaves folds that loop: a pass it cuts short stores nothing.",
+      "title": "Break"
+    },
     "CallExpr": {
       "additionalProperties": false,
       "description": "A call to one of the named functions in :data:`ExpressionFunction`.",
@@ -289,7 +312,7 @@
     },
     "CompareExpr": {
       "additionalProperties": false,
-      "description": "A comparison of two operands, yielding a boolean.\n\nSeparate from :class:`BinaryExpr` because its result kind is categorically different: a\ncomparison is a valid :attr:`~.control_flow.ConditionalBase.var` where an arithmetic node is not.",
+      "description": "A comparison of two operands, yielding a boolean.\n\nSeparate from :class:`BinaryExpr` because its result kind is categorically different: a\ncomparison is a valid :attr:`~.control_flow.ConditionalBase.cond` where an arithmetic node is not.",
       "properties": {
         "compare_op": {
           "additionalProperties": false,
@@ -516,7 +539,7 @@
     },
     "Conditional": {
       "additionalProperties": false,
-      "description": "Represents a conditional sequence of operations.\n\n:ivar op_type: Operation type, always \"if\" -- the sole key of its wire object\n:ivar var: The predicate for the condition.\n:ivar body: The sequence of operations to execute if the condition is met",
+      "description": "A conditional sequence of operations, with an optional ``else``.\n\nSee :class:`~.control_flow.ConditionalBase`.\n\n:ivar op_type: Operation type, always \"if\" -- the sole key of its wire object\n:ivar cond: The condition\n:ivar body: The operations run when the condition holds\n:ivar else_: The operations run when it does not; ``\"else\"`` on the wire",
       "properties": {
         "if": {
           "additionalProperties": false,
@@ -524,13 +547,32 @@
             "body": {
               "$ref": "#/$defs/OpSequence"
             },
-            "var": {
-              "$ref": "#/$defs/ValueRef",
+            "cond": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "$ref": "#/$defs/ValueRef"
+                }
+              ],
+              "title": "Cond",
               "x-eq1-stage": "run"
+            },
+            "else": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/OpSequence"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             }
           },
           "required": [
-            "var",
+            "cond",
             "body"
           ],
           "type": "object"
@@ -541,6 +583,29 @@
       ],
       "title": "Conditional",
       "type": "object"
+    },
+    "Continue": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "continue": {
+              "additionalProperties": false,
+              "type": "object"
+            }
+          },
+          "required": [
+            "continue"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "continue",
+          "type": "string"
+        }
+      ],
+      "description": "Go on to the next pass of the innermost enclosing ``for``, ``repeat`` or ``while`` loop.\n\nWire form: the bare tag ``\"continue\"``. Refused where :class:`Break` is, and, like it, makes\nevery store inside its loop fold that loop.",
+      "title": "Continue"
     },
     "Degrees": {
       "additionalProperties": false,
@@ -725,6 +790,15 @@
           "$ref": "#/$defs/Conditional"
         },
         {
+          "$ref": "#/$defs/While"
+        },
+        {
+          "$ref": "#/$defs/Break"
+        },
+        {
+          "$ref": "#/$defs/Continue"
+        },
+        {
           "$ref": "#/$defs/Strict"
         },
         {
@@ -737,7 +811,7 @@
     },
     "Discriminate": {
       "additionalProperties": false,
-      "description": "Discriminate operation to convert complex data to boolean based on threshold comparison.",
+      "description": "Discriminate operation to convert complex data to boolean based on threshold comparison.\n\nThe source is a record -- a complex variable a ``record`` or ``measure`` wrote -- or a linear\ncombination of records with coefficients known before the run: ``a - b`` for a differential\nreadout, ``0.5*a + 0.5*b``. A compiler may fold the coefficients into each record's integration\nweights. Nothing more general is accepted: :class:`~.document.Document` refuses a source that is\nnot linear in its variables, or whose coefficients read a variable.",
       "properties": {
         "discriminate": {
           "additionalProperties": false,
@@ -767,7 +841,16 @@
               "x-eq1-stage": "run"
             },
             "source": {
-              "$ref": "#/$defs/VarName"
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/VarName"
+                },
+                {
+                  "$ref": "#/$defs/ScalarExpression"
+                }
+              ],
+              "title": "Source",
+              "x-eq1-stage": "run"
             },
             "target": {
               "$ref": "#/$defs/VarName"
@@ -865,7 +948,10 @@
         "cos",
         "tan",
         "exp",
-        "log"
+        "log",
+        "real",
+        "imag",
+        "conj"
       ],
       "type": "string"
     },
@@ -3391,6 +3477,64 @@
         "wait_for_trigger"
       ],
       "title": "WaitForTrigger",
+      "type": "object"
+    },
+    "While": {
+      "additionalProperties": false,
+      "description": "A loop run while its condition holds; see :class:`~.control_flow.WhileBase`.\n\n:ivar op_type: Operation type, always \"while\" -- the sole key of its wire object\n:ivar cond: The condition, checked before each pass\n:ivar axis: The loop's axis name\n:ivar max_passes: The most passes the loop runs, if given\n:ivar body: The operations run on each pass",
+      "properties": {
+        "while": {
+          "additionalProperties": false,
+          "properties": {
+            "axis": {
+              "$ref": "#/$defs/IdentifierStr"
+            },
+            "body": {
+              "$ref": "#/$defs/OpSequence"
+            },
+            "cond": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "$ref": "#/$defs/ValueRef"
+                }
+              ],
+              "title": "Cond",
+              "x-eq1-stage": "run"
+            },
+            "max_passes": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "$ref": "#/$defs/ValueRef"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Max Passes",
+              "x-eq1-dimension": "none",
+              "x-eq1-stage": "run"
+            }
+          },
+          "required": [
+            "cond",
+            "axis",
+            "body"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "while"
+      ],
+      "title": "While",
       "type": "object"
     },
     "complex_from_tuple": {

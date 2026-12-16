@@ -57,6 +57,7 @@ from ..models.channel_ops import (
     Wait,
     WaitForTrigger,
 )
+from ..models.control_flow import Break, Continue
 from ..models.data_ops import (
     Assign,
     Discriminate,
@@ -76,10 +77,11 @@ from ..models.document import (
     Document,
     infer_channel_directions,
 )
+from ..models.expressions import ExprBase
 from ..models.external_block import ExternalBlock
 from ..models.pulse_types import PulseType
 from ..models.reference_types import PulseRef, VariableRef
-from ..models.sequence import Conditional, Iteration, OpSequence, Repetition, Strict, Unrolled
+from ..models.sequence import Conditional, Iteration, OpSequence, Repetition, Strict, Unrolled, While
 from ._coerce import (
     as_channel_ref,
     as_duration,
@@ -90,6 +92,7 @@ from ._coerce import (
     as_symbol_value,
     as_threshold,
 )
+from ._expressions import Expr
 from ._expressions import call_expr_ as call_expr_
 from ._expressions import expr as expr
 from ._expressions import len_ as len_
@@ -147,13 +150,17 @@ __all__ = (
     "arbitrary_pulse",
     "assign",
     "barrier",
+    "break_",
     "build_document",
     "build_sequence",
     "call_expr_",
     "channel",
     "compensate_dc",
+    "continue_",
     "demod_integration",
     "discriminate",
+    "elif_",
+    "else_",
     "expr",
     "ext",
     "extern_decl",
@@ -192,6 +199,7 @@ __all__ = (
     "var_decl",
     "wait",
     "wait_for_trigger",
+    "while_",
 )
 
 
@@ -331,10 +339,12 @@ def unrolled[T: str | int | float | bool](axis: str, values: Iterable[T]) -> Ite
     try:
         for item, body in zip(items, op.bodies, strict=True):
             _push_context(body)
+            _get_state().unrolled_bodies.add(id(body))
             entered += 1
             try:
                 yield item
             finally:
+                _get_state().unrolled_bodies.discard(id(body))
                 _pop_context()
     finally:
         # A `break` closes the generator part-way: keep only the copies written.
@@ -639,19 +649,24 @@ def for_(
 
 
 @contextmanager
-def if_(var: str | SymbolRefLike | ExprLike) -> Iterator[Conditional]:
+def if_(cond: str | SymbolRefLike | ExprLike) -> Iterator[Conditional]:
     """Context manager for building a conditional block.
 
-    :param var: The predicate for the condition: a variable/external reference, an expression
-        built with :func:`~eq1_pulse.builder.expr` (a comparison or boolean connective -- an
-        arithmetic expression is rejected), or a bare :data:`~.expressions.Expression` fragment
+    Follow it with :func:`elif_` or :func:`else_` for the other paths. Only the path taken takes
+    time: a skipped body is not padded.
+
+    :param cond: The condition: a variable/external reference, an expression built with
+        :func:`~eq1_pulse.builder.expr` (a comparison or boolean connective -- an arithmetic
+        expression is rejected), a bare :data:`~.expressions.Expression` fragment, or a literal
+        boolean
 
     :yield: The conditional being built
 
-    :raises RuntimeError: If not called within a sequence context, or *var* is an expression
+    :raises RuntimeError: If not called within a sequence context, or *cond* is an expression
         naming an undeclared variable or external symbol
-    :raises pydantic.ValidationError: If *var* is an expression but not a predicate (e.g. an
+    :raises pydantic.ValidationError: If *cond* is an expression but not a condition (e.g. an
         arithmetic node)
+    :raises TypeError: If *cond* is a literal boolean, as ``expr(a) == b`` gives
 
     Examples
 
@@ -669,20 +684,231 @@ def if_(var: str | SymbolRefLike | ExprLike) -> Iterator[Conditional]:
             with if_(expr(var("count")) > 5):
                 play("qubit", square_pulse(duration="50ns", amplitude="100mV"))
     """
-    validated_var = _validate_or_pass_through(var, param_name="var", context="if_()")
-
+    validated = _validate_cond(cond, "if_()")
     parent = _current_context("if_()")
-
     if not _in_sequence(parent):
         raise _not_a_sequence_context("if_()")
 
-    cond = Conditional(var=validated_var, body=OpSequence([]))  # type: ignore[arg-type]
-    _add_to_sequence(parent, cond)
-    _push_context(cond)
+    conditional = Conditional(cond=validated, body=OpSequence([]))  # type: ignore[arg-type]
+    _add_to_sequence(parent, conditional)
+    _push_context(conditional)
     try:
-        yield cond
+        yield conditional
     finally:
         _pop_context()
+
+
+def _validate_cond(cond: Any, context: str, *, allow_true: bool = False) -> Any:
+    """Resolve a condition: a reference or an expression, or ``True`` where *allow_true* says so.
+
+    A literal boolean is refused otherwise. ``expr(x) == 0`` is a Python comparison, not an
+    expression -- :class:`~eq1_pulse.builder._expressions.Expr` spells equality ``.eq()`` -- and
+    yields a plain :obj:`False`, which would otherwise pass for a condition never taken.
+    """
+    if isinstance(cond, bool):
+        if cond and allow_true:
+            return cond
+        raise TypeError(
+            f"{context}: the condition is the literal {cond!r}. To compare expressions for equality use "
+            "expr(a).eq(b) or .ne(b): == and != compare the Python objects"
+        )
+    return _validate_or_pass_through(cond, param_name="cond", context=context)
+
+
+def _attach_else(context_name: str, body: OpSequence) -> None:
+    """Give the ``if`` just before the current position *body* as its ``else``.
+
+    The ``if`` continued is the operation just before, followed down to the end of its chain: an
+    ``elif`` is an ``if`` standing alone in the ``else`` of the one before. Operations are frozen,
+    so the ``if`` is replaced in its list by a copy carrying the ``else``; its body is shared, not
+    copied.
+
+    :raises RuntimeError: If the operation just before is not an ``if``, or its chain already ends
+        in an ``else``
+    """
+    parent = _current_context(context_name)
+    if not _in_sequence(parent):
+        raise _not_a_sequence_context(context_name)
+    items = parent.items if isinstance(parent, OpSequence) else parent.body.items
+    last = items[-1] if items else None
+    if not isinstance(last, Conditional):
+        raise RuntimeError(f"{context_name} must follow an if_() block (or an elif_() one) directly")
+    index, previous = len(items) - 1, last
+    while previous.else_ is not None:
+        inner = previous.else_.items
+        first = inner[0] if len(inner) == 1 else None
+        if not isinstance(first, Conditional):
+            raise RuntimeError(f"{context_name}: the if_() block before it already has an else_()")
+        items, index, previous = inner, 0, first
+    items[index] = previous.model_copy(update={"else_": body})
+
+
+@contextmanager
+def elif_(cond: str | SymbolRefLike | ExprLike) -> Iterator[Conditional]:
+    """Context manager for an ``elif``: an ``if`` standing alone in the ``else`` of the one before.
+
+    Written directly after an :func:`if_` block or another ``elif_`` one.
+
+    :param cond: The condition, as :func:`if_` takes it
+    :yield: The inner conditional being built
+
+    :raises RuntimeError: If it does not directly follow an ``if_``/``elif_`` block, or that block
+        already has an ``else_``
+
+    Examples
+
+    .. code-block:: python
+
+        from eq1_pulse.builder import *
+
+        with build_sequence():
+            var_decl("n", "int")
+            with if_(expr(var("n")).eq(0)):
+                play("q1_drive", square_pulse(duration="20ns", amplitude="100mV"))
+            with elif_(expr(var("n")).eq(1)):
+                play("q1_drive", square_pulse(duration="40ns", amplitude="100mV"))
+            with else_():
+                wait("q1_drive", duration="40ns")
+    """
+    conditional = Conditional(cond=_validate_cond(cond, "elif_()"), body=OpSequence([]))  # type: ignore[arg-type]
+    _attach_else("elif_()", OpSequence([conditional]))
+    _push_context(conditional)
+    try:
+        yield conditional
+    finally:
+        _pop_context()
+
+
+@contextmanager
+def else_() -> Iterator[OpSequence]:
+    """Context manager for the ``else`` of the :func:`if_` (or :func:`elif_`) block just before it.
+
+    :yield: The ``else`` body being built
+
+    :raises RuntimeError: If it does not directly follow an ``if_``/``elif_`` block, or that block
+        already has an ``else_``
+
+    Examples
+
+    .. code-block:: python
+
+        from eq1_pulse.builder import *
+
+        with build_sequence():
+            var_decl("excited", "bool")
+            # ... measure and discriminate into "excited" ...
+            with if_("excited"):
+                play("q1_drive", square_pulse(duration="20ns", amplitude="100mV"))  # active reset
+            with else_():
+                wait("q1_drive", duration="20ns")
+    """
+    body = OpSequence([])
+    _attach_else("else_()", body)
+    _push_context(body)
+    try:
+        yield body
+    finally:
+        _pop_context()
+
+
+@contextmanager
+def while_(
+    cond: Literal[True] | str | SymbolRefLike | ExprLike,
+    *,
+    axis: str,
+    max_passes: int | str | SymbolRefLike | ExprLike | None = None,
+) -> Iterator[While]:
+    """Context manager for a ``while`` loop: its body runs while *cond* holds, checked before each pass.
+
+    ``while_(True, ...)`` runs until a :func:`break_`. The loop has no counter; it is an axis of
+    the results stored inside it, which in 1.0 must fold it.
+
+    :param cond: The condition, as :func:`if_` takes it, or ``True``
+    :param axis: The loop's axis name, required: there is no loop variable to name it
+    :param max_passes: A hard stop: the loop ends after this many passes, as if *cond* had failed.
+        A literal, a parameter or an external constant; without it the loop is unbounded
+    :yield: The loop being built
+
+    :raises RuntimeError: If not called within a sequence context
+
+    Examples
+
+    .. code-block:: python
+
+        from eq1_pulse.builder import *
+
+        with build_sequence():
+            var_decl("ok", "bool")
+            with while_(True, axis="attempt", max_passes=3):
+                # ... measure and discriminate into "ok" ...
+                with if_("ok"):
+                    break_()
+                play("q1_drive", square_pulse(duration="20ns", amplitude="100mV"))
+    """
+    parent = _current_context("while_()")
+    if not _in_sequence(parent):
+        raise _not_a_sequence_context("while_()")
+
+    passes = (
+        max_passes
+        if max_passes is None or isinstance(max_passes, int)
+        else _validate_or_pass_through(max_passes, param_name="max_passes", context="while_()")
+    )
+    loop = While(
+        cond=_validate_cond(cond, "while_()", allow_true=True),
+        axis=axis,
+        max_passes=passes,  # type: ignore[arg-type]
+        body=OpSequence([]),
+    )
+    _add_to_sequence(parent, loop)
+    _push_context(loop)
+    try:
+        yield loop
+    finally:
+        _pop_context()
+
+
+def break_() -> None:
+    """Leave the innermost enclosing :func:`for_`, :func:`repeat` or :func:`while_` loop.
+
+    Every store inside that loop must fold it: a pass cut short stores nothing.
+
+    :raises RuntimeError: If not inside such a loop, or directly inside an :func:`unrolled` one --
+        use Python's own ``break`` there
+    """
+    _add_to_sequence(_loop_exit_context("break_()"), Break())
+
+
+def continue_() -> None:
+    """Go on to the next pass of the innermost enclosing :func:`for_`, :func:`repeat` or :func:`while_` loop.
+
+    Every store inside that loop must fold it: a pass cut short stores nothing.
+
+    :raises RuntimeError: If not inside such a loop, or directly inside an :func:`unrolled` one --
+        use Python's own ``continue`` there
+    """
+    _add_to_sequence(_loop_exit_context("continue_()"), Continue())
+
+
+def _loop_exit_context(context_name: str) -> Any:
+    """The current context, after checking a ``break``/``continue`` there has a loop to act on."""
+    context = _current_context(context_name)
+    if not _in_sequence(context):
+        raise _not_a_sequence_context(context_name)
+    state = _get_state()
+    for enclosing in reversed(state.context_stack):
+        if isinstance(enclosing, Repetition | Iteration | While):
+            return context
+        if _is_unrolled_body(enclosing):
+            raise RuntimeError(
+                f"{context_name} is directly inside an unrolled() loop: use Python's own break or continue there"
+            )
+    raise RuntimeError(f"{context_name} is outside every loop: use it inside for_(), repeat() or while_()")
+
+
+def _is_unrolled_body(context: Any) -> bool:
+    """Whether *context* is one body of an ``unrolled`` operation being built."""
+    return isinstance(context, OpSequence) and id(context) in _get_state().unrolled_bodies
 
 
 # ============================================================================
@@ -1451,7 +1677,7 @@ def compensate_dc(
 
 def discriminate(
     target: str | VariableRefLike,
-    source: str | VariableRefLike,
+    source: str | VariableRefLike | ExprLike,
     threshold: ThresholdLike | SymbolRefLike | ExprLike,
     *,
     rotation: PhaseLike | SymbolRefLike | ExprLike = 0,
@@ -1464,7 +1690,9 @@ def discriminate(
     against a threshold to produce a boolean result.
 
     :param target: Variable to store the discrimination result (boolean)
-    :param source: Source variable containing the measurement data
+    :param source: The record to discriminate -- a complex variable a :func:`record` or
+        :func:`measure` wrote -- or a linear combination of records with coefficients known before
+        the run, built with :func:`expr`: ``expr(var("a")) - var("b")``
     :param threshold: Threshold value for comparison, or a variable/external reference
     :param rotation: Phase rotation to apply before projection, or a variable/external reference (default: 0)
     :param compare: Comparison operator (default: ">=")
@@ -1485,7 +1713,11 @@ def discriminate(
     """
     # Validate variable references
     validated_target = _validate_variable_ref(target)
-    validated_source = _validate_variable_ref(source)
+    validated_source = (
+        _validate_or_pass_through(source, param_name="source", context="discriminate()")
+        if isinstance(source, Expr | ExprBase)
+        else _validate_variable_ref(source)
+    )
     validated_threshold = _coerce_or_ref(
         threshold, coerce=as_threshold, param_name="threshold", context="discriminate()"
     )
@@ -1493,7 +1725,7 @@ def discriminate(
 
     op = Discriminate(
         target=validated_target,
-        source=validated_source,
+        source=validated_source,  # type: ignore[arg-type]
         threshold=validated_threshold,  # type: ignore[arg-type]
         rotation=validated_rotation,  # type: ignore[arg-type]
         compare=compare,  # type: ignore[arg-type]

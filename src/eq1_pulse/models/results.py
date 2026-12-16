@@ -3,20 +3,22 @@
 A :class:`~.data_ops.Store` checks what it can see by itself. What involves the program around it
 is checked here, by walking the body once:
 
-- **Every loop is an axis.** Each loop enclosing a store -- a ``repeat``, a ``for``, an
-  ``unrolled`` -- is an axis of its result unless the store lists it in ``fold``. Axis names along a
+- **Every loop is an axis.** Each loop enclosing a store -- a ``repeat``, a ``for``, a ``while``,
+  an ``unrolled`` -- is an axis of its result unless the store lists it in ``fold``. Axis names along a
   store's enclosing loops are unique, and an explicit axis name may equal a variable's name only
   when it is that loop's own variable.
 - **Folding** names enclosing loops only, and ``average`` or ``count`` needs something to fold. A
   buffered loop's length must be known before the run: a loop whose length is a run-time variable
-  must be folded.
+  must be folded, and so must a ``while`` and a loop a ``break`` or ``continue`` may leave early. A
+  folded ``average`` is the mean over the passes that stored, not over the nominal count.
 - **Arrays.** A stored array variable's axes come after the loop axes and must be named
   (``var_decl(..., axes=...)``), except a one-axis variable a ``trace`` writes (``bin``). Mode
   ``trace`` stores an array a ``trace`` operation writes.
 - **One key, several paths.** Every store of one key has the same mode, folds and source shape,
   and so the same axes. Under a buffered axis, a store on a path not always taken is refused --
-  there is no fill value -- and two stores of the key in one pass are refused unless they are on
-  exclusive paths: different bodies of one ``unrolled``. In an ``unrolled``, a key stored in every
+  there is no fill value, unless every branch of that conditional stores it (an ``if`` and its
+  ``else``) -- and two stores of the key in one pass are refused unless they are on exclusive
+  paths: an ``if`` and its ``else``, or different bodies of one ``unrolled``. In an ``unrolled``, a key stored in every
   body has its axis, a key stored in exactly one body has none, and a key stored in some bodies but
   not all is refused.
 - **Sweeps are contracts.** A declared sweep must be read: iterated by a ``for``, or indexed inside
@@ -37,8 +39,9 @@ from pydantic import BaseModel, RootModel
 from .channel_ops import Trace
 from .data_ops import ParameterDecl, Store, StoreMode, VariableDecl
 from .expressions import SweepExpr
+from .program_checks import leaves_early
 from .reference_types import VariableRef
-from .sequence import Conditional, Iteration, OpSequence, Repetition, Strict, Unrolled
+from .sequence import Conditional, Iteration, OpSequence, Repetition, Strict, Unrolled, While
 from .sweeps import SweepDecl, SweepGroup
 
 if TYPE_CHECKING:
@@ -56,7 +59,8 @@ class _Loop:
 
     axis: str
     node: int
-    runtime_length: bool
+    must_fold: str | None
+    """Why every store inside must fold the loop, or :obj:`None` if it may be an axis."""
     explicit_axis: bool
     own_vars: frozenset[str]
 
@@ -68,8 +72,8 @@ class _Site:
     store: Store
     loops: tuple[_Loop, ...]
     branches: tuple[tuple[int, int, int], ...]
-    """``(node, branch index, loop depth)`` for every conditional and unrolled body enclosing the store;
-    the depth is how many of :attr:`loops` enclose the branch."""
+    """``(node, branch index, loop depth)`` for every conditional body (0 the ``if``, 1 the ``else``)
+    and unrolled body enclosing the store; the depth is how many of :attr:`loops` enclose the branch."""
 
 
 @dataclass
@@ -142,24 +146,44 @@ def _walk(
             program.sites.append(_Site(item, loops, branches))
         elif isinstance(item, Repetition):
             own = _names(item.var)
-            loop = _Loop(item.axis_name, id(item), _is_runtime(item.count, program), item.axis is not None, own)
+            must_fold = _must_fold(item.body, _is_runtime(item.count, program))
+            loop = _Loop(item.axis_name, id(item), must_fold, item.axis is not None, own)
             program.loop_vars |= own
             _walk(item.body, program, _enter(loop, loops, program), branches)
         elif isinstance(item, Iteration):
             iterables: list[IterableSequence] = item.items if isinstance(item.items, list) else [item.items]
             own = _names(item.var)
-            loop = _Loop(item.axis_name, id(item), _is_runtime(iterables, program), item.axis is not None, own)
+            must_fold = _must_fold(item.body, _is_runtime(iterables, program))
+            loop = _Loop(item.axis_name, id(item), must_fold, item.axis is not None, own)
             program.loop_vars |= own
             _walk(item.body, program, _enter(loop, loops, program), branches)
+        elif isinstance(item, While):
+            loop = _Loop(item.axis, id(item), _WHILE, True, frozenset())
+            _walk(item.body, program, _enter(loop, loops, program), branches)
         elif isinstance(item, Unrolled):
-            loop = _Loop(item.axis, id(item), False, True, frozenset())
+            loop = _Loop(item.axis, id(item), None, True, frozenset())
             inner = _enter(loop, loops, program)
             for index, body in enumerate(item.bodies):
                 _walk(body, program, inner, (*branches, (id(item), index, len(inner))))
         elif isinstance(item, Conditional):
             _walk(item.body, program, loops, (*branches, (id(item), 0, len(loops))))
+            if item.else_ is not None:
+                _walk(item.else_, program, loops, (*branches, (id(item), 1, len(loops))))
         elif isinstance(item, Strict):
             _walk(item.body, program, loops, branches)
+
+
+_RUNTIME = "has a length known only at run time"
+_WHILE = "is a while loop, whose passes are counted only at run time"
+_EARLY = "may be left early by a break or continue, so a pass may store nothing"
+
+
+def _must_fold(body: OpSequence, runtime_length: bool) -> str | None:
+    if runtime_length:
+        return _RUNTIME
+    if leaves_early(body):
+        return _EARLY
+    return None
 
 
 def _enter(loop: _Loop, loops: tuple[_Loop, ...], program: _Program) -> tuple[_Loop, ...]:
@@ -204,7 +228,7 @@ def _axes(site: _Site, single_body_unrolled: set[tuple[str, int]]) -> tuple[_Loo
     )
 
 
-def _check_sites(program: _Program, unrolled_bodies: dict[int, int]) -> None:
+def _check_sites(program: _Program, unrolled_bodies: dict[int, int], conditional_branches: dict[int, int]) -> None:
     by_key: dict[str, list[_Site]] = {}
     for site in program.sites:
         if site.store.mode in (StoreMode.Average, StoreMode.Count) and not site.store.fold:
@@ -242,9 +266,9 @@ def _check_sites(program: _Program, unrolled_bodies: dict[int, int]) -> None:
         for site in sites:
             axes = _axes(site, single_body_unrolled)
             for loop in axes:
-                if loop.runtime_length:
+                if loop.must_fold is not None:
                     raise ValueError(
-                        f"store {key!r}: loop {loop.axis!r} has a length known only at run time, "
+                        f"store {key!r}: loop {loop.axis!r} {loop.must_fold}, "
                         f"so it can't be an axis: fold it (fold=[{loop.axis!r}])"
                     )
             shapes.add(
@@ -260,11 +284,19 @@ def _check_sites(program: _Program, unrolled_bodies: dict[int, int]) -> None:
 
         # A slot of a buffered axis is filled once per pass. Below a folded loop that lies inside
         # every buffered one, a slot instead collects the passes that stored -- any number of them.
+        # A conditional whose every branch stores the key leaves no slot unfilled.
+        stored_in: dict[int, set[int]] = {}
+        for site in sites:
+            for node, index, _ in site.branches:
+                stored_in.setdefault(node, set()).add(index)
+        covered = {node for node, count in conditional_branches.items() if len(stored_in.get(node, ())) == count}
         buffered = [site for site in sites if _axes(site, single_body_unrolled)]
         for site in buffered:
             fold_depth = _fold_depth(site, single_body_unrolled)
             for node, _, depth in site.branches:
-                if node not in unrolled_bodies and (fold_depth is None or depth <= fold_depth):
+                if node in unrolled_bodies or node in covered:
+                    continue
+                if fold_depth is None or depth <= fold_depth:
                     raise ValueError(
                         f"store {key!r} is on a path not always taken, under a buffered axis: a pass that "
                         "doesn't store it would leave its slot unfilled. Fold the axis, or store it on every path"
@@ -292,21 +324,30 @@ def _pairs(sites: list[_Site]) -> Iterator[tuple[_Site, _Site]]:
 
 
 def _exclusive(first: _Site, second: _Site) -> bool:
-    """Whether two stores are on exclusive paths: different branches of one node."""
+    """Whether two stores are on exclusive paths: different branches of one node.
+
+    The branches of a node are an ``if`` and its ``else``, or the bodies of an ``unrolled``.
+    """
     branches = {node: index for node, index, _ in first.branches}
     return any(node in branches and branches[node] != index for node, index, _ in second.branches)
 
 
-def _count_unrolled(sequence: OpSequence, found: dict[int, int]) -> None:
+def _count_branches(sequence: OpSequence, unrolled: dict[int, int], conditional: dict[int, int]) -> None:
+    """Record how many bodies each ``unrolled`` has, and how many branches each conditional has."""
     for item in sequence.items:
         if isinstance(item, OpSequence):
-            _count_unrolled(item, found)
+            _count_branches(item, unrolled, conditional)
         elif isinstance(item, Unrolled):
-            found[id(item)] = len(item.bodies)
+            unrolled[id(item)] = len(item.bodies)
             for body in item.bodies:
-                _count_unrolled(body, found)
-        elif isinstance(item, Repetition | Iteration | Conditional | Strict):
-            _count_unrolled(item.body, found)
+                _count_branches(body, unrolled, conditional)
+        elif isinstance(item, Conditional):
+            conditional[id(item)] = 2  # without an else, the other path is the empty one
+            _count_branches(item.body, unrolled, conditional)
+            if item.else_ is not None:
+                _count_branches(item.else_, unrolled, conditional)
+        elif isinstance(item, Repetition | Iteration | While | Strict):
+            _count_branches(item.body, unrolled, conditional)
 
 
 def check_results(body: OpSequence) -> None:
@@ -324,5 +365,6 @@ def check_results(body: OpSequence) -> None:
         raise ValueError(f"sweep(s) {unread} declared but never read: iterate each with a for loop")
 
     unrolled_bodies: dict[int, int] = {}
-    _count_unrolled(body, unrolled_bodies)
-    _check_sites(program, unrolled_bodies)
+    conditional_branches: dict[int, int] = {}
+    _count_branches(body, unrolled_bodies, conditional_branches)
+    _check_sites(program, unrolled_bodies, conditional_branches)

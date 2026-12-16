@@ -40,7 +40,7 @@ if TYPE_CHECKING:
         TimeLike,
         VoltageLike,
     )
-    from .expressions import ValueRefLike
+    from .expressions import Expression, ValueRefLike
     from .reference_types import VariableRefLike
 
 __all__ = (
@@ -336,14 +336,21 @@ if TYPE_CHECKING:
 
 
 class Discriminate(DataOpBase):
-    """Discriminate operation to convert complex data to boolean based on threshold comparison."""
+    """Discriminate operation to convert complex data to boolean based on threshold comparison.
+
+    The source is a record -- a complex variable a ``record`` or ``measure`` wrote -- or a linear
+    combination of records with coefficients known before the run: ``a - b`` for a differential
+    readout, ``0.5*a + 0.5*b``. A compiler may fold the coefficients into each record's integration
+    weights. Nothing more general is accepted: :class:`~.document.Document` refuses a source that is
+    not linear in its variables, or whose coefficients read a variable.
+    """
 
     op_type: Literal["discriminate"] = "discriminate"
     """The type discriminator, always "discriminate"."""
     target: VarName
     """The target variable to store the discrimination result."""
-    source: VarName
-    """The source variable containing the data to discriminate."""
+    source: VarName | ScalarExpression
+    """The record to discriminate, or a linear combination of records."""
     threshold: Threshold | ValueRef
     """The threshold value for discrimination."""
     rotation: Phase | ValueRef = Phase(0)
@@ -360,7 +367,7 @@ class Discriminate(DataOpBase):
             /,
             *,
             target: VariableRefLike,
-            source: VariableRefLike,
+            source: VariableRefLike | Expression,
             threshold: ThresholdLike | ValueRefLike,
             rotation: PhaseLike | ValueRefLike = 0,
             compare: ComparisonModeLike = ComparisonMode.GreaterEqual,
@@ -476,7 +483,7 @@ and :class:`~.basic_types.OperationDiscriminator` selects the member by that sol
 # top would be a real cycle rather than a forward reference. By the time this runs, `expressions`
 # has already defined `ValueRef`/`ValueRefLike` (see its own bottom-of-module comment), so this
 # succeeds regardless of which of the two modules is imported first.
-from .expressions import ValueRef  # noqa: E402
+from .expressions import ScalarExpression, ValueRef  # noqa: E402
 
 Discriminate.model_rebuild()
 Assign.model_rebuild()

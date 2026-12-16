@@ -20,13 +20,13 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, TypeGuard
 
-from ..models.sequence import Conditional, Iteration, OpSequence, Repetition, Strict
+from ..models.sequence import Conditional, Iteration, OpSequence, Repetition, Strict, While
 
 if TYPE_CHECKING:
     from ..models.experimental.schedule import SchedConditional, SchedIteration, SchedRepetition, Schedule
     from ..models.sweeps import SweepSpec
 
-type SequenceContext = OpSequence | Repetition | Iteration | Conditional | Strict
+type SequenceContext = OpSequence | Repetition | Iteration | Conditional | While | Strict
 """Contexts in which operations are ordered implicitly (sequence semantics)."""
 
 type ScheduleContext = Schedule | SchedRepetition | SchedIteration | SchedConditional
@@ -100,6 +100,9 @@ class BuilderState:
     # Source of the ids above. Never reset: two groups in one build must not collide, and the
     # ids are compared for equality only.
     sweep_group_counter: int = 0
+    # Ids of the unrolled() bodies on the context stack, so that break_()/continue_() can refuse
+    # to act on one. Only ids of bodies currently pushed, so no stale id survives its body.
+    unrolled_bodies: set[int] = field(default_factory=set)
 
 
 _state: ContextVar[BuilderState | None] = ContextVar("builder_state", default=None)
@@ -449,7 +452,7 @@ def _add_to_sequence(context: Any, operation: Any) -> None:
 
     :raises RuntimeError: If context is not a sequence
     """
-    if isinstance(context, Repetition | Iteration | Conditional | Strict):
+    if isinstance(context, Repetition | Iteration | Conditional | While | Strict):
         context.body.items.append(operation)
     elif isinstance(context, OpSequence):
         context.items.append(operation)

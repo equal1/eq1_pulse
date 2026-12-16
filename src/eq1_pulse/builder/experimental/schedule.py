@@ -489,7 +489,7 @@ def if_(var: str | VariableRefLike, **schedule_params: Unpack[ScheduleParams]) -
     if not _in_schedule(parent):
         raise _not_a_schedule_context("if_()")
 
-    sched_cond = SchedConditional(var=validated_var, body=Schedule([]))
+    sched_cond = SchedConditional(cond=validated_var, body=Schedule([]))
     _add_to_schedule(parent, sched_cond, **schedule_params)
     _push_context(sched_cond)
     try:

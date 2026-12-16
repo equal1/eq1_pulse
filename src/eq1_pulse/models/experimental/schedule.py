@@ -214,5 +214,5 @@ class SchedConditional(ConditionalBase[Schedule]):
 
     if TYPE_CHECKING:
 
-        def __init__(self, /, *, var: ValueRefLike, body: ScheduleLike, **data):  # noqa: D107
+        def __init__(self, /, *, cond: bool | ValueRefLike, body: ScheduleLike, **data):  # noqa: D107
             ...

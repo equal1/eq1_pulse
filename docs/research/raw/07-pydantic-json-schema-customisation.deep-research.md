@@ -153,8 +153,7 @@ class MyModel(...):
         cls,
         core_schema: CoreSchema,
         handler: GetJsonSchemaHandler,
-    ) -> JsonSchemaValue:
-        ...
+    ) -> JsonSchemaValue: ...
 ```
 
 The usual wrapping pattern is:

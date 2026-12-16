@@ -92,16 +92,16 @@ def test_conditional():
     pulse = SquarePulse(duration={"ns": 100}, amplitude={"V": 1.0})
     play = Play(channel="ch1", pulse=pulse)
     body = OpSequence([play])
-    cond = Conditional(var=VariableRef("flag"), body=body)
-    assert cond.var == "flag"
+    cond = Conditional(cond=VariableRef("flag"), body=body)
+    assert cond.cond == "flag"
     assert cond.body == body
 
 
 def test_conditional_accepts_external_ref():
     """Test Conditional model accepts an ExternalRef for its var field."""
     body = OpSequence([])
-    cond = Conditional(var=ExternalRef(ext="q0.flag"), body=body)
-    assert isinstance(cond.var, ExternalRef)
+    cond = Conditional(cond=ExternalRef(ext="q0.flag"), body=body)
+    assert isinstance(cond.cond, ExternalRef)
 
 
 def test_iteration_rejects_external_ref():
@@ -384,7 +384,7 @@ def test_sequence_with_expressions_round_trips_through_json():
     play = Play(channel="ch1", pulse=pulse)
 
     rep = Repetition(var="i", count=count, body=OpSequence([play]))
-    cond = Conditional(var=predicate, body=OpSequence([play]))
+    cond = Conditional(cond=predicate, body=OpSequence([play]))
     seq = OpSequence([rep, cond])
 
     dumped = seq.model_dump_json()
@@ -397,7 +397,7 @@ def test_sequence_with_expressions_round_trips_through_json():
 
     restored_cond = restored.items[1]
     assert isinstance(restored_cond, Conditional)
-    assert isinstance(restored_cond.var, CompareExpr)
+    assert isinstance(restored_cond.cond, CompareExpr)
 
 
 def test_sequence_with_step_trigger_and_wait_for_trigger_round_trips():

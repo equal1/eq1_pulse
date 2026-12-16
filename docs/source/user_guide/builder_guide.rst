@@ -1214,22 +1214,39 @@ Example:
                 integration=demod_integration(),
             )
 
-Conditionals (``if_``)
-~~~~~~~~~~~~~~~~~~~~~~
+Conditionals (``if_``, ``elif_``, ``else_``)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Execute operations based on a condition:
+Run a block when a condition holds. An ``elif_`` or ``else_`` block directly after an ``if_``
+block gives the other paths:
 
 .. code-block:: python
 
     with if_(condition):
-        # operations if True
-
-    with if_(condition):
-        # operations if True
+        # operations if the condition holds
+    with elif_(other_condition):
+        # operations if it doesn't, but the other one does
     with else_():
-        # operations if False
+        # operations otherwise
 
-Example:
+A condition is a boolean variable or external constant, or an expression built with
+:func:`~eq1_pulse.builder.expr`: a comparison, or ``and_``/``or_``/``not_`` over conditions.
+Equality is spelled ``expr(a).eq(b)`` and ``expr(a).ne(b)``: ``==`` and ``!=`` compare the Python
+objects, so ``if_(expr(var("n")) == 0)`` is refused rather than read as a condition that is never
+true.
+
+On the wire an ``else`` is a field of the ``if``, and an ``elif`` is an ``if`` standing alone in
+the ``else`` of the one before:
+
+.. code-block:: json
+
+    {"if": {"cond": {"var": "state"}, "body": [...],
+            "else": [{"if": {"cond": {"var": "other"}, "body": [...], "else": [...]}}]}}
+
+Only the path taken takes time: a skipped body is not padded to the length of the other. A frame
+change inside a body happens only on the path it is written on.
+
+Example, active reset:
 
 .. code-block:: python
 
@@ -1251,27 +1268,81 @@ Example:
     )
 
     with if_("state"):
-        # Qubit was in |1>, apply correction
+        # Qubit was in |1>, flip it back
         play("qubit", square_pulse(duration="100ns", amplitude="50mV"))
     with else_():
-        # Qubit was in |0>, do nothing
-        pass
+        # Qubit was in |0>, wait as long
+        wait("qubit", duration="100ns")
+
+While Loops (``while_``)
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+Run a block while a condition holds, checked before each pass:
+
+.. code-block:: python
+
+    with while_(condition, axis="attempt", max_passes=3):
+        # operations
+
+``while_(True, ...)`` runs until a :func:`~eq1_pulse.builder.break_` leaves it. A ``while`` loop
+has no counter, so its axis name is required. In 1.0 every store inside a ``while`` folds it: its
+number of passes is known only at run time.
+
+``max_passes`` is a hard stop: the loop ends after that many passes, as if its condition had
+failed. It takes a literal, a parameter or an external constant. It gives a compiler a bound, for
+unrolling, padding and worst-case timing, and stops a program waiting forever on a condition that
+never fails. Without it the loop is unbounded, which is allowed: a compiler refuses the loop only
+where its target needs a bound.
+
+Example, repeat until success, at most three attempts:
+
+.. code-block:: python
+
+    var_decl("raw", "complex", unit="mV")
+    var_decl("ok", "bool")
+
+    with while_(True, axis="attempt", max_passes=3):
+        play("q1_drive", square_pulse(duration="40ns", amplitude="80mV"))
+        measure("q1_readout", result_var="raw", duration="1us", amplitude="30mV",
+                integration=demod_integration())
+        assign("ok", expr(var("raw")).real > 0.2)
+        with if_("ok"):
+            break_()
+
+Leaving a Loop (``break_``, ``continue_``)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``break_()`` leaves the innermost enclosing ``for_``, ``repeat`` or ``while_`` loop;
+``continue_()`` goes on to its next pass. Both are refused outside a loop, and directly inside an
+:func:`~eq1_pulse.builder.unrolled` loop, which is a Python loop: use Python's own ``break`` and
+``continue`` there. On the wire they are the bare tags ``"break"`` and ``"continue"``.
+
+A pass cut short stores nothing, so every store inside a loop that a ``break_`` or ``continue_``
+acts on must fold that loop. A ``break_`` in an inner loop doesn't affect the outer one.
 
 Storing Results
 ---------------
 
-The ``store()`` function saves measurement results:
+The ``store()`` function saves a variable's value as a result:
 
 .. code-block:: python
 
-    store(key, source, *, mode="last")
+    store(key, source, *, mode="last", fold=())
 
-Modes:
+Every loop enclosing the store is an axis of the result, outermost first, unless it is listed in
+``fold`` by its axis name. ``mode`` says how the folded loops are folded:
 
-* ``"last"`` - store the last value (default)
-* ``"average"`` - accumulate average
-* ``"count"`` - count occurrences
-* ``"trace"`` - store all values
+* ``"last"`` - the last value (default)
+* ``"average"`` - the mean
+* ``"count"`` - the number of true values
+* ``"trace"`` - an array variable a ``trace`` writes, every bin kept, the folded loops averaged
+
+``"average"`` and ``"count"`` need something to fold. A loop whose length is known only at run
+time must be folded, and so must a ``while`` loop and a loop a ``break_`` or ``continue_`` may
+leave early. A folded mean is over the passes that actually stored, not over the nominal count.
+
+One key may be stored on both paths of an ``if_``/``else_``: under a loop that is an axis, a key
+must be stored on every path, since a pass that doesn't store it would leave its slot unfilled.
 
 Example:
 

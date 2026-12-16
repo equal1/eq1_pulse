@@ -1,0 +1,52 @@
+{
+  "error": "linear combination of records",
+  "document": {
+    "eq1_pulse": "1.0",
+    "channels": {},
+    "body": [
+      {
+        "var_decl": {
+          "dtype": "complex",
+          "unit": "mV",
+          "name": "a"
+        }
+      },
+      {
+        "var_decl": {
+          "dtype": "complex",
+          "unit": "mV",
+          "name": "b"
+        }
+      },
+      {
+        "var_decl": {
+          "dtype": "bool",
+          "name": "s"
+        }
+      },
+      {
+        "discriminate": {
+          "target": "s",
+          "source": {
+            "binary_op": {
+              "op": "*",
+              "lhs": {
+                "symbol": {
+                  "var": "a"
+                }
+              },
+              "rhs": {
+                "symbol": {
+                  "var": "b"
+                }
+              }
+            }
+          },
+          "threshold": {
+            "mV": 0.1
+          }
+        }
+      }
+    ]
+  }
+}

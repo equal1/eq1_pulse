@@ -55,9 +55,9 @@ as a question rather than a defect.
 ```python
 @classmethod
 def __get_pydantic_json_schema__(cls, core_schema: CoreSchema, handler: GetJsonSchemaHandler) -> JsonSchemaValue:
-    json_schema = handler(core_schema)              # the default schema
+    json_schema = handler(core_schema)  # the default schema
     target = handler.resolve_ref_schema(json_schema)  # the $defs entry, not the {"$ref": …} wrapper
-    ...                                             # mutate target in place
+    ...  # mutate target in place
     return json_schema
 ```
 
