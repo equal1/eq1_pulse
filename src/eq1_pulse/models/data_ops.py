@@ -25,6 +25,7 @@ from .basic_types import (
     dimension_unit_tag_map,
 )
 from .complex import complex_from_tuple
+from .folding import check_fold
 from .identifier_str import ExternalSymbolStr, IdentifierStr
 from .pulse_types import PulseType
 from .reference_types import VarName
@@ -200,8 +201,7 @@ class VariableDecl(SymbolDeclBase):
     """Names for the variable's own axes, one per entry of :attr:`shape`.
 
     A stored array variable's axes follow the loop axes of its result, so they need names: required
-    when an array variable is stored, except for a one-axis variable a ``trace`` writes, whose axis
-    is ``bin`` by default.
+    when an array variable is stored.
     """
 
     def __init__(self, name: str, **data):
@@ -377,20 +377,18 @@ class Discriminate(DataOpBase):
 
 
 class StoreMode(StrEnum):
-    """How a store folds the axes it lists in ``fold``.
+    """How a store folds the loops it lists in ``fold``: into the last value, the mean, or the number of true values.
 
-    ``last``, ``average`` and ``count`` fold the listed loops into the last value, the mean, or the
-    number of true values. ``trace`` stores an array variable a ``trace`` operation wrote, keeping
-    every bin, and averages the listed loops.
+    A mode is given exactly when ``fold`` names a loop. With nothing folded, every enclosing loop is
+    an axis and each pass fills its own slot, so there is nothing for a mode to say.
     """
 
     Last = "last"
     Average = "average"
     Count = "count"
-    Trace = "trace"
 
 
-type StoreModeLiteral = Literal["last", "average", "count", "trace"]
+type StoreModeLiteral = Literal["last", "average", "count"]
 type StoreModeLike = StoreMode | StoreModeLiteral
 
 
@@ -398,8 +396,9 @@ class Store(DataOpBase):
     """Store a variable's value into a result, for retrieval after the program completes.
 
     Every loop enclosing the store is an axis of the result -- named by the loop's axis name,
-    outermost first -- unless the store lists it in :attr:`fold`; nothing is folded implicitly. A
-    stored array variable's own axes follow, named by its declaration. The result's shape is
+    outermost first -- unless the store lists it in :attr:`fold`; nothing is folded implicitly, and
+    :attr:`mode` says how the folded loops are folded, given exactly when something is. A stored
+    array variable's own axes follow, named by its declaration. The result's shape is
     therefore the program's to declare and the compiler's to work out; a store has no shape field.
     The document validates the rules that involve the enclosing program (see
     :mod:`~.results`): fold names must name enclosing loops, one key stored on several paths must
@@ -412,8 +411,9 @@ class Store(DataOpBase):
     """The key to identify the stored data: the result stream it is written to."""
     source: VarName
     """The source variable to store."""
-    mode: StoreMode = StoreMode.Last
-    """How the folded axes are folded: ``last`` (the default), ``average``, ``count``, or ``trace``."""
+    mode: StoreMode | None = None
+    """How the loops in :attr:`fold` are folded: ``last``, ``average`` or ``count``. Given exactly
+    when :attr:`fold` names a loop."""
     fold: list[IdentifierStr] = Field(default_factory=list)
     """The axis names of the enclosing loops to fold, by :attr:`mode`. Every other loop is an axis."""
 
@@ -425,15 +425,14 @@ class Store(DataOpBase):
             *,
             key: str,
             source: VariableRefLike,
-            mode: StoreModeLike = StoreMode.Last,
+            mode: StoreModeLike | None = None,
             fold: list[str] | None = None,
             **data,
         ): ...
 
     @model_validator(mode="after")
     def _validate_fold(self) -> Self:
-        if len(set(self.fold)) != len(self.fold):
-            raise ValueError(f"store {self.key!r}: 'fold' names an axis twice: {self.fold}")
+        check_fold("store", self.key, self.mode, self.fold)
         return self
 
 

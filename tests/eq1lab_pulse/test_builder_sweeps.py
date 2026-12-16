@@ -61,7 +61,7 @@ class TestWorkedExamples:
             with for_("v", sweep("vg")):
                 play("gate", step_pulse(duration="40ns", amplitude=expr(var("v")) * ext("gate.gain")))
                 record("readout", "iq", duration="1us", integration=full_integration())
-                store("scan", "iq", mode="average")
+                store("scan", "iq")
 
         ops = _ops(seq)
         assert ops[0] == {"sweep_decl": {"name": "vg", "dtype": "float", "unit": "mV"}}
@@ -83,7 +83,7 @@ class TestWorkedExamples:
             with for_("i", indices(len_(sweep("t_pi")))):
                 play("q0_drive", square_pulse(duration=sweep("t_pi")[var("i")], amplitude="100mV"))
                 record("q0_readout", "iq", duration="1us", integration=full_integration())
-                store("rabi", "iq", mode="average")
+                store("rabi", "iq")
 
         ops = _ops(seq)
         assert ops[1] == {

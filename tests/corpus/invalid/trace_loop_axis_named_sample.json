@@ -1,0 +1,30 @@
+{
+  "error": "an enclosing loop's axis is named 'sample'",
+  "document": {
+    "eq1_pulse": "1.0",
+    "channels": {
+      "ro": {
+        "direction": "in"
+      }
+    },
+    "body": [
+      {
+        "repeat": {
+          "count": 10,
+          "var": "sample",
+          "body": [
+            {
+              "trace": {
+                "channel": "ro",
+                "key": "adc",
+                "duration": {
+                  "us": 1
+                }
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

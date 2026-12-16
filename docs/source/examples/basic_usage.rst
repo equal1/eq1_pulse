@@ -464,13 +464,12 @@ Store measurement results to a named stream:
             store("sweep_data", "result")
 
 Every loop enclosing a ``store`` is an axis of its result -- here ``i``, 50 values -- unless the
-store lists it in ``fold``; nothing is folded implicitly. ``mode`` says how the folded loops are
-folded:
+store lists it in ``fold``; nothing is folded implicitly. When ``fold`` names a loop, ``mode`` says
+how the folded loops are folded, and it is given only then:
 
-* ``"last"`` (the default) - the last value
+* ``"last"`` - the last value
 * ``"average"`` - the mean, as for averaging over shots: ``store("iq", "result", mode="average", fold=["shot"])``
 * ``"count"`` - the number of true values
-* ``"trace"`` - an array a ``trace`` writes, every bin kept, the folded loops averaged
 
 A ``repeat`` loop is named by its counter, ``repeat(1000, var="shot")``, so that it can be folded or
 kept as an axis of single-shot results.

@@ -1,0 +1,34 @@
+{
+  "error": "is written by both a store and a trace",
+  "document": {
+    "eq1_pulse": "1.0",
+    "channels": {
+      "ro": {
+        "direction": "in"
+      }
+    },
+    "body": [
+      {
+        "var_decl": {
+          "dtype": "bool",
+          "name": "s"
+        }
+      },
+      {
+        "trace": {
+          "channel": "ro",
+          "key": "adc",
+          "duration": {
+            "us": 1
+          }
+        }
+      },
+      {
+        "store": {
+          "key": "adc",
+          "source": "s"
+        }
+      }
+    ]
+  }
+}

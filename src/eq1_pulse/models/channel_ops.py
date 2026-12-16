@@ -7,14 +7,18 @@ and recording data.
 
 from __future__ import annotations
 
+from enum import StrEnum
 from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal, Self, overload
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
 
 from .base_models import LeanModel
 from .basic_types import Duration, Frequency, Magnitude, OpBase, OperationDiscriminator, Phase
+from .folding import check_fold
+from .identifier_str import IdentifierStr
 from .pulse_types import PulseType
-from .reference_types import ChannelRef, ChannelTarget, PulseRef, VariableRef, VarName
+from .reference_types import ChannelRef, ChannelTarget, PulseRef, VarName
+from .schema_marks import resource
 
 if TYPE_CHECKING:
     from .basic_types import DurationLike, FrequencyLike, MagnitudeLike, PhaseLike
@@ -35,6 +39,9 @@ __all__ = (
     "ShiftFrequency",
     "ShiftPhase",
     "Trace",
+    "TraceDType",
+    "TraceMode",
+    "TraceUnit",
     "Wait",
     "WaitForTrigger",
 )
@@ -311,37 +318,65 @@ class Record(ChannelOpBase):
         ): ...
 
 
+class TraceMode(StrEnum):
+    """How a trace folds the loops it lists in ``fold``: into the last trace, or the mean trace.
+
+    As for :class:`~.data_ops.StoreMode`, a mode is given exactly when ``fold`` names a loop. A
+    trace's samples are voltages, so there is no ``count``.
+    """
+
+    Last = "last"
+    Average = "average"
+
+
+type TraceModeLiteral = Literal["last", "average"]
+type TraceModeLike = TraceMode | TraceModeLiteral
+
+type TraceDType = Literal["float", "complex"]
+"""A trace's value type: ``float`` from a channel with one input, ``complex`` from one with two (I + jQ)."""
+
+type TraceUnit = Literal["V", "mV"]
+"""A trace's unit: a voltage."""
+
+
 class Trace(ChannelOpBase):
-    """Acquire trace data from the channel with integration.
+    """Capture the raw samples of a channel's input, straight into a result.
 
-    Similar to :class:`Record`, but the result is saved into an array variable,
-    and it essentially a repeated, continuous record operation.
+    A trace writes the result :attr:`key` directly, with no variable in between: no register holds a
+    raw trace, so nothing in the program can read one. The result's axes are the enclosing loops
+    that aren't folded, then ``sample``. The coordinates of ``sample`` are the sample times,
+    measured from the start of the trace on the channel's timeline. The target sets the sample
+    period, and so the number of samples, and reports the coordinates with the result: they carry
+    the time of flight and any offset at which the target opens its window.
 
-    The duration is the total time of the trace, the number of records
-    is determined by the length of the array variable.
+    Each sample is a voltage in :attr:`unit`: the consumer converts the hardware's own units and
+    records the scale factor. A ``float`` trace reads a channel with one input, a ``complex`` trace
+    a channel with two, as I + jQ; a target refuses a channel that doesn't match.
 
-    The integration type can be "full", "demod", or :obj:`None`. Full and demod integration behave
-    as in :class:`Record`, applied per-sample. :obj:`None` applies no integration or demodulation at
-    all, keeping the raw ADC samples -- this is the mode used for ``time_of_flight`` calibration and
-    other debug measurements of the unprocessed readout signal.
-
-    Further processing may be applied to the result, such as projection to real/imaginary parts,
-    see :class:`Discriminate`.
+    :attr:`mode` and :attr:`fold` follow :class:`~.data_ops.Store`'s rules, and every trace of one key
+    is the same operation, apart from where it sits (see :mod:`~.results`).
     """
 
     _channel_use_: ClassVar[Literal["out", "in"] | None] = "in"
 
     op_type: Literal["trace"] = "trace"
     """The type discriminator, always "trace"."""
-    var: VarName
-    """The array variable to store the trace data."""
+    key: Annotated[str, resource("stream")]
+    """The result the samples are written to."""
     duration: Duration | ValueRef
-    """The total duration of the trace acquisition."""
-    integration: FullIntegration | DemodIntegration | None = None
-    """The integration method to use. :obj:`None` means raw ADC samples, with no integration or
-    demodulation applied -- see the class docstring."""
+    """The length of the acquisition window."""
     time_of_flight: Duration | ValueRef | None = None
-    """Optional delay before starting acquisition."""
+    """The delay from the start of the trace to the opening of its window; :obj:`None` applies the
+    channel's configured time of flight."""
+    dtype: TraceDType = "float"
+    """``float`` (the default) or ``complex``."""
+    unit: TraceUnit = "V"
+    """The voltage unit of the samples: ``V`` (the default) or ``mV``."""
+    mode: TraceMode | None = None
+    """How the loops in :attr:`fold` are folded: ``last`` or ``average``. Given exactly when
+    :attr:`fold` names a loop."""
+    fold: list[IdentifierStr] = Field(default_factory=list)
+    """The axis names of the enclosing loops to fold, by :attr:`mode`. Every other loop is an axis."""
 
     if TYPE_CHECKING:
 
@@ -350,12 +385,20 @@ class Trace(ChannelOpBase):
             /,
             channel: ChannelRefLike,
             *,
-            var: VariableRef | str,
+            key: str,
             duration: DurationLike | ValueRefLike,
-            integration: FullIntegration | DemodIntegration | None = None,
             time_of_flight: DurationLike | ValueRefLike | None = None,
+            dtype: TraceDType = "float",
+            unit: TraceUnit = "V",
+            mode: TraceModeLike | None = None,
+            fold: list[str] | None = None,
             **data,
         ): ...
+
+    @model_validator(mode="after")
+    def _validate_fold(self) -> Self:
+        check_fold("trace", self.key, self.mode, self.fold)
+        return self
 
 
 class CompensateDC(ChannelsOpBase):

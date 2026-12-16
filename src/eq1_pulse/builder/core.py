@@ -54,6 +54,9 @@ from ..models.channel_ops import (
     ShiftFrequency,
     ShiftPhase,
     Trace,
+    TraceDType,
+    TraceModeLike,
+    TraceUnit,
     Wait,
     WaitForTrigger,
 )
@@ -935,8 +938,7 @@ def var_decl(
     :param shape: Optional shape for array variables (e.g., (10,) for 1D array)
     :param unit: Optional unit string (e.g., "mV", "ns", "GHz") for the variable
     :param axes: Names for the variable's own axes, one per entry of *shape*. A stored array
-        variable's axes follow the loop axes of its result, so storing one needs them, except a
-        one-axis variable a :func:`trace` writes, whose axis is ``bin`` by default
+        variable's axes follow the loop axes of its result, so storing one needs them
 
     Examples
 
@@ -1545,54 +1547,61 @@ def record(
 
 def trace(
     channel: ChannelRefLike,
-    var: str | VariableRefLike,
+    key: str,
     *,
     duration: DurationLike | SymbolRefLike | ExprLike,
-    integration: FullIntegration | DemodIntegration | None = None,
     time_of_flight: DurationLike | SymbolRefLike | ExprLike | None = None,
+    dtype: TraceDType = "float",
+    unit: TraceUnit = "V",
+    mode: TraceModeLike | None = None,
+    fold: list[str] | tuple[str, ...] = (),
 ) -> None:
-    """Acquire a full trace from a channel: a repeated, continuous :func:`record`.
+    """Capture the raw samples of a channel's input, straight into the result *key*.
 
-    Unlike ``record()``, the result is array-valued -- one entry per sample of the acquisition
-    window, rather than a single accumulated value -- so ``var`` must have been declared with a
-    ``shape`` (see :func:`var_decl`) sized to hold it.
+    No variable is involved: nothing in the program can read a raw trace. The result's axes are the
+    enclosing loops not in *fold*, then ``sample``, whose coordinates the target reports: the sample
+    times, measured from the start of the trace, so they carry the time of flight and the sample
+    period. As with :func:`store`, *mode* says how the folded loops are folded, and is given exactly
+    when *fold* names one.
 
-    With no ``integration`` (the default), every sample is kept as-is: this is the raw ADC trace,
-    used to inspect the unprocessed readout signal, e.g. to calibrate ``time_of_flight`` or for
-    other debug measurements. Passing :func:`full_integration` or :func:`demod_integration` applies
-    that integration per-sample instead, same as ``record()`` would over each sample individually.
-
-    :param channel: Channel to acquire the trace from
-    :param var: Array variable to store the trace into (declared with a matching ``shape``)
-    :param duration: Total duration of the trace acquisition, or a variable/external reference
-    :param integration: Integration to apply per-sample, or :obj:`None` (default) for the raw,
-        unintegrated ADC trace
-    :param time_of_flight: Optional delay before starting acquisition, or a variable/external
-        reference
+    :param channel: The channel whose input is traced
+    :param key: The result the samples are written to
+    :param duration: The length of the acquisition window, or a variable/external reference
+    :param time_of_flight: The delay from the start of the trace to the opening of its window, or a
+        variable/external reference; :obj:`None` (the default) applies the channel's configured
+        time of flight
+    :param dtype: ``"float"`` (the default) for a channel with one input, ``"complex"`` for one
+        with two (I + jQ)
+    :param unit: The voltage unit of the samples: ``"V"`` (the default) or ``"mV"``
+    :param mode: How the loops in *fold* are folded: ``"last"`` or ``"average"``
+    :param fold: Axis names of enclosing loops to fold; every other enclosing loop is an axis
 
     Examples
 
     .. code-block:: python
 
-        from eq1_pulse.builder import build_sequence, trace, var_decl
+        from eq1_pulse.builder import *
 
-        # Capture the raw readout signal to calibrate time_of_flight
-        var_decl("raw_trace", "complex", shape=(1000,), unit="mV")
-        with build_sequence() as seq:
-            trace("readout", "raw_trace", duration="1us")
+        # Time-of-flight calibration: the mean raw trace over 500 shots
+        with build_document():
+            with repeat(500, var="shot"):
+                play("readout_drive", square_pulse(duration="1us", amplitude="50mV"))
+                trace("readout", "adc", duration="1us", time_of_flight="0ns", mode="average", fold=["shot"])
+                wait("readout_drive", duration="1us")
     """
-    # Validate variable reference
-    validated_var = _validate_variable_ref(var)
     channel = as_channel_ref(channel)
     validated_duration = _coerce_or_ref(duration, coerce=as_duration, param_name="duration", context="trace()")
     validated_tof = _coerce_or_ref(time_of_flight, coerce=as_duration, param_name="time_of_flight", context="trace()")
 
     op = Trace(
         channel=channel,
-        var=validated_var,
+        key=key,
         duration=validated_duration,  # type: ignore[arg-type]
-        integration=integration,
         time_of_flight=validated_tof,  # type: ignore[arg-type]
+        dtype=dtype,
+        unit=unit,
+        mode=mode,  # type: ignore[arg-type]
+        fold=list(fold),
     )
 
     context = _current_context("trace()")
@@ -1742,7 +1751,7 @@ def store(
     key: str,
     source: str | VariableRefLike,
     *,
-    mode: StoreMode | StoreModeLiteral = "last",
+    mode: StoreMode | StoreModeLiteral | None = None,
     fold: list[str] | tuple[str, ...] = (),
 ) -> None:
     """Store a variable value for later retrieval.
@@ -1750,13 +1759,13 @@ def store(
     This operation stores the value of a variable to persistent storage for analysis after the
     pulse program completes. Every loop enclosing the store is an axis of the result -- named by the
     loop's axis name, outermost first -- unless it is listed in *fold*; nothing is folded
-    implicitly. *mode* says how the folded loops are folded.
+    implicitly. *mode* says how the folded loops are folded, and is given exactly when *fold* names
+    one: with nothing folded, each pass fills its own slot.
 
     :param key: Storage key for retrieving the data: the result's name
     :param source: Source variable to store
-    :param mode: How the loops in *fold* are folded: ``"last"`` (the default), ``"average"``,
-        ``"count"`` (of true values), or ``"trace"`` -- an array a :func:`trace` writes, every bin
-        kept, the folded loops averaged. ``"average"`` and ``"count"`` need something to fold
+    :param mode: How the loops in *fold* are folded: ``"last"``, ``"average"`` or ``"count"`` (of
+        true values). Required when *fold* names a loop, and refused when it names none
     :param fold: Axis names of enclosing loops to fold; every other enclosing loop is an axis
 
     Examples

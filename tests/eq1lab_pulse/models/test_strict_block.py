@@ -100,7 +100,7 @@ class TestTransparent:
                 store("p", "s")
 
     def test_two_stores_of_one_key_are_still_one_pass(self):
-        with pytest.raises(ValueError, match=re.escape("store 'p' is stored twice in one pass of its axes")):
+        with pytest.raises(ValueError, match=re.escape("store 'p' is written twice in one pass of its axes")):
             with build_document():
                 var_decl("s", "bool")
                 with repeat(10, var="shot"):

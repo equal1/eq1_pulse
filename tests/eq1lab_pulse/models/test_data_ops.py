@@ -16,7 +16,6 @@ from eq1_pulse.models.data_ops import (
     ParameterDecl,
     PulseDecl,
     Store,
-    StoreMode,
     SymbolValue,
     ValueLimits,
     VariableDecl,
@@ -58,7 +57,7 @@ def discriminate() -> Discriminate:
 
 @pytest.fixture
 def store() -> Store:
-    return Store(key="test_key", source=VariableRef("data"), mode=StoreMode.Last)
+    return Store(key="test_key", source=VariableRef("data"))
 
 
 @pytest.fixture
@@ -145,7 +144,7 @@ def test_discriminate_threshold_accepts_expression():
 def test_store_creation(store: Store):
     assert store.key == "test_key"
     assert store.source.var == "data"
-    assert store.mode == StoreMode.Last
+    assert store.mode is None
 
 
 def test_assign_creation(assign: Assign):
@@ -337,7 +336,7 @@ def test_parameter_decl_limits_elided_when_none():
             lambda: Discriminate(target=VariableRef("result"), source=VariableRef("data"), threshold={"mV": 500}),
             id="discriminate",
         ),
-        pytest.param(lambda: Store(key="test", source=VariableRef("data"), mode=StoreMode.Last), id="store"),
+        pytest.param(lambda: Store(key="test", source=VariableRef("data")), id="store"),
         pytest.param(lambda: Assign(target=VariableRef("count"), value=0), id="assign"),
     ],
 )

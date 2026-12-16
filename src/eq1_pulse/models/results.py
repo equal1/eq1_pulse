@@ -1,21 +1,24 @@
 """The result rules a whole program has to satisfy, checked by :class:`~.document.Document`.
 
-A :class:`~.data_ops.Store` checks what it can see by itself. What involves the program around it
-is checked here, by walking the body once:
+A :class:`~.data_ops.Store` and a :class:`~.channel_ops.Trace` each check what they can see by
+themselves, such as a ``mode`` given exactly when ``fold`` names a loop. What involves the program
+around them is checked here, by walking the body once. Both write a result, and the rules below
+say "store" for either:
 
 - **Every loop is an axis.** Each loop enclosing a store -- a ``repeat``, a ``for``, a ``while``,
   an ``unrolled`` -- is an axis of its result unless the store lists it in ``fold``. Axis names along a
   store's enclosing loops are unique, and an explicit axis name may equal a variable's name only
   when it is that loop's own variable.
-- **Folding** names enclosing loops only, and ``average`` or ``count`` needs something to fold. A
-  buffered loop's length must be known before the run: a loop whose length is a run-time variable
-  must be folded, and so must a ``while`` and a loop a ``break`` or ``continue`` may leave early. A
-  folded ``average`` is the mean over the passes that stored, not over the nominal count.
-- **Arrays.** A stored array variable's axes come after the loop axes and must be named
-  (``var_decl(..., axes=...)``), except a one-axis variable a ``trace`` writes (``bin``). Mode
-  ``trace`` stores an array a ``trace`` operation writes.
+- **Folding** names enclosing loops only. A buffered loop's length must be known before the run: a
+  loop whose length is a run-time variable must be folded, and so must a ``while`` and a loop a
+  ``break`` or ``continue`` may leave early. A folded ``average`` is the mean over the passes that
+  stored, not over the nominal count.
+- **Own axes.** A stored array variable's axes come after the loop axes and must be named
+  (``var_decl(..., axes=...)``). A trace's own axis is ``sample``, which no enclosing loop's axis
+  may be named.
 - **One key, several paths.** Every store of one key has the same mode, folds and source shape,
-  and so the same axes. Under a buffered axis, a store on a path not always taken is refused --
+  and so the same axes; every trace of one key is the same operation; and no key is both stored
+  and traced. Under a buffered axis, a store on a path not always taken is refused --
   there is no fill value, unless every branch of that conditional stores it (an ``if`` and its
   ``else``) -- and two stores of the key in one pass are refused unless they are on exclusive
   paths: an ``if`` and its ``else``, or different bodies of one ``unrolled``. In an ``unrolled``, a key stored in every
@@ -42,7 +45,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import BaseModel, RootModel
 
 from .channel_ops import Trace
-from .data_ops import ParameterDecl, Store, StoreMode, VariableDecl
+from .data_ops import ParameterDecl, Store, VariableDecl
 from .expressions import SweepExpr
 from .program_checks import leaves_early
 from .reference_types import VariableRef
@@ -54,8 +57,8 @@ if TYPE_CHECKING:
 
 __all__ = ("check_results",)
 
-TRACE_AXIS = "bin"
-"""The default name of the axis of a one-axis variable a ``trace`` writes."""
+SAMPLE_AXIS = "sample"
+"""The name of a trace's own axis, after the loop axes."""
 
 
 @dataclass(frozen=True)
@@ -72,9 +75,9 @@ class _Loop:
 
 @dataclass(frozen=True)
 class _Site:
-    """A store, with the loops and branches around it."""
+    """A store or a trace, with the loops and branches around it."""
 
-    store: Store
+    op: Store | Trace
     loops: tuple[_Loop, ...]
     branches: tuple[tuple[int, int, int], ...]
     """``(node, branch index, loop depth)`` for every conditional body (0 the ``if``, 1 the ``else``)
@@ -86,7 +89,6 @@ class _Program:
     variables: dict[str, VariableDecl] = field(default_factory=dict)
     parameters: set[str] = field(default_factory=set)
     loop_vars: set[str] = field(default_factory=set)
-    traced: set[str] = field(default_factory=set)
     sweeps: list[str] = field(default_factory=list)
     sites: list[_Site] = field(default_factory=list)
     fixed: set[int] = field(default_factory=set)
@@ -147,9 +149,7 @@ def _walk(
             program.sweeps.append(item.name)
         elif isinstance(item, SweepGroup):
             program.sweeps.extend(spec.name for spec in item.sweeps)
-        elif isinstance(item, Trace):
-            program.traced.add(item.var.var)
-        elif isinstance(item, Store):
+        elif isinstance(item, Store | Trace):
             program.sites.append(_Site(item, loops, branches))
         elif isinstance(item, Repetition):
             own = _names(item.var)
@@ -205,25 +205,23 @@ def _enter(loop: _Loop, loops: tuple[_Loop, ...], program: _Program) -> tuple[_L
     return (*loops, loop)
 
 
-def _array_axes(site: _Site, program: _Program) -> tuple[str, ...]:
-    """The stored variable's own axes, after the checks on arrays and traces."""
-    store = site.store
-    name = store.source.var
-    decl = program.variables.get(name)
-    shape = decl.shape if decl is not None else None
-    traced = name in program.traced
+def _name(site: _Site) -> str:
+    return f"{site.op.op_type} {site.op.key!r}"
 
-    if store.mode is StoreMode.Trace and (not traced or not shape):
-        raise ValueError(f"store {store.key!r}: mode 'trace' stores an array variable a trace operation writes")
-    if not shape:
+
+def _own_axes(site: _Site, program: _Program) -> tuple[str, ...]:
+    """The result's own axes, after the loop axes: a stored array variable's, or a trace's ``sample``."""
+    op = site.op
+    if isinstance(op, Trace):
+        return (SAMPLE_AXIS,)
+    name = op.source.var
+    decl = program.variables.get(name)
+    if decl is None or not decl.shape:
         return ()
-    assert decl is not None
     if decl.axes is not None:
         return decl.axes
-    if traced and len(shape) == 1:
-        return (TRACE_AXIS,)
     raise ValueError(
-        f"store {store.key!r}: the array variable {name!r} is stored, so its axes need names: "
+        f"store {op.key!r}: the array variable {name!r} is stored, so its axes need names: "
         f"var_decl({name!r}, ..., axes=(...))"
     )
 
@@ -233,23 +231,18 @@ def _axes(site: _Site, single_body_unrolled: set[tuple[str, int]]) -> tuple[_Loo
     return tuple(
         loop
         for loop in site.loops
-        if loop.axis not in site.store.fold and (site.store.key, loop.node) not in single_body_unrolled
+        if loop.axis not in site.op.fold and (site.op.key, loop.node) not in single_body_unrolled
     )
 
 
 def _check_sites(program: _Program, unrolled_bodies: dict[int, int], conditional_branches: dict[int, int]) -> None:
     by_key: dict[str, list[_Site]] = {}
     for site in program.sites:
-        if site.store.mode in (StoreMode.Average, StoreMode.Count) and not site.store.fold:
-            raise ValueError(
-                f"store {site.store.key!r}: mode {site.store.mode.value!r} folds the loops listed in 'fold', "
-                "and none is listed"
-            )
         enclosing = {loop.axis for loop in site.loops}
-        unknown = [name for name in site.store.fold if name not in enclosing]
+        unknown = [name for name in site.op.fold if name not in enclosing]
         if unknown:
-            raise ValueError(f"store {site.store.key!r}: 'fold' names {unknown}, which no enclosing loop is")
-        by_key.setdefault(site.store.key, []).append(site)
+            raise ValueError(f"{_name(site)}: 'fold' names {unknown}, which no enclosing loop is")
+        by_key.setdefault(site.op.key, []).append(site)
 
     # Which unrolled loops each key is stored in every body of, exactly one body of, or neither.
     single_body_unrolled: set[tuple[str, int]] = set()
@@ -266,31 +259,41 @@ def _check_sites(program: _Program, unrolled_bodies: dict[int, int], conditional
                 single_body_unrolled.add((key, node))
                 continue
             raise ValueError(
-                f"store {key!r} is in {len(stored)} of an unrolled loop's {unrolled_bodies[node]} bodies: "
-                "store a key in every body, giving it the axis, or in exactly one"
+                f"{_name(sites[0])} is in {len(stored)} of an unrolled loop's {unrolled_bodies[node]} bodies: "
+                "write a key in every body, giving it the axis, or in exactly one"
             )
 
     for key, sites in by_key.items():
-        shapes = []
+        shapes: list[tuple[object, ...]] = []
         for site in sites:
             axes = _axes(site, single_body_unrolled)
             for loop in axes:
                 if loop.must_fold is not None:
                     raise ValueError(
-                        f"store {key!r}: loop {loop.axis!r} {loop.must_fold}, "
+                        f"{_name(site)}: loop {loop.axis!r} {loop.must_fold}, "
                         f"so it can't be an axis: fold it (fold=[{loop.axis!r}])"
                     )
-            shapes.append(
-                (
-                    site.store.mode,
-                    frozenset(site.store.fold),
-                    tuple(loop.axis for loop in axes),
-                    _array_axes(site, program),
-                )
-            )
+            loop_axes = tuple(loop.axis for loop in axes)
+            if isinstance(site.op, Trace):
+                if SAMPLE_AXIS in loop_axes:
+                    raise ValueError(
+                        f"{_name(site)}: an enclosing loop's axis is named {SAMPLE_AXIS!r}, the name of the "
+                        "trace's own axis: give the loop another 'axis'"
+                    )
+                shapes.append(("trace", site.op, loop_axes))
+            else:
+                shapes.append(("store", site.op.mode, frozenset(site.op.fold), loop_axes, _own_axes(site, program)))
         for (first, first_shape), (second, second_shape) in _pairs(list(zip(sites, shapes, strict=True))):
-            if first_shape != second_shape and not _split(first, second, program.fixed):
-                raise ValueError(f"store {key!r} is stored with different modes, folds or axes")
+            if first_shape == second_shape or _split(first, second, program.fixed):
+                continue
+            if first_shape[0] != second_shape[0]:
+                raise ValueError(f"key {key!r} is written by both a store and a trace")
+            if first_shape[0] == "trace":
+                raise ValueError(
+                    f"trace {key!r} is traced by different operations or under different axes: every trace of "
+                    "one key is the same operation, apart from where it sits"
+                )
+            raise ValueError(f"store {key!r} is stored with different modes, folds or axes")
 
         # A slot of a buffered axis is filled once per pass. Below a folded loop that lies inside
         # every buffered one, a slot instead collects the passes that stored -- any number of them.
@@ -308,13 +311,13 @@ def _check_sites(program: _Program, unrolled_bodies: dict[int, int], conditional
                     continue
                 if fold_depth is None or depth <= fold_depth:
                     raise ValueError(
-                        f"store {key!r} is on a path not always taken, under a buffered axis: a pass that "
-                        "doesn't store it would leave its slot unfilled. Fold the axis, or store it on every path"
+                        f"{_name(site)} is on a path not always taken, under a buffered axis: a pass that "
+                        "doesn't write it would leave its slot unfilled. Fold the axis, or write it on every path"
                     )
         once = [site for site in buffered if _fold_depth(site, single_body_unrolled) is None]
         for first, second in _pairs(once):
             if not _exclusive(first, second):
-                raise ValueError(f"store {key!r} is stored twice in one pass of its axes")
+                raise ValueError(f"{_name(first)} is written twice in one pass of its axes")
 
 
 def _fold_depth(site: _Site, single_body_unrolled: set[tuple[str, int]]) -> int | None:
@@ -322,7 +325,7 @@ def _fold_depth(site: _Site, single_body_unrolled: set[tuple[str, int]]) -> int 
     buffered = {loop.node for loop in _axes(site, single_body_unrolled)}
     last_buffered = max((index for index, loop in enumerate(site.loops) if loop.node in buffered), default=-1)
     for index, loop in enumerate(site.loops):
-        if index > last_buffered and loop.axis in site.store.fold:
+        if index > last_buffered and loop.axis in site.op.fold:
             return index
     return None
 

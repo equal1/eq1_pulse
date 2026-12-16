@@ -1,0 +1,45 @@
+{
+  "error": "path not always taken",
+  "document": {
+    "eq1_pulse": "1.0",
+    "channels": {
+      "ro": {
+        "direction": "in"
+      }
+    },
+    "body": [
+      {
+        "var_decl": {
+          "dtype": "bool",
+          "name": "s"
+        }
+      },
+      {
+        "repeat": {
+          "count": 10,
+          "var": "shot",
+          "body": [
+            {
+              "if": {
+                "cond": {
+                  "var": "s"
+                },
+                "body": [
+                  {
+                    "trace": {
+                      "channel": "ro",
+                      "key": "adc",
+                      "duration": {
+                        "us": 1
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

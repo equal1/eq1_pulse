@@ -265,7 +265,7 @@ class TestDataOperations:
         with experimental.build_schedule() as sched:
             experimental.var_decl("result", "complex", unit="mV")
             experimental.var_decl("stored", "complex", unit="mV")
-            experimental.store("stored", "result", mode="last")
+            experimental.store("stored", "result")
 
         assert len(sched.items) == 3
         assert isinstance(sched.items[2].op, Store)
@@ -281,7 +281,7 @@ class TestDataOperations:
 
             # Store positioned after the pulse
             store_token = experimental.store(
-                "stored", "result", mode="last", ref_op=token, ref_pt="end", rel_time="2us", op_name="store1"
+                "stored", "result", ref_op=token, ref_pt="end", rel_time="2us", op_name="store1"
             )
 
         assert len(sched.items) == 4
@@ -297,7 +297,7 @@ class TestDataOperations:
         with experimental.build_schedule():
             experimental.var_decl("result", "complex", unit="mV")
             experimental.var_decl("stored", "complex", unit="mV")
-            token = experimental.store("stored", "result", mode="last", op_name="my_store")
+            token = experimental.store("stored", "result", op_name="my_store")
 
         assert token is not None
         assert isinstance(token, OperationToken)

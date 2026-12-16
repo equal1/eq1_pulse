@@ -104,7 +104,7 @@ class TestLeavingLoops:
         _doc({"while": {"cond": {"var": "s"}, "axis": "attempt", "body": [_store(mode="count", fold=["attempt"])]}})
 
     def test_a_break_in_an_inner_loop_does_not_force_the_outer_fold(self) -> None:
-        inner = {"repeat": {"count": 3, "var": "j", "body": ["break", _store(fold=["j"])]}}
+        inner = {"repeat": {"count": 3, "var": "j", "body": ["break", _store(mode="last", fold=["j"])]}}
         _doc({"repeat": {"count": 10, "var": "i", "body": [inner]}})
 
     def test_a_loop_left_early_folded(self) -> None:

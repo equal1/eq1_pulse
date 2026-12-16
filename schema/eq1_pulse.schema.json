@@ -2686,7 +2686,7 @@
     },
     "Store": {
       "additionalProperties": false,
-      "description": "Store a variable's value into a result, for retrieval after the program completes.\n\nEvery loop enclosing the store is an axis of the result -- named by the loop's axis name,\noutermost first -- unless the store lists it in :attr:`fold`; nothing is folded implicitly. A\nstored array variable's own axes follow, named by its declaration. The result's shape is\ntherefore the program's to declare and the compiler's to work out; a store has no shape field.\nThe document validates the rules that involve the enclosing program (see\n:mod:`~.results`): fold names must name enclosing loops, one key stored on several paths must\nagree, a buffered axis may not leave a slot unfilled.",
+      "description": "Store a variable's value into a result, for retrieval after the program completes.\n\nEvery loop enclosing the store is an axis of the result -- named by the loop's axis name,\noutermost first -- unless the store lists it in :attr:`fold`; nothing is folded implicitly, and\n:attr:`mode` says how the folded loops are folded, given exactly when something is. A stored\narray variable's own axes follow, named by its declaration. The result's shape is\ntherefore the program's to declare and the compiler's to work out; a store has no shape field.\nThe document validates the rules that involve the enclosing program (see\n:mod:`~.results`): fold names must name enclosing loops, one key stored on several paths must\nagree, a buffered axis may not leave a slot unfilled.",
       "properties": {
         "store": {
           "additionalProperties": false,
@@ -2704,8 +2704,15 @@
               "x-eq1-resource": "stream"
             },
             "mode": {
-              "$ref": "#/$defs/StoreMode",
-              "default": "last"
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/StoreMode"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             },
             "source": {
               "$ref": "#/$defs/VarName"
@@ -2725,12 +2732,11 @@
       "type": "object"
     },
     "StoreMode": {
-      "description": "How a store folds the axes it lists in ``fold``.\n\n``last``, ``average`` and ``count`` fold the listed loops into the last value, the mean, or the\nnumber of true values. ``trace`` stores an array variable a ``trace`` operation wrote, keeping\nevery bin, and averages the listed loops.",
+      "description": "How a store folds the loops it lists in ``fold``: into the last value, the mean, or the number of true values.\n\nA mode is given exactly when ``fold`` names a loop. With nothing folded, every enclosing loop is\nan axis and each pass fills its own slot, so there is nothing for a mode to say.",
       "enum": [
         "last",
         "average",
-        "count",
-        "trace"
+        "count"
       ],
       "title": "StoreMode",
       "type": "string"
@@ -3047,7 +3053,7 @@
     },
     "Trace": {
       "additionalProperties": false,
-      "description": "Acquire trace data from the channel with integration.\n\nSimilar to :class:`Record`, but the result is saved into an array variable,\nand it essentially a repeated, continuous record operation.\n\nThe duration is the total time of the trace, the number of records\nis determined by the length of the array variable.\n\nThe integration type can be \"full\", \"demod\", or :obj:`None`. Full and demod integration behave\nas in :class:`Record`, applied per-sample. :obj:`None` applies no integration or demodulation at\nall, keeping the raw ADC samples -- this is the mode used for ``time_of_flight`` calibration and\nother debug measurements of the unprocessed readout signal.\n\nFurther processing may be applied to the result, such as projection to real/imaginary parts,\nsee :class:`Discriminate`.",
+      "description": "Capture the raw samples of a channel's input, straight into a result.\n\nA trace writes the result :attr:`key` directly, with no variable in between: no register holds a\nraw trace, so nothing in the program can read one. The result's axes are the enclosing loops\nthat aren't folded, then ``sample``. The coordinates of ``sample`` are the sample times,\nmeasured from the start of the trace on the channel's timeline. The target sets the sample\nperiod, and so the number of samples, and reports the coordinates with the result: they carry\nthe time of flight and any offset at which the target opens its window.\n\nEach sample is a voltage in :attr:`unit`: the consumer converts the hardware's own units and\nrecords the scale factor. A ``float`` trace reads a channel with one input, a ``complex`` trace\na channel with two, as I + jQ; a target refuses a channel that doesn't match.\n\n:attr:`mode` and :attr:`fold` follow :class:`~.data_ops.Store`'s rules, and every trace of one key\nis the same operation, apart from where it sits (see :mod:`~.results`).",
       "properties": {
         "trace": {
           "additionalProperties": false,
@@ -3056,6 +3062,10 @@
               "$ref": "#/$defs/ChannelTarget",
               "x-eq1-resource": "channel",
               "x-eq1-stage": "bind"
+            },
+            "dtype": {
+              "$ref": "#/$defs/TraceDType",
+              "default": "float"
             },
             "duration": {
               "anyOf": [
@@ -3070,20 +3080,28 @@
               "x-eq1-dimension": "time",
               "x-eq1-stage": "run"
             },
-            "integration": {
+            "fold": {
+              "items": {
+                "$ref": "#/$defs/IdentifierStr"
+              },
+              "title": "Fold",
+              "type": "array"
+            },
+            "key": {
+              "title": "Key",
+              "type": "string",
+              "x-eq1-resource": "stream"
+            },
+            "mode": {
               "anyOf": [
                 {
-                  "$ref": "#/$defs/FullIntegration"
-                },
-                {
-                  "$ref": "#/$defs/DemodIntegration"
+                  "$ref": "#/$defs/TraceMode"
                 },
                 {
                   "type": "null"
                 }
               ],
-              "default": null,
-              "title": "Integration"
+              "default": null
             },
             "time_of_flight": {
               "anyOf": [
@@ -3102,13 +3120,14 @@
               "x-eq1-dimension": "time",
               "x-eq1-stage": "run"
             },
-            "var": {
-              "$ref": "#/$defs/VarName"
+            "unit": {
+              "$ref": "#/$defs/TraceUnit",
+              "default": "V"
             }
           },
           "required": [
             "channel",
-            "var",
+            "key",
             "duration"
           ],
           "type": "object"
@@ -3119,6 +3138,29 @@
       ],
       "title": "Trace",
       "type": "object"
+    },
+    "TraceDType": {
+      "enum": [
+        "float",
+        "complex"
+      ],
+      "type": "string"
+    },
+    "TraceMode": {
+      "description": "How a trace folds the loops it lists in ``fold``: into the last trace, or the mean trace.\n\nAs for :class:`~.data_ops.StoreMode`, a mode is given exactly when ``fold`` names a loop. A\ntrace's samples are voltages, so there is no ``count``.",
+      "enum": [
+        "last",
+        "average"
+      ],
+      "title": "TraceMode",
+      "type": "string"
+    },
+    "TraceUnit": {
+      "enum": [
+        "V",
+        "mV"
+      ],
+      "type": "string"
     },
     "Turns": {
       "additionalProperties": false,

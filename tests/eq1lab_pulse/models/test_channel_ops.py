@@ -104,12 +104,10 @@ def test_invalid_play_validation():
 
 
 def test_trace_operation():
-    trace = Trace(
-        channel="ch1", var=VariableRef("trace_data"), duration=Duration(s=1e-6), integration=DemodIntegration()
-    )
+    trace = Trace(channel="ch1", key="adc", duration=Duration(s=1e-6))
     assert trace.channel == "ch1"
-    assert trace.var.var == "trace_data"
-    assert isinstance(trace.integration, DemodIntegration)
+    assert trace.key == "adc"
+    assert (trace.dtype, trace.unit, trace.mode, trace.fold) == ("float", "V", None, [])
 
 
 def test_compensate_dc():
@@ -227,66 +225,62 @@ def test_record_with_demod_serialization():
     assert deserialized == original
 
 
-def test_trace_with_full_integration():
-    trace = Trace(
-        channel="ch1", var=VariableRef("trace_data"), duration=Duration(s=1e-6), integration=FullIntegration()
-    )
-    assert trace.channel == "ch1"
-    assert isinstance(trace.integration, FullIntegration)
-    assert trace.integration.integration_type == "full"
+def test_trace_has_no_integration():
+    # A trace is the raw samples; integration over a window is record's.
+    with pytest.raises(ValidationError):
+        TypeAdapter(ChannelOp).validate_python(
+            {
+                "trace": {
+                    "channel": "ch1",
+                    "key": "adc",
+                    "duration": {"s": 1e-6},
+                    "integration": {"integration_type": "full"},
+                }
+            }
+        )
 
 
-def test_trace_with_full_integration_validation():
+def test_trace_folds_with_a_mode():
+    trace = Trace(channel="ch1", key="adc", duration=Duration(s=1e-6), mode="average", fold=["shot"])
+    assert (trace.mode, trace.fold) == ("average", ["shot"])
+    with pytest.raises(ValidationError, match="'fold' names \\['shot'\\], so 'mode' must say how they are folded"):
+        Trace(channel="ch1", key="adc", duration=Duration(s=1e-6), fold=["shot"])
+    with pytest.raises(ValidationError, match="'mode' 'last' folds the loops 'fold' names, and it names none"):
+        Trace(channel="ch1", key="adc", duration=Duration(s=1e-6), mode="last")
+    with pytest.raises(ValidationError):
+        Trace(channel="ch1", key="adc", duration=Duration(s=1e-6), mode="count", fold=["shot"])  # type: ignore[arg-type]
+
+
+def test_trace_validation():
     trace_dict = {
         "trace": {
             "channel": "ch1",
-            "var": "trace_data",
+            "key": "adc",
             "duration": {"s": 1e-6},
-            "integration": {"integration_type": "full"},
+            "dtype": "complex",
+            "unit": "mV",
+            "mode": "last",
+            "fold": ["attempt"],
         }
     }
     trace: Any = TypeAdapter(ChannelOp).validate_python(trace_dict)
     assert isinstance(trace, Trace)
-    assert isinstance(trace.integration, FullIntegration)
+    assert (trace.dtype, trace.unit, trace.mode) == ("complex", "mV", "last")
+    assert trace.model_dump(mode="json") == trace_dict
 
 
-def test_trace_with_full_integration_serialization():
-    original = Trace(
-        channel="ch1", var=VariableRef("trace_data"), duration=Duration(s=1e-6), integration=FullIntegration()
-    )
+def test_trace_serialization():
+    original = Trace(channel="ch1", key="adc", duration=Duration(s=1e-6), time_of_flight=Duration(ns=0))
     serialized = original.model_dump_json()
     deserialized: Any = TypeAdapter(ChannelOp).validate_json(serialized)
     assert isinstance(deserialized, Trace)
     assert deserialized == original
 
 
-def test_trace_with_no_integration_is_raw_adc_trace():
-    # No integration_type field is defined for this: Trace with integration=None (the default) *is*
-    # the raw ADC trace -- every sample kept as-is, e.g. for time_of_flight calibration.
-    trace = Trace(channel="ch1", var=VariableRef("trace_data"), duration=Duration(s=1e-6))
-    assert trace.channel == "ch1"
-    assert trace.integration is None
-
-
-def test_trace_with_no_integration_validation():
-    trace_dict = {
-        "trace": {
-            "channel": "ch1",
-            "var": "trace_data",
-            "duration": {"s": 1e-6},
-        }
-    }
-    trace: Any = TypeAdapter(ChannelOp).validate_python(trace_dict)
-    assert isinstance(trace, Trace)
-    assert trace.integration is None
-
-
-def test_trace_with_no_integration_serialization():
-    original = Trace(channel="ch1", var=VariableRef("trace_data"), duration=Duration(s=1e-6), integration=None)
-    serialized = original.model_dump_json()
-    deserialized: Any = TypeAdapter(ChannelOp).validate_json(serialized)
-    assert isinstance(deserialized, Trace)
-    assert deserialized == original
+@pytest.mark.parametrize("field", [{"unit": "Hz"}, {"unit": "mV/s"}, {"dtype": "int"}, {"dtype": "bool"}])
+def test_trace_unit_is_a_voltage_and_dtype_float_or_complex(field):
+    with pytest.raises(ValidationError):
+        Trace(channel="ch1", key="adc", duration=Duration(s=1e-6), **field)
 
 
 def test_wait_duration_accepts_external_ref():
@@ -334,9 +328,11 @@ def test_record_var_rejects_external_ref():
         )
 
 
-def test_trace_var_rejects_external_ref():
+def test_trace_has_no_var():
     with pytest.raises(ValidationError):
-        Trace(channel="ch1", var=ExternalRef(ext="q0"), duration=Duration(s=1e-6))  # type: ignore[arg-type]
+        TypeAdapter(ChannelOp).validate_python(
+            {"trace": {"channel": "ch1", "var": "raw", "key": "adc", "duration": {"s": 1e-6}}}
+        )
 
 
 def test_record_time_of_flight_accepts_variable_and_external_ref():
@@ -370,17 +366,10 @@ def test_record_time_of_flight_accepts_variable_and_external_ref():
 
 
 def test_trace_time_of_flight_accepts_variable_and_external_ref():
-    trace = Trace(
-        channel="ch1", var=VariableRef("trace_data"), duration=Duration(s=1e-6), time_of_flight=VariableRef("tof")
-    )
+    trace = Trace(channel="ch1", key="adc", duration=Duration(s=1e-6), time_of_flight=VariableRef("tof"))
     assert isinstance(trace.time_of_flight, VariableRef)
 
-    trace = Trace(
-        channel="ch1",
-        var=VariableRef("trace_data"),
-        duration=Duration(s=1e-6),
-        time_of_flight=ExternalRef(ext="q0.tof"),
-    )
+    trace = Trace(channel="ch1", key="adc", duration=Duration(s=1e-6), time_of_flight=ExternalRef(ext="q0.tof"))
     assert isinstance(trace.time_of_flight, ExternalRef)
 
 

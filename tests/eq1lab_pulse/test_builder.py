@@ -52,7 +52,6 @@ from eq1_pulse.models import (
     Barrier,
     CompensateDC,
     Conditional,
-    DemodIntegration,
     DigitalTriggerPulse,
     Discriminate,
     Duration,
@@ -686,41 +685,39 @@ class TestTraceAndCompensateDC:
     """Tests for trace() and compensate_dc()."""
 
     def test_trace_raw_adc(self):
-        """Test trace() with no integration -- the raw ADC trace mode."""
+        """trace() writes the result it names, with no variable."""
         with build_sequence() as seq:
-            var_decl("raw_trace", "complex", shape=(1000,), unit="mV")
-            trace("readout", "raw_trace", duration="1us")
+            trace("readout", "adc", duration="1us")
 
-        assert len(seq.items) == 2
-        assert isinstance(seq.items[1], Trace)
-        assert seq.items[1].integration is None
+        assert len(seq.items) == 1
+        op = seq.items[0]
+        assert isinstance(op, Trace)
+        assert (op.key, op.dtype, op.unit, op.mode, op.fold) == ("adc", "float", "V", None, [])
 
     def test_trace_with_time_of_flight(self):
         """Test trace() with a time_of_flight delay, e.g. determined via a prior raw trace."""
         with build_sequence() as seq:
-            var_decl("raw_trace", "complex", shape=(1000,), unit="mV")
-            trace("readout", "raw_trace", duration="1us", time_of_flight="140ns")
+            trace("readout", "adc", duration="1us", time_of_flight="140ns")
 
-        assert isinstance(seq.items[1], Trace)
-        assert seq.items[1].time_of_flight == Duration("140ns")
+        assert isinstance(seq.items[0], Trace)
+        assert seq.items[0].time_of_flight == Duration("140ns")
 
-    def test_trace_with_integration(self):
-        """Test trace() with full/demod integration applied per-sample."""
+    def test_trace_averaged_over_shots(self):
+        """A trace folds its loops as a store does."""
         with build_sequence() as seq:
-            var_decl("iq_trace", "complex", shape=(500,), unit="mV")
-            trace("readout", "iq_trace", duration="1us", integration=demod_integration())
+            with repeat(500, var="shot"):
+                trace("readout", "adc", duration="1us", dtype="complex", unit="mV", mode="average", fold=["shot"])
 
-        assert isinstance(seq.items[1], Trace)
-        assert isinstance(seq.items[1].integration, DemodIntegration)
+        loop = seq.items[0]
+        assert isinstance(loop, Repetition)
+        op = loop.body.items[0]
+        assert isinstance(op, Trace)
+        assert (op.dtype, op.unit, op.mode, op.fold) == ("complex", "mV", "average", ["shot"])
 
     def test_trace_outside_context_raises_error(self):
-        """Test that trace() outside a sequence context raises RuntimeError.
-
-        Note: trace() validates the variable reference first, so it fails on the undeclared
-        variable before checking for context -- same ordering as record() (see TestErrorHandling).
-        """
-        with pytest.raises(RuntimeError, match="Variable 'raw_trace' has not been declared"):
-            trace("readout", "raw_trace", duration="1us")
+        """Test that trace() outside a sequence context raises RuntimeError."""
+        with pytest.raises(RuntimeError, match="trace"):
+            trace("readout", "adc", duration="1us")
 
     def test_compensate_dc_operation(self):
         """Test compensate_dc() playing a compensation pulse."""
@@ -776,7 +773,7 @@ class TestDataOperations:
         with build_sequence() as seq:
             var_decl("result", "complex", unit="mV")
             var_decl("stored", "complex", unit="mV")
-            store("stored", "result", mode="last")
+            store("stored", "result")
 
         assert len(seq.items) == 3
         assert isinstance(seq.items[2], Store)

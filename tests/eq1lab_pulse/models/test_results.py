@@ -6,6 +6,7 @@ import pytest
 
 from eq1_pulse.builder import (
     assign,
+    break_,
     build_document,
     discriminate,
     else_,
@@ -31,6 +32,7 @@ from eq1_pulse.builder import (
     var,
     var_decl,
     wait,
+    while_,
 )
 from eq1_pulse.models import Document
 from eq1_pulse.models.sequence import Repetition, Unrolled
@@ -122,13 +124,27 @@ class TestFolding:
                 with repeat(10, var="shot"):
                     store("x", "s", mode="average", fold=["nope"])
 
-    @pytest.mark.parametrize("mode", ["average", "count"])
-    def test_average_and_count_need_something_to_fold(self, mode):
-        with _refused(f"store 'x': mode {mode!r} folds the loops listed in 'fold', and none is listed"):
+    @pytest.mark.parametrize("mode", ["last", "average", "count"])
+    def test_a_mode_without_a_fold_is_refused(self, mode):
+        with _refused(f"store 'x': 'mode' {mode!r} folds the loops 'fold' names, and it names none"):
             with build_document():
                 var_decl("s", "bool")
                 with repeat(10, var="shot"):
                     store("x", "s", mode=mode)
+
+    def test_a_fold_without_a_mode_is_refused(self):
+        with _refused("store 'x': 'fold' names ['shot'], so 'mode' must say how they are folded"):
+            with build_document():
+                var_decl("s", "bool")
+                with repeat(10, var="shot"):
+                    store("x", "s", fold=["shot"])
+
+    def test_with_nothing_folded_the_result_follows_the_loops(self):
+        with build_document() as doc:
+            var_decl("s", "bool")
+            with repeat(10, var="shot"):
+                store("x", "s")
+        assert doc.model_dump(mode="json")["body"][1]["repeat"]["body"] == [{"store": {"key": "x", "source": "s"}}]
 
     def test_a_buffered_loop_needs_a_length_known_before_the_run(self):
         with _refused("store 'p': loop 'i' has a length known only at run time"):
@@ -172,23 +188,121 @@ class TestArrays:
             with build_document():
                 var_decl("a", "float", shape=(3, 4), axes=("x",))
 
-    def test_an_averaged_trace(self):
-        with build_document():
-            var_decl("tr", "complex", shape=(500,))
-            with repeat(100, var="shot"):
-                trace("ro", "tr", duration="2us")
-                store("tr", "tr", mode="trace", fold=["shot"])
 
-    def test_trace_mode_needs_a_trace(self):
-        with _refused("store 'x': mode 'trace' stores an array variable a trace operation writes"):
+class TestTraces:
+    """A trace writes its result directly: its own axis is ``sample``, and it folds as a store does."""
+
+    def test_a_time_of_flight_trace(self):
+        with build_document() as doc:
+            with repeat(500, var="shot"):
+                trace("ro", "adc", duration="1us", time_of_flight="0ns", mode="average", fold=["shot"])
+        assert doc.model_dump(mode="json")["body"][0]["repeat"]["body"] == [
+            {
+                "trace": {
+                    "channel": "ro",
+                    "key": "adc",
+                    "duration": {"us": 1},
+                    "time_of_flight": {"ns": 0},
+                    "mode": "average",
+                    "fold": ["shot"],
+                }
+            }
+        ]
+        assert doc.channels["ro"].direction == "in"
+
+    def test_a_single_trace_needs_no_mode(self):
+        with build_document() as doc:
+            trace("ro", "adc", duration="1us", dtype="complex", unit="mV")
+        assert doc.model_dump(mode="json")["body"] == [
+            {"trace": {"channel": "ro", "key": "adc", "duration": {"us": 1}, "dtype": "complex", "unit": "mV"}}
+        ]
+
+    def test_a_trace_can_not_count(self):
+        with pytest.raises(ValueError, match="mode"):
             with build_document():
-                var_decl("a", "float", shape=(3,), axes=("i",))
-                store("x", "a", mode="trace")
+                with repeat(10, var="shot"):
+                    trace("ro", "adc", duration="1us", mode="count", fold=["shot"])  # type: ignore[arg-type]
+
+    def test_a_trace_folds_a_while_loop(self):
+        with _refused("trace 'adc': loop 'attempt' is a while loop"):
+            with build_document():
+                var_decl("s", "bool")
+                with while_(True, axis="attempt", max_passes=10):
+                    trace("ro", "adc", duration="1us")
+
+    def test_the_last_trace_of_a_loop_left_by_break(self):
+        with build_document():
+            var_decl("s", "bool")
+            with while_(True, axis="attempt", max_passes=1000):
+                trace("ro", "adc", duration="1us", mode="last", fold=["attempt"])
+                record("ro2", "s", duration="1us", integration=full_integration())
+                with if_(var("s")):
+                    break_()
+
+    def test_a_conditional_trace_under_a_folded_loop(self):
+        with build_document():
+            var_decl("s", "bool")
+            with repeat(100, var="shot"):
+                record("ro2", "s", duration="1us", integration=full_integration())
+                with if_(var("s")):
+                    trace("ro", "adc", duration="1us", mode="average", fold=["shot"])
+
+    def test_a_conditional_trace_under_a_buffered_axis_is_refused(self):
+        with _refused("trace 'adc' is on a path not always taken, under a buffered axis"):
+            with build_document():
+                var_decl("s", "bool")
+                with repeat(100, var="shot"):
+                    record("ro2", "s", duration="1us", integration=full_integration())
+                    with if_(var("s")):
+                        trace("ro", "adc", duration="1us")
+
+    def test_one_key_on_both_branches_is_one_operation(self):
+        with build_document():
+            var_decl("s", "bool")
+            with repeat(100, var="shot"):
+                record("ro2", "s", duration="1us", integration=full_integration())
+                with if_(var("s")):
+                    trace("ro", "adc", duration="1us", mode="average", fold=["shot"])
+                with else_():
+                    trace("ro", "adc", duration="1us", mode="average", fold=["shot"])
+
+    def test_traces_of_one_key_that_differ_are_refused(self):
+        with _refused("every trace of one key is the same operation, apart from where it sits"):
+            with build_document():
+                var_decl("s", "bool")
+                with repeat(100, var="shot"):
+                    record("ro2", "s", duration="1us", integration=full_integration())
+                    with if_(var("s")):
+                        trace("ro", "adc", duration="1us", mode="average", fold=["shot"])
+                    with else_():
+                        trace("ro", "adc", duration="2us", mode="average", fold=["shot"])
+
+    def test_traces_on_branches_fixed_before_the_run_may_differ(self):
+        with build_document():
+            param_decl("long", "bool")
+            with repeat(100, var="shot"):
+                with if_(var("long")):
+                    trace("ro", "adc", duration="2us", mode="average", fold=["shot"])
+                with else_():
+                    trace("ro", "adc", duration="1us", mode="average", fold=["shot"])
+
+    def test_a_key_both_stored_and_traced_is_refused(self):
+        with _refused("key 'adc' is written by both a store and a trace"):
+            with build_document():
+                var_decl("s", "bool")
+                trace("ro", "adc", duration="1us")
+                store("adc", "s")
+
+    def test_a_loop_axis_named_sample_is_refused(self):
+        with _refused("trace 'adc': an enclosing loop's axis is named 'sample'"):
+            with build_document():
+                with repeat(10, var="sample"):
+                    trace("ro", "adc", duration="1us")
 
 
 class TestOneKeySeveralPaths:
     def test_stored_twice_in_one_pass_is_refused(self):
-        with _refused("store 'p' is stored twice in one pass of its axes"):
+        with _refused("store 'p' is written twice in one pass of its axes"):
             with build_document():
                 var_decl("s", "bool")
                 with repeat(10, var="shot"):

@@ -1,0 +1,64 @@
+{
+  "error": "every trace of one key is the same operation",
+  "document": {
+    "eq1_pulse": "1.0",
+    "channels": {
+      "ro": {
+        "direction": "in"
+      }
+    },
+    "body": [
+      {
+        "var_decl": {
+          "dtype": "bool",
+          "name": "s"
+        }
+      },
+      {
+        "repeat": {
+          "count": 10,
+          "var": "shot",
+          "body": [
+            {
+              "if": {
+                "cond": {
+                  "var": "s"
+                },
+                "body": [
+                  {
+                    "trace": {
+                      "channel": "ro",
+                      "key": "adc",
+                      "duration": {
+                        "us": 1
+                      },
+                      "mode": "average",
+                      "fold": [
+                        "shot"
+                      ]
+                    }
+                  }
+                ],
+                "else": [
+                  {
+                    "trace": {
+                      "channel": "ro",
+                      "key": "adc",
+                      "duration": {
+                        "us": 2
+                      },
+                      "mode": "average",
+                      "fold": [
+                        "shot"
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

@@ -683,46 +683,44 @@ one, or a coefficient that reads a variable.
 Trace Acquisition
 ~~~~~~~~~~~~~~~~~
 
-``record()`` accumulates a whole acquisition window down to one scalar value. ``trace()`` is its
-array-valued counterpart -- a repeated, continuous ``record()`` that keeps one entry per sample:
+``record()`` integrates a whole acquisition window down to one value in a variable. ``trace()``
+keeps the window's raw samples instead, and writes them straight into a result:
 
 .. code-block:: python
 
-    trace(channel, var, *, duration, integration=None, time_of_flight=None)
+    trace(channel, key, *, duration, time_of_flight=None, dtype="float", unit="V", mode=None, fold=())
 
-Because the result is array-valued, ``var`` must be declared with a ``shape`` sized to hold it
-(``var_decl(name, dtype, shape=(n_samples,))``, see `Declaring Variables`_ below), rather than the
-plain scalar declaration ``record()`` uses.
+There is no variable: no register holds a raw trace, so nothing in the program can read one. The
+result ``key`` has the axes of the enclosing loops that aren't folded, then ``sample``. The target
+sets the sample period, and so the number of samples. It reports the ``sample`` coordinates with the
+result: the time of each sample, measured from the start of the trace, which includes the time of
+flight and any offset at which the target opens its window.
 
-With no ``integration`` (the default), every sample is kept as-is -- the **raw ADC trace**. This is
-the mode used to inspect the unprocessed readout signal, most commonly to calibrate
-``time_of_flight`` (the delay between playing a readout pulse and the reflected signal arriving
-back at the ADC): capture a raw trace once, read the delay to the first real signal off of it, and
-pass that duration as ``time_of_flight`` to subsequent ``record()``/``trace()`` calls. It is also
-useful for other debug measurements where the demodulation reference is not yet known.
+* ``dtype`` is ``"float"`` for a channel with one input, or ``"complex"`` for one with two
+  (I + jQ). A target refuses a channel that doesn't match.
+* ``unit`` is a voltage, ``"V"`` or ``"mV"``; the consumer converts the hardware's units.
+* ``mode`` and ``fold`` work as for ``store()`` (see `Storing Results`_): ``mode`` is ``"last"`` or
+  ``"average"``, given exactly when ``fold`` names a loop.
+* ``time_of_flight`` is the delay from the start of the trace to the opening of its window;
+  :obj:`None` applies the channel's configured value.
 
-Passing ``full_integration()`` or ``demod_integration()`` applies that integration per-sample
-instead, same as ``record()`` would over each sample individually.
-
-Example:
+The main use is calibrating the time of flight: the delay between playing a readout pulse and its
+signal arriving at the input. Trace with no time of flight, average over shots, and read the delay
+to the signal's edge off the mean trace:
 
 .. code-block:: python
 
-    # Raw ADC trace, e.g. to calibrate time_of_flight
-    var_decl("raw_trace", "complex", shape=(1000,), unit="mV")
-    with build_sequence():
-        trace("readout", "raw_trace", duration="1us")
+    with build_document():
+        with repeat(500, var="shot"):
+            play("readout_drive", square_pulse(duration="1us", amplitude="50mV"))
+            trace("readout", "adc", duration="1us", time_of_flight="0ns", mode="average", fold=["shot"])
+            wait("readout_drive", duration="1us")  # let the resonator empty
 
-    # Once time_of_flight is known, apply it (and per-sample demod) on later acquisitions
-    var_decl("iq_trace", "complex", shape=(1000,), unit="mV")
-    with build_sequence():
-        trace(
-            "readout",
-            "iq_trace",
-            duration="1us",
-            integration=demod_integration(),
-            time_of_flight="148ns",
-        )
+Averaging raw samples needs the readout carrier at the same phase on every shot, or the shots cancel
+out. The format has no operation for that reset yet, so the target has to reset the carrier itself.
+
+``mode="last"`` keeps one shot instead, to see the noise. A target with one scope memory can keep
+only one trace key, and folds every loop around it.
 
 Variables
 ---------
@@ -1354,18 +1352,20 @@ The ``store()`` function saves a variable's value as a result:
 
 .. code-block:: python
 
-    store(key, source, *, mode="last", fold=())
+    store(key, source, *, mode=None, fold=())
 
 Every loop enclosing the store is an axis of the result, outermost first, unless it is listed in
-``fold`` by its axis name. ``mode`` says how the folded loops are folded:
+``fold`` by its axis name. With nothing folded, each pass fills its own slot, chosen by the loop
+coordinates, and there is no ``mode``. When ``fold`` names a loop, ``mode`` must say how the folded
+loops are folded:
 
-* ``"last"`` - the last value (default)
+* ``"last"`` - the last value
 * ``"average"`` - the mean
 * ``"count"`` - the number of true values
-* ``"trace"`` - an array variable a ``trace`` writes, every bin kept, the folded loops averaged
 
-``"average"`` and ``"count"`` need something to fold. A loop whose length is known only at run
-time must be folded, and so must a ``while`` loop and a loop a ``break_`` or ``continue_`` may
+A ``mode`` without a ``fold``, or a ``fold`` without a ``mode``, is refused. A
+:func:`~eq1_pulse.builder.trace` writes its result directly, with the same ``mode`` and ``fold``
+rules (see `Trace Acquisition`_). A loop whose length is known only at run time must be folded, and so must a ``while`` loop and a loop a ``break_`` or ``continue_`` may
 leave early. A folded mean is over the passes that actually stored, not over the nominal count.
 
 One key may be stored on both paths of an ``if_``/``else_``: under a loop that is an axis, a key
