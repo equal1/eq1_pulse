@@ -110,6 +110,8 @@ def get_all_pydantic_models() -> list[type[BaseModel]]:
         "RepetitionBase",
         "IterationBase",
         "ConditionalBase",
+        "StrictBase",
+        "UnrolledBase",
     }
 
     pydantic_models = []

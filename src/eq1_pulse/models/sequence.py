@@ -36,7 +36,7 @@ from pydantic import model_validator
 
 from .basic_types import LinSpace, OpBase, OperationDiscriminator, Range
 from .channel_ops import ChannelOp
-from .control_flow import ConditionalBase, IterationBase, RepetitionBase, SequenceBase, UnrolledBase
+from .control_flow import ConditionalBase, IterationBase, RepetitionBase, SequenceBase, StrictBase, UnrolledBase
 from .data_ops import DataOp
 from .external_block import ExternalBlock
 from .nd_array import NumpyArray
@@ -50,7 +50,7 @@ if TYPE_CHECKING:
     from .reference_types import VariableRefLike
 
 type DiscriminableOp = Annotated[
-    ChannelOp | DataOp | ExternalBlock | Repetition | Iteration | Unrolled | Conditional | SweepOp,
+    ChannelOp | DataOp | ExternalBlock | Repetition | Iteration | Unrolled | Conditional | Strict | SweepOp,
     OperationDiscriminator(),
 ]
 """Every operation, selected by the sole key of its ``{op_type: payload}`` wire object."""
@@ -129,6 +129,20 @@ class Repetition(RepetitionBase[OpSequence]):
         return self.var.var
 
 
+class Strict(StrictBase[OpSequence]):
+    """A block whose timing is exactly as written; see :class:`~.control_flow.StrictBase`.
+
+    :ivar op_type: Operation type, always "strict" -- the sole key of its wire object
+    :ivar body: The operations timed strictly
+    """
+
+    _context_kind: ClassVar[Literal["sequence"]] = "sequence"
+
+    if TYPE_CHECKING:
+
+        def __init__(self, /, *, body: OpSequenceLike, **data): ...
+
+
 class Unrolled(UnrolledBase[OpSequence]):
     """A Python loop the builder unrolled, kept as one axis; see :class:`~.control_flow.UnrolledBase`.
 
@@ -204,5 +218,6 @@ __all__ = (
     "OpSequenceItem",
     "Range",
     "Repetition",
+    "Strict",
     "Unrolled",
 )

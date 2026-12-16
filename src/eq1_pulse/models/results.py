@@ -38,7 +38,7 @@ from .channel_ops import Trace
 from .data_ops import ParameterDecl, Store, StoreMode, VariableDecl
 from .expressions import SweepExpr
 from .reference_types import VariableRef
-from .sequence import Conditional, Iteration, OpSequence, Repetition, Unrolled
+from .sequence import Conditional, Iteration, OpSequence, Repetition, Strict, Unrolled
 from .sweeps import SweepDecl, SweepGroup
 
 if TYPE_CHECKING:
@@ -158,6 +158,8 @@ def _walk(
                 _walk(body, program, inner, (*branches, (id(item), index, len(inner))))
         elif isinstance(item, Conditional):
             _walk(item.body, program, loops, (*branches, (id(item), 0, len(loops))))
+        elif isinstance(item, Strict):
+            _walk(item.body, program, loops, branches)
 
 
 def _enter(loop: _Loop, loops: tuple[_Loop, ...], program: _Program) -> tuple[_Loop, ...]:
@@ -303,7 +305,7 @@ def _count_unrolled(sequence: OpSequence, found: dict[int, int]) -> None:
             found[id(item)] = len(item.bodies)
             for body in item.bodies:
                 _count_unrolled(body, found)
-        elif isinstance(item, Repetition | Iteration | Conditional):
+        elif isinstance(item, Repetition | Iteration | Conditional | Strict):
             _count_unrolled(item.body, found)
 
 

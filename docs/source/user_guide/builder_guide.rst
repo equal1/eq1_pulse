@@ -248,6 +248,25 @@ Example:
     play("drive", pulse1)
     play("readout", pulse2)
 
+Strict Blocks
+~~~~~~~~~~~~~
+
+``strict()`` opens a block whose timing is exactly as written. The block's channels -- every
+channel an operation inside it uses -- start together, as after a barrier on all of them, and each
+channel's operations then run back to back. A consumer inserts no time inside the block, and
+refuses the document rather than add a gap:
+
+.. code-block:: python
+
+    with strict():
+        play("q1_readout_out", square_pulse(duration="2us", amplitude="50mV"))
+        wait("q1_readout_in", duration="200ns")
+        record("q1_readout_in", "iq", duration="1.6us", integration=full_integration())
+
+Anything may go inside. A consumer refuses what it cannot keep gapless, such as a branch whose
+paths differ in length. Strict blocks nest, and an inner one adds nothing to the outer. A strict
+block is neither a loop nor a branch: results stored inside it keep their axes.
+
 Wait for Trigger
 ~~~~~~~~~~~~~~~~
 
@@ -496,17 +515,24 @@ Example:
 Step Pulse
 ~~~~~~~~~~
 
-Steps the channel to a new amplitude and leaves it there:
+Moves the channel to a new held level and leaves it there:
 
 .. code-block:: python
 
-    step_pulse(*, duration, amplitude)
+    step_pulse(*, duration, amplitude, ramp_time=None)
 
-The amplitude is reached instantaneously at the start -- there is no ramp. Unlike every other
-pulse, the level does **not** return to the previous base level afterwards: it persists past the
-end of the pulse and becomes the channel's new base level, which subsequent pulses on that
-channel are relative to. ``duration`` is how long the step occupies the channel, not how long the
-level lasts -- it exists only so the next operation on the channel is correctly ordered after
+``amplitude`` is the **absolute** level the channel holds afterwards, not a change from the level
+it holds now. Unlike every other pulse, the level does **not** return afterwards: it persists past
+the end of the pulse and becomes the channel's held level, which subsequent pulses on that channel
+are relative to. A channel holds 0 until its first step.
+
+Without ``ramp_time`` the level is reached instantaneously at the start. With it, the channel ramps
+linearly from the level it holds now to ``amplitude`` over ``ramp_time``. The starting level is
+never stated, so it may be swept or computed at run time. A ramp to zero is a step to amplitude 0
+with a ``ramp_time``.
+
+``duration`` is how long the step occupies the channel, ``ramp_time`` included, and not how long
+the level lasts. It exists only so the next operation on the channel is correctly ordered after
 this one.
 
 Example:
@@ -517,6 +543,9 @@ Example:
 
     # Move the DC bias to a new operating point and leave it there.
     pulse = step_pulse(duration="1us", amplitude="150mV")
+
+    # Ramp back to zero over 16 ns, from whatever level the channel holds.
+    back_to_zero = step_pulse(duration="16ns", amplitude=0, ramp_time="16ns")
 
 Digital Trigger Pulse
 ~~~~~~~~~~~~~~~~~~~~~

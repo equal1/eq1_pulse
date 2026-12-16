@@ -24,6 +24,7 @@ __all__ = (
     "IterationBase",
     "LoopOrder",
     "RepetitionBase",
+    "StrictBase",
     "UnrolledBase",
     "UnrolledValue",
 )
@@ -100,6 +101,29 @@ class RepetitionBase[BodyT](OpBase):
     """The name of the loop's axis in results stored inside it; :attr:`var` when not given."""
     body: BodyT
     """The sequence of operations to repeat."""
+
+
+class StrictBase[BodyT](OpBase):
+    """A block whose timing is exactly as written: no gaps, an aligned start.
+
+    The block's channels -- every channel an operation inside it uses -- start together, as after a
+    barrier on all of them. From there each channel's operations run back to back, as written: a
+    consumer inserts no time inside the block, and moves nothing into it or out of it. A consumer
+    that cannot keep this -- a branch whose paths differ in length, a run-time computation that
+    takes time, a loop whose passes need set-up -- refuses the document, naming the block, the
+    channel and the operation; it never adds a gap silently.
+
+    Any operation may sit inside, a nested strict block included, which adds nothing to the outer
+    one. The block is neither a loop nor a branch: results stored inside it keep their axes.
+
+    :ivar op_type: Operation type, always "strict" -- the sole key of its wire object
+    :ivar body: The operations timed strictly
+    """
+
+    op_type: Literal["strict"] = "strict"
+    """The type discriminator, always "strict"."""
+    body: BodyT
+    """The operations timed strictly."""
 
 
 class Indices(LeanModel):
@@ -306,6 +330,7 @@ from .expressions import CompareExpr, LogicalExpr, NotExpr, SweepSource, ValueRe
 
 Indices.model_rebuild()
 RepetitionBase.model_rebuild()
+StrictBase.model_rebuild()
 UnrolledBase.model_rebuild()
 IterationBase.model_rebuild()
 ConditionalBase.model_rebuild()

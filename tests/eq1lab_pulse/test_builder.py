@@ -260,6 +260,13 @@ class TestStepAndTriggerPulses:
         assert isinstance(pulse, StepPulse)
         assert pulse.duration == Duration("1us")
         assert pulse.amplitude == Amplitude("150mV")
+        assert pulse.ramp_time is None
+
+    def test_step_pulse_ramp_to_zero(self):
+        """A ramp to zero: a step to amplitude 0 with a ramp_time."""
+        pulse = step_pulse(duration="16ns", amplitude=0, ramp_time="16ns")
+        assert pulse.ramp_time == Duration("16ns")
+        assert pulse.amplitude == Amplitude(0)
 
     def test_trigger_pulse(self):
         """Test trigger_pulse happy path."""

@@ -20,13 +20,13 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, TypeGuard
 
-from ..models.sequence import Conditional, Iteration, OpSequence, Repetition
+from ..models.sequence import Conditional, Iteration, OpSequence, Repetition, Strict
 
 if TYPE_CHECKING:
     from ..models.experimental.schedule import SchedConditional, SchedIteration, SchedRepetition, Schedule
     from ..models.sweeps import SweepSpec
 
-type SequenceContext = OpSequence | Repetition | Iteration | Conditional
+type SequenceContext = OpSequence | Repetition | Iteration | Conditional | Strict
 """Contexts in which operations are ordered implicitly (sequence semantics)."""
 
 type ScheduleContext = Schedule | SchedRepetition | SchedIteration | SchedConditional
@@ -449,7 +449,7 @@ def _add_to_sequence(context: Any, operation: Any) -> None:
 
     :raises RuntimeError: If context is not a sequence
     """
-    if isinstance(context, Repetition | Iteration | Conditional):
+    if isinstance(context, Repetition | Iteration | Conditional | Strict):
         context.body.items.append(operation)
     elif isinstance(context, OpSequence):
         context.items.append(operation)

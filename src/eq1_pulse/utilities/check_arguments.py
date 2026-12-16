@@ -37,7 +37,7 @@ from pydantic import BaseModel
 from ..models.arguments import ProgramArguments, QualifiedSweepValue
 from ..models.data_ops import ParameterDecl
 from ..models.expressions import ExprBase, sweep_names_in
-from ..models.sequence import Conditional, Iteration, OpSequence, Repetition, Unrolled
+from ..models.sequence import Conditional, Iteration, OpSequence, Repetition, Strict, Unrolled
 from ..models.sweeps import SweepDecl, SweepGroup
 
 if TYPE_CHECKING:
@@ -136,7 +136,7 @@ def _gather(sequence: OpSequence, found: _Declarations) -> None:
             if consumed:
                 found.consuming_levels.append(consumed)
             _gather(item.body, found)
-        elif isinstance(item, Repetition | Conditional):
+        elif isinstance(item, Repetition | Conditional | Strict):
             _gather(item.body, found)
         elif isinstance(item, Unrolled):
             for body in item.bodies:

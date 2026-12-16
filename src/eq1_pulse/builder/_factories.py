@@ -355,16 +355,21 @@ def step_pulse(
     *,
     duration: DurationLike | SymbolRefLike | ExprLike,
     amplitude: AmplitudeLike | SymbolRefLike | ExprLike,
+    ramp_time: DurationLike | SymbolRefLike | ExprLike | None = None,
 ) -> StepPulse:
-    """Create a step pulse.
+    """Create a step pulse, or a ramp to a held level.
 
-    The amplitude is reached instantaneously at the start and **persists** past the end of the
-    pulse, becoming the channel's new base level. ``duration`` is how long the step occupies the
-    channel, not how long the level lasts -- see :class:`~eq1_pulse.models.StepPulse` for the full
-    semantics.
+    ``amplitude`` is the absolute level the channel holds afterwards: it **persists** past the end
+    of the pulse, becoming the channel's held level. Without ``ramp_time`` it is reached
+    instantaneously at the start; with it, the channel ramps linearly from its current level to
+    ``amplitude`` over ``ramp_time``. ``duration`` is how long the step occupies the channel,
+    ``ramp_time`` included, not how long the level lasts -- see :class:`~eq1_pulse.models.StepPulse`
+    for the full semantics.
 
-    :param duration: Time the step occupies the channel
-    :param amplitude: Amplitude the channel steps to, and remains at
+    :param duration: Time the step occupies the channel, including any ramp
+    :param amplitude: Level the channel moves to, and remains at
+    :param ramp_time: Time of a linear ramp from the current level, or :obj:`None` for an
+        instantaneous step
 
     :return: Step pulse definition
 
@@ -375,13 +380,16 @@ def step_pulse(
         from eq1_pulse.builder import step_pulse
 
         pulse = step_pulse(duration="1us", amplitude="150mV")
+        back_to_zero = step_pulse(duration="16ns", amplitude=0, ramp_time="16ns")
     """
     duration = _coerce_or_ref(duration, coerce=as_duration, param_name="duration", context="step_pulse()")  # type: ignore[assignment]
     amplitude = _coerce_or_ref(amplitude, coerce=as_amplitude, param_name="amplitude", context="step_pulse()")  # type: ignore[assignment]
+    ramp_time = _coerce_or_ref(ramp_time, coerce=as_duration, param_name="ramp_time", context="step_pulse()")
 
     return StepPulse(
         duration=duration,  # type: ignore[arg-type]
         amplitude=amplitude,  # type: ignore[arg-type]
+        ramp_time=ramp_time,  # type: ignore[arg-type]
     )
 
 

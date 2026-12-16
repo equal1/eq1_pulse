@@ -79,7 +79,7 @@ from ..models.document import (
 from ..models.external_block import ExternalBlock
 from ..models.pulse_types import PulseType
 from ..models.reference_types import PulseRef, VariableRef
-from ..models.sequence import Conditional, Iteration, OpSequence, Repetition, Unrolled
+from ..models.sequence import Conditional, Iteration, OpSequence, Repetition, Strict, Unrolled
 from ._coerce import (
     as_channel_ref,
     as_duration,
@@ -180,6 +180,7 @@ __all__ = (
     "square_pulse",
     "step_pulse",
     "store",
+    "strict",
     "sub_sequence",
     "sweep",
     "sweep_decl",
@@ -387,6 +388,43 @@ def sub_sequence() -> Iterator[OpSequence]:
     _push_context(nested_seq)
     try:
         yield nested_seq
+    finally:
+        _pop_context()
+
+
+@contextmanager
+def strict() -> Iterator[Strict]:
+    """Context manager for building a strict block: timing exactly as written.
+
+    The block's channels start together, as after a barrier on all of them, and each channel's
+    operations then run back to back: a consumer inserts no gap inside the block, and refuses the
+    document rather than add one. Strict blocks nest; an inner one adds nothing to the outer.
+
+    :yield: The strict block being built
+
+    :raises RuntimeError: If not called within a sequence context
+
+    Examples
+
+    .. code-block:: python
+
+        from eq1_pulse.builder import *
+
+        with build_sequence():
+            with strict():
+                play("q1_readout_out", square_pulse(duration="2us", amplitude="50mV"))
+                wait("q1_readout_in", duration="200ns")
+                record("q1_readout_in", "r", duration="1.6us", integration=full_integration())
+    """
+    parent = _current_context("strict()")
+    if not _in_sequence(parent):
+        raise _not_a_sequence_context("strict()")
+
+    block = Strict(body=OpSequence([]))
+    _add_to_sequence(parent, block)
+    _push_context(block)
+    try:
+        yield block
     finally:
         _pop_context()
 
