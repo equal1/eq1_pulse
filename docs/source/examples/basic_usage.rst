@@ -191,7 +191,7 @@ Repeat a block of operations a fixed number of times:
 
     with build_sequence() as seq:
         # Repeat 10 times
-        with repeat(10):
+        with repeat(10, var="shot"):
             play("qubit", square_pulse(duration="50ns", amplitude="100mV"))
             wait("qubit", duration="50ns")
 
@@ -460,14 +460,20 @@ Store measurement results to a named stream:
             measure("qubit", result_var="result", duration="1us", amplitude="30mV",
                     integration=demod_integration())
 
-            # Store to stream (averaged across repetitions)
-            store("sweep_data", "result", mode="average")
+            # Store to a result: one value per sweep point
+            store("sweep_data", "result")
 
-Storage modes:
+Every loop enclosing a ``store`` is an axis of its result -- here ``i``, 50 values -- unless the
+store lists it in ``fold``; nothing is folded implicitly. ``mode`` says how the folded loops are
+folded:
 
-* ``"append"`` - add each value to the stream
-* ``"average"`` - accumulate running average
-* ``"buffer"`` - store in a buffer for later processing
+* ``"last"`` (the default) - the last value
+* ``"average"`` - the mean, as for averaging over shots: ``store("iq", "result", mode="average", fold=["shot"])``
+* ``"count"`` - the number of true values
+* ``"trace"`` - an array a ``trace`` writes, every bin kept, the folded loops averaged
+
+A ``repeat`` loop is named by its counter, ``repeat(1000, var="shot")``, so that it can be folded or
+kept as an axis of single-shot results.
 
 Using Schedules
 ---------------
@@ -616,7 +622,7 @@ Here's a complete example combining multiple concepts:
         freq_sweep = LinSpace(start=5.0, stop=5.5, num=50)
 
         # Repeat experiment 100 times for averaging
-        with repeat(100):
+        with repeat(100, var="shot"):
             with for_("freq", freq_sweep):
                 # Set frequency
                 set_frequency("qubit", var("freq"))
@@ -640,8 +646,8 @@ Here's a complete example combining multiple concepts:
                     threshold="0.5mV"
                 )
 
-                # Store result (averaged)
-                store("spectroscopy", "state", mode="average")
+                # Store result: averaged over shots, one value per frequency
+                store("spectroscopy", "state", mode="average", fold=["shot"])
 
                 # Wait for qubit to relax
                 wait("qubit", duration="10us")

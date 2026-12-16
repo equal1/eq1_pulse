@@ -30,11 +30,13 @@ See :class:`~.channel_ops.Wait` for why both identities hold.
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import TYPE_CHECKING, Annotated, ClassVar, Literal
+from typing import TYPE_CHECKING, Annotated, ClassVar, Literal, Self
+
+from pydantic import model_validator
 
 from .basic_types import LinSpace, OpBase, OperationDiscriminator, Range
 from .channel_ops import ChannelOp
-from .control_flow import ConditionalBase, IterationBase, RepetitionBase, SequenceBase
+from .control_flow import ConditionalBase, IterationBase, RepetitionBase, SequenceBase, UnrolledBase
 from .data_ops import DataOp
 from .external_block import ExternalBlock
 from .nd_array import NumpyArray
@@ -42,13 +44,14 @@ from .sweeps import SweepOp
 
 if TYPE_CHECKING:
     from .basic_types import LinSpaceLike, RangeLike
-    from .control_flow import Indices
+    from .control_flow import Indices, LoopOrderLike
     from .expressions import Expression, ValueRefLike
     from .nd_array import NumpyArrayLike
     from .reference_types import VariableRefLike
 
 type DiscriminableOp = Annotated[
-    ChannelOp | DataOp | ExternalBlock | Repetition | Iteration | Conditional | SweepOp, OperationDiscriminator()
+    ChannelOp | DataOp | ExternalBlock | Repetition | Iteration | Unrolled | Conditional | SweepOp,
+    OperationDiscriminator(),
 ]
 """Every operation, selected by the sole key of its ``{op_type: payload}`` wire object."""
 
@@ -91,6 +94,8 @@ class Repetition(RepetitionBase[OpSequence]):
 
     :ivar op_type: Operation type, always "repeat" -- the sole key of its wire object
     :ivar count: Number of times to repeat the sequence
+    :ivar var: The loop's counter, an integer from 0 to ``count - 1``; required
+    :ivar axis: The loop's axis name; the counter's name when not given
     :ivar body: The sequence of operations to repeat
     """
 
@@ -98,7 +103,46 @@ class Repetition(RepetitionBase[OpSequence]):
 
     if TYPE_CHECKING:
 
-        def __init__(self, /, *, count: int | ValueRefLike, body: OpSequenceLike, **data): ...
+        def __init__(
+            self,
+            /,
+            *,
+            count: int | ValueRefLike,
+            var: VariableRefLike | str,
+            axis: str | None = None,
+            body: OpSequenceLike,
+            **data,
+        ): ...
+
+    @model_validator(mode="after")
+    def _require_var(self) -> Self:
+        if self.var is None:
+            raise ValueError("A repeat loop needs a 'var': every loop is named, as the axis of the results inside it.")
+        return self
+
+    @property
+    def axis_name(self) -> str:
+        """The loop's axis name: :attr:`axis`, or the counter's name."""
+        if self.axis is not None:
+            return self.axis
+        assert self.var is not None
+        return self.var.var
+
+
+class Unrolled(UnrolledBase[OpSequence]):
+    """A Python loop the builder unrolled, kept as one axis; see :class:`~.control_flow.UnrolledBase`.
+
+    :ivar op_type: Operation type, always "unrolled" -- the sole key of its wire object
+    :ivar axis: The axis name
+    :ivar values: The coordinates, one per body
+    :ivar bodies: The bodies, one per value
+    """
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self, /, *, axis: str, values: list[str | int | float | bool], bodies: list[OpSequenceLike], **data
+        ): ...
 
 
 class Iteration(IterationBase[OpSequence]):
@@ -119,6 +163,9 @@ class Iteration(IterationBase[OpSequence]):
             /,
             *,
             var: VariableRefLike | list[VariableRefLike],
+            axis: str | None = None,
+            order: LoopOrderLike = "linear",
+            unroll: bool = False,
             items: LinSpaceLike
             | RangeLike
             | NumpyArrayLike
@@ -157,4 +204,5 @@ __all__ = (
     "OpSequenceItem",
     "Range",
     "Repetition",
+    "Unrolled",
 )

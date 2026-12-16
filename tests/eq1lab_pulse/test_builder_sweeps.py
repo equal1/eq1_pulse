@@ -8,8 +8,6 @@ accessors and the ``TypeError``-at-the-calling-line rule they exist to keep. :cl
 covers the three build-time checks: undeclared sweep, at most one consuming loop, and lock-step.
 """
 
-import re
-
 import pytest
 
 from eq1_pulse.builder import (
@@ -118,6 +116,7 @@ class TestWorkedExamples:
                     sweep("detuning") * ext("vg.m11") + ext("vg.o1"),
                     sweep("detuning") * ext("vg.m21") + ext("vg.o2"),
                 ],
+                axis="p1_p2",
             ):
                 play("gate_1", step_pulse(duration="40ns", amplitude=var("p1")))
                 play("gate_2", step_pulse(duration="40ns", amplitude=var("p2")))
@@ -142,7 +141,7 @@ class TestWorkedExamples:
 
             var_decl("a", "float", unit="mV")
             var_decl("f", "float", unit="MHz")
-            with for_(["a", "f"], [sweep("i_amp"), sweep("drive_freq")]):
+            with for_(["a", "f"], [sweep("i_amp"), sweep("drive_freq")], axis="a_f"):
                 set_frequency("q0_drive", var("f"))
                 play("q0_drive", square_pulse(duration="40ns", amplitude=var("a")))
 
@@ -198,7 +197,7 @@ class TestWorkedExamples:
 
             var_decl("c", "float", unit="mV")
             var_decl("e", "float", unit="mV")
-            with for_(["c", "e"], [sweep("d1") + sweep("d2"), sweep("d1") - sweep("d2")]):
+            with for_(["c", "e"], [sweep("d1") + sweep("d2"), sweep("d1") - sweep("d2")], axis="c_e"):
                 play("gate_c", step_pulse(duration="40ns", amplitude=var("c")))
                 play("gate_e", step_pulse(duration="40ns", amplitude=var("e")))
 
@@ -428,7 +427,7 @@ class TestIndexingAndLength:
             sweep_decl("vg", "float")
             var_decl("i", "int")
             var_decl("j", "int")
-            with for_(["i", "j"], [indices(len_(sweep("vg"))), range(3)]):
+            with for_(["i", "j"], [indices(len_(sweep("vg"))), range(3)], axis="i_j"):
                 pass
 
         assert _ops(seq)[-1]["for"]["items"][1] == {"start": 0, "stop": 2, "step": 1}  # range(3), stop inclusive
@@ -467,10 +466,12 @@ class TestIndexingAndLength:
         """``Repetition.count`` is already ``int | ValueRef``, so ``LenExpr`` alone suffices."""
         with build_sequence() as seq:
             sweep_decl("vg", "float")
-            with repeat(len_(sweep("vg"))):
+            with repeat(len_(sweep("vg")), var="shot"):
                 pass
 
-        assert _ops(seq)[-1] == {"repeat": {"count": {"len_op": {"operand": {"sweep": "vg"}}}, "body": []}}
+        assert _ops(seq)[-1] == {
+            "repeat": {"count": {"len_op": {"operand": {"sweep": "vg"}}}, "var": "shot", "body": []}
+        }
 
 
 class TestChecks:
@@ -497,18 +498,18 @@ class TestChecks:
             with pytest.raises(RuntimeError, match="Sweep 'other' has not been declared"):
                 wait("ch1", duration=sweep("vg")[var("i")] + sweep("other")[var("i")])
 
-    def test_a_second_consuming_loop_raises_naming_the_first(self):
-        with build_sequence():
+    def test_a_sweep_may_be_iterated_by_several_loops(self):
+        """A sweep is a contract entry, not a placement: any number of loops may iterate it."""
+        with build_sequence() as seq:
             sweep_decl("vg", "float")
             var_decl("a", "float")
             var_decl("b", "float")
             with for_("a", sweep("vg")):
-                with pytest.raises(RuntimeError, match=re.escape("already iterated by for_('a')")):
-                    with for_("b", sweep("vg")):
-                        pass
+                with for_("b", sweep("vg")):
+                    pass
+        assert len(seq.items) == 4
 
-    def test_a_transform_consumes_its_bases_too(self):
-        """§7: a loop consumes every sweep its items read, transform or bare reference alike."""
+    def test_a_transform_and_the_bare_sweep_may_both_be_iterated(self):
         with build_sequence():
             sweep_decl("vg", "float")
             extern_decl("gain", "float")
@@ -516,11 +517,10 @@ class TestChecks:
             var_decl("b", "float")
             with for_("a", sweep("vg")):
                 pass
-            with pytest.raises(RuntimeError, match=re.escape("already iterated by for_('a')")):
-                with for_("b", sweep("vg") * ext("gain")):
-                    pass
+            with for_("b", sweep("vg") * ext("gain")):
+                pass
 
-    def test_a_zipped_loop_names_all_its_variables_in_the_message(self):
+    def test_a_zipped_loop_and_a_single_loop_may_share_a_sweep(self):
         with build_sequence():
             with sweep_group():
                 sweep_decl("d1", "float")
@@ -528,11 +528,10 @@ class TestChecks:
             var_decl("a", "float")
             var_decl("f", "float")
             var_decl("z", "float")
-            with for_(["a", "f"], [sweep("d1"), sweep("d2")]):
+            with for_(["a", "f"], [sweep("d1"), sweep("d2")], axis="a_f"):
                 pass
-            with pytest.raises(RuntimeError, match=re.escape("already iterated by for_(['a', 'f'])")):
-                with for_("z", sweep("d1")):
-                    pass
+            with for_("z", sweep("d1")):
+                pass
 
     def test_index_iteration_consumes_nothing(self):
         """``indices(len_(s))`` reads no sweep through the ``len_op``, so it leaves ``s`` free."""
@@ -562,7 +561,7 @@ class TestChecks:
         with build_sequence():
             sweep_decl("outer", "float")
             var_decl("c", "float")
-            with repeat(2):
+            with repeat(2, var="shot"):
                 sweep_decl("inner", "float")
                 with pytest.raises(RuntimeError, match="do not advance together"):
                     with for_("c", combine(sweep("outer"), sweep("inner"))):
@@ -631,7 +630,7 @@ class TestChecks:
             var_decl("x", "float")
             var_decl("y", "float")
             with pytest.raises(RuntimeError, match="zipped by one for_") as caught:
-                with for_(["x", "y"], [sweep("a"), sweep("b")]):
+                with for_(["x", "y"], [sweep("a"), sweep("b")], axis="x_y"):
                     pass
 
         message = str(caught.value)
@@ -648,7 +647,7 @@ class TestChecks:
                 sweep_decl("drive_freq", "float", unit="MHz")
             var_decl("a", "float", unit="mV")
             var_decl("f", "float", unit="MHz")
-            with for_(["a", "f"], [sweep("i_amp"), sweep("drive_freq")]):
+            with for_(["a", "f"], [sweep("i_amp"), sweep("drive_freq")], axis="a_f"):
                 pass
 
     def test_zipping_a_base_with_a_transform_of_it_is_accepted(self):
@@ -657,7 +656,7 @@ class TestChecks:
             sweep_decl("detuning", "float", unit="mV")
             var_decl("p1", "float", unit="mV")
             var_decl("p2", "float", unit="mV")
-            with for_(["p1", "p2"], [sweep("detuning") * 2, sweep("detuning") * 3]):
+            with for_(["p1", "p2"], [sweep("detuning") * 2, sweep("detuning") * 3], axis="p1_p2"):
                 pass
 
     def test_zipping_a_sweep_with_a_plain_iterable_is_accepted(self):
@@ -666,7 +665,7 @@ class TestChecks:
             sweep_decl("a", "float")
             var_decl("x", "float")
             var_decl("y", "int")
-            with for_(["x", "y"], [sweep("a"), range(3)]):
+            with for_(["x", "y"], [sweep("a"), range(3)], axis="x_y"):
                 pass
 
 

@@ -80,7 +80,7 @@ def _sequence_context(kind: str):
             case "top_level":
                 yield
             case "repeat":
-                with repeat(2):
+                with repeat(2, var="shot"):
                     yield
             case "for_":
                 with for_("sweep", range(0, 10, 2)):

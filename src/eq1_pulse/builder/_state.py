@@ -92,10 +92,6 @@ class BuilderState:
     # id of the sweep_group() declaring it, or None when it was declared on its own. The
     # group id is what the lock-step check compares; nothing else reads it.
     declared_sweeps: list[dict[str, int | None]] = field(default_factory=list)
-    # The for_ consuming each sweep: its name against a description of the loop, recorded in
-    # the frame where the sweep is *declared* rather than the innermost one, so that it lives
-    # exactly as long as the declaration it qualifies.
-    sweep_consumers: list[dict[str, str]] = field(default_factory=list)
     # Specifications collected by an open sweep_group(), and that group's id; None when no
     # group is open. A group is not a scope -- its members are declared in the surrounding
     # context -- so this is a single slot rather than a parallel stack.
@@ -151,7 +147,6 @@ def _push_context(context: BuilderContext) -> None:
     state.declared_externals.append(set())
     state.declared_pulses.append(set())
     state.declared_sweeps.append({})
-    state.sweep_consumers.append({})
 
 
 def _pop_context() -> None:
@@ -163,7 +158,6 @@ def _pop_context() -> None:
     state.declared_externals.pop()
     state.declared_pulses.pop()
     state.declared_sweeps.pop()
-    state.sweep_consumers.pop()
 
 
 def _current_context(operation_name: str = "") -> Any:
@@ -388,7 +382,6 @@ def _unregister_sweep(name: str, group: int) -> None:
 
     if state.declared_sweeps[-1].get(name) == group:
         del state.declared_sweeps[-1][name]
-        state.sweep_consumers[-1].pop(name, None)
 
 
 def _is_sweep_declared(name: str) -> bool:
@@ -433,35 +426,6 @@ def _sweep_group_of(name: str) -> int | None:
         if name in declared:
             return declared[name]
     return None
-
-
-def _consume_sweep(name: str, consumer: str) -> None:
-    """Record that *consumer* is the loop iterating a sweep, rejecting a second one.
-
-    A sweep takes its position in the nesting order from the single ``for_`` that consumes it,
-    so a second consumer leaves that position undefined. The record is kept in the frame where
-    the sweep is declared rather than the innermost one, so that two sibling loops at different
-    depths still see each other.
-
-    :param name: Name of the sweep being consumed; must already be declared
-    :param consumer: Description of the consuming loop, for the error message
-
-    :raises RuntimeError: If another loop already consumes this sweep
-    """
-    state = _get_state()
-
-    for index in range(len(state.declared_sweeps) - 1, -1, -1):
-        if name not in state.declared_sweeps[index]:
-            continue
-        consumers = state.sweep_consumers[index]
-        if name in consumers:
-            raise RuntimeError(
-                f"Sweep '{name}' is already iterated by {consumers[name]}, so a second loop over "
-                f"it has no defined position in the nesting order. Iterate it once and reuse the "
-                f"loop variable, or declare a second sweep."
-            )
-        consumers[name] = consumer
-        return
 
 
 def _not_a_sequence_context(operation_name: str) -> RuntimeError:

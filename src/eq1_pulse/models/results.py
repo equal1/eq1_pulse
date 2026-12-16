@@ -1,0 +1,326 @@
+"""The result rules a whole program has to satisfy, checked by :class:`~.document.Document`.
+
+A :class:`~.data_ops.Store` checks what it can see by itself. What involves the program around it
+is checked here, by walking the body once:
+
+- **Every loop is an axis.** Each loop enclosing a store -- a ``repeat``, a ``for``, an
+  ``unrolled`` -- is an axis of its result unless the store lists it in ``fold``. Axis names along a
+  store's enclosing loops are unique, and an explicit axis name may equal a variable's name only
+  when it is that loop's own variable.
+- **Folding** names enclosing loops only, and ``average`` or ``count`` needs something to fold. A
+  buffered loop's length must be known before the run: a loop whose length is a run-time variable
+  must be folded.
+- **Arrays.** A stored array variable's axes come after the loop axes and must be named
+  (``var_decl(..., axes=...)``), except a one-axis variable a ``trace`` writes (``bin``). Mode
+  ``trace`` stores an array a ``trace`` operation writes.
+- **One key, several paths.** Every store of one key has the same mode, folds and source shape,
+  and so the same axes. Under a buffered axis, a store on a path not always taken is refused --
+  there is no fill value -- and two stores of the key in one pass are refused unless they are on
+  exclusive paths: different bodies of one ``unrolled``. In an ``unrolled``, a key stored in every
+  body has its axis, a key stored in exactly one body has none, and a key stored in some bodies but
+  not all is refused.
+- **Sweeps are contracts.** A declared sweep must be read: iterated by a ``for``, or indexed inside
+  a loop over its positions (``indices(len_(sweep("vg")))``). One nothing reads is a mistake.
+
+Scoping is not reconstructed: declarations are collected in program order, as
+:func:`~eq1_pulse.utilities.check_arguments.check_arguments` does.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
+
+from pydantic import BaseModel, RootModel
+
+from .channel_ops import Trace
+from .data_ops import ParameterDecl, Store, StoreMode, VariableDecl
+from .expressions import SweepExpr
+from .reference_types import VariableRef
+from .sequence import Conditional, Iteration, OpSequence, Repetition, Unrolled
+from .sweeps import SweepDecl, SweepGroup
+
+if TYPE_CHECKING:
+    from .control_flow import IterableSequence
+
+__all__ = ("check_results",)
+
+TRACE_AXIS = "bin"
+"""The default name of the axis of a one-axis variable a ``trace`` writes."""
+
+
+@dataclass(frozen=True)
+class _Loop:
+    """A loop enclosing a store."""
+
+    axis: str
+    node: int
+    runtime_length: bool
+    explicit_axis: bool
+    own_vars: frozenset[str]
+
+
+@dataclass(frozen=True)
+class _Site:
+    """A store, with the loops and branches around it."""
+
+    store: Store
+    loops: tuple[_Loop, ...]
+    branches: tuple[tuple[int, int, int], ...]
+    """``(node, branch index, loop depth)`` for every conditional and unrolled body enclosing the store;
+    the depth is how many of :attr:`loops` enclose the branch."""
+
+
+@dataclass
+class _Program:
+    variables: dict[str, VariableDecl] = field(default_factory=dict)
+    parameters: set[str] = field(default_factory=set)
+    loop_vars: set[str] = field(default_factory=set)
+    traced: set[str] = field(default_factory=set)
+    sweeps: list[str] = field(default_factory=list)
+    sites: list[_Site] = field(default_factory=list)
+
+
+def _sweeps_read(value: Any) -> Iterator[str]:
+    """Yield the names of the sweeps *value* reads anywhere, through every operation and expression."""
+    if isinstance(value, SweepExpr):
+        yield value.sweep
+    elif isinstance(value, RootModel):
+        yield from _sweeps_read(value.root)
+    elif isinstance(value, BaseModel):
+        for item in value.__dict__.values():
+            yield from _sweeps_read(item)
+    elif isinstance(value, list | tuple):
+        for item in value:
+            yield from _sweeps_read(item)
+
+
+def _references(value: Any) -> Iterator[str]:
+    """Yield the names of the variables *value* reads, through expressions."""
+    if isinstance(value, VariableRef):
+        yield value.var
+    elif isinstance(value, RootModel):
+        yield from _references(value.root)
+    elif isinstance(value, BaseModel):
+        for item in value.__dict__.values():
+            yield from _references(item)
+    elif isinstance(value, list | tuple):
+        for item in value:
+            yield from _references(item)
+
+
+def _is_runtime(value: Any, program: _Program) -> bool:
+    """Whether *value* reads a variable -- whose value is only known while the program runs."""
+    return any(name in program.variables or name in program.loop_vars for name in _references(value))
+
+
+def _names(var: Any) -> frozenset[str]:
+    return frozenset(ref.var for ref in (var if isinstance(var, list) else [var]) if isinstance(ref, VariableRef))
+
+
+def _walk(
+    sequence: OpSequence,
+    program: _Program,
+    loops: tuple[_Loop, ...],
+    branches: tuple[tuple[int, int, int], ...],
+) -> None:
+    for item in sequence.items:
+        if isinstance(item, OpSequence):
+            _walk(item, program, loops, branches)
+        elif isinstance(item, VariableDecl):
+            program.variables[item.name] = item
+        elif isinstance(item, ParameterDecl):
+            program.parameters.add(item.name)
+        elif isinstance(item, SweepDecl):
+            program.sweeps.append(item.name)
+        elif isinstance(item, SweepGroup):
+            program.sweeps.extend(spec.name for spec in item.sweeps)
+        elif isinstance(item, Trace):
+            program.traced.add(item.var.var)
+        elif isinstance(item, Store):
+            program.sites.append(_Site(item, loops, branches))
+        elif isinstance(item, Repetition):
+            own = _names(item.var)
+            loop = _Loop(item.axis_name, id(item), _is_runtime(item.count, program), item.axis is not None, own)
+            program.loop_vars |= own
+            _walk(item.body, program, _enter(loop, loops, program), branches)
+        elif isinstance(item, Iteration):
+            iterables: list[IterableSequence] = item.items if isinstance(item.items, list) else [item.items]
+            own = _names(item.var)
+            loop = _Loop(item.axis_name, id(item), _is_runtime(iterables, program), item.axis is not None, own)
+            program.loop_vars |= own
+            _walk(item.body, program, _enter(loop, loops, program), branches)
+        elif isinstance(item, Unrolled):
+            loop = _Loop(item.axis, id(item), False, True, frozenset())
+            inner = _enter(loop, loops, program)
+            for index, body in enumerate(item.bodies):
+                _walk(body, program, inner, (*branches, (id(item), index, len(inner))))
+        elif isinstance(item, Conditional):
+            _walk(item.body, program, loops, (*branches, (id(item), 0, len(loops))))
+
+
+def _enter(loop: _Loop, loops: tuple[_Loop, ...], program: _Program) -> tuple[_Loop, ...]:
+    if any(outer.axis == loop.axis for outer in loops):
+        raise ValueError(f"axis {loop.axis!r} is used by two nested loops: give one of them another 'axis'")
+    if loop.explicit_axis and loop.axis not in loop.own_vars and loop.axis in program.variables:
+        raise ValueError(
+            f"axis {loop.axis!r} is the name of a variable: an axis may share a name only with its own loop variable"
+        )
+    return (*loops, loop)
+
+
+def _array_axes(site: _Site, program: _Program) -> tuple[str, ...]:
+    """The stored variable's own axes, after the checks on arrays and traces."""
+    store = site.store
+    name = store.source.var
+    decl = program.variables.get(name)
+    shape = decl.shape if decl is not None else None
+    traced = name in program.traced
+
+    if store.mode is StoreMode.Trace and (not traced or not shape):
+        raise ValueError(f"store {store.key!r}: mode 'trace' stores an array variable a trace operation writes")
+    if not shape:
+        return ()
+    assert decl is not None
+    if decl.axes is not None:
+        return decl.axes
+    if traced and len(shape) == 1:
+        return (TRACE_AXIS,)
+    raise ValueError(
+        f"store {store.key!r}: the array variable {name!r} is stored, so its axes need names: "
+        f"var_decl({name!r}, ..., axes=(...))"
+    )
+
+
+def _axes(site: _Site, single_body_unrolled: set[tuple[str, int]]) -> tuple[_Loop, ...]:
+    """The buffered loops of *site*: its enclosing loops, less folded ones and unrolled ones it skips."""
+    return tuple(
+        loop
+        for loop in site.loops
+        if loop.axis not in site.store.fold and (site.store.key, loop.node) not in single_body_unrolled
+    )
+
+
+def _check_sites(program: _Program, unrolled_bodies: dict[int, int]) -> None:
+    by_key: dict[str, list[_Site]] = {}
+    for site in program.sites:
+        if site.store.mode in (StoreMode.Average, StoreMode.Count) and not site.store.fold:
+            raise ValueError(
+                f"store {site.store.key!r}: mode {site.store.mode.value!r} folds the loops listed in 'fold', "
+                "and none is listed"
+            )
+        enclosing = {loop.axis for loop in site.loops}
+        unknown = [name for name in site.store.fold if name not in enclosing]
+        if unknown:
+            raise ValueError(f"store {site.store.key!r}: 'fold' names {unknown}, which no enclosing loop is")
+        by_key.setdefault(site.store.key, []).append(site)
+
+    # Which unrolled loops each key is stored in every body of, exactly one body of, or neither.
+    single_body_unrolled: set[tuple[str, int]] = set()
+    for key, sites in by_key.items():
+        bodies: dict[int, set[int]] = {}
+        for site in sites:
+            for node, index, _ in site.branches:
+                if node in unrolled_bodies:
+                    bodies.setdefault(node, set()).add(index)
+        for node, stored in bodies.items():
+            if len(stored) == unrolled_bodies[node]:
+                continue
+            if len(stored) == 1:
+                single_body_unrolled.add((key, node))
+                continue
+            raise ValueError(
+                f"store {key!r} is in {len(stored)} of an unrolled loop's {unrolled_bodies[node]} bodies: "
+                "store a key in every body, giving it the axis, or in exactly one"
+            )
+
+    for key, sites in by_key.items():
+        shapes = set()
+        for site in sites:
+            axes = _axes(site, single_body_unrolled)
+            for loop in axes:
+                if loop.runtime_length:
+                    raise ValueError(
+                        f"store {key!r}: loop {loop.axis!r} has a length known only at run time, "
+                        f"so it can't be an axis: fold it (fold=[{loop.axis!r}])"
+                    )
+            shapes.add(
+                (
+                    site.store.mode,
+                    frozenset(site.store.fold),
+                    tuple(loop.axis for loop in axes),
+                    _array_axes(site, program),
+                )
+            )
+        if len(shapes) > 1:
+            raise ValueError(f"store {key!r} is stored with different modes, folds or axes")
+
+        # A slot of a buffered axis is filled once per pass. Below a folded loop that lies inside
+        # every buffered one, a slot instead collects the passes that stored -- any number of them.
+        buffered = [site for site in sites if _axes(site, single_body_unrolled)]
+        for site in buffered:
+            fold_depth = _fold_depth(site, single_body_unrolled)
+            for node, _, depth in site.branches:
+                if node not in unrolled_bodies and (fold_depth is None or depth <= fold_depth):
+                    raise ValueError(
+                        f"store {key!r} is on a path not always taken, under a buffered axis: a pass that "
+                        "doesn't store it would leave its slot unfilled. Fold the axis, or store it on every path"
+                    )
+        once = [site for site in buffered if _fold_depth(site, single_body_unrolled) is None]
+        for first, second in _pairs(once):
+            if not _exclusive(first, second):
+                raise ValueError(f"store {key!r} is stored twice in one pass of its axes")
+
+
+def _fold_depth(site: _Site, single_body_unrolled: set[tuple[str, int]]) -> int | None:
+    """The index of the outermost folded loop inside every buffered loop of *site*, or :obj:`None`."""
+    buffered = {loop.node for loop in _axes(site, single_body_unrolled)}
+    last_buffered = max((index for index, loop in enumerate(site.loops) if loop.node in buffered), default=-1)
+    for index, loop in enumerate(site.loops):
+        if index > last_buffered and loop.axis in site.store.fold:
+            return index
+    return None
+
+
+def _pairs(sites: list[_Site]) -> Iterator[tuple[_Site, _Site]]:
+    for index, first in enumerate(sites):
+        for second in sites[index + 1 :]:
+            yield first, second
+
+
+def _exclusive(first: _Site, second: _Site) -> bool:
+    """Whether two stores are on exclusive paths: different branches of one node."""
+    branches = {node: index for node, index, _ in first.branches}
+    return any(node in branches and branches[node] != index for node, index, _ in second.branches)
+
+
+def _count_unrolled(sequence: OpSequence, found: dict[int, int]) -> None:
+    for item in sequence.items:
+        if isinstance(item, OpSequence):
+            _count_unrolled(item, found)
+        elif isinstance(item, Unrolled):
+            found[id(item)] = len(item.bodies)
+            for body in item.bodies:
+                _count_unrolled(body, found)
+        elif isinstance(item, Repetition | Iteration | Conditional):
+            _count_unrolled(item.body, found)
+
+
+def check_results(body: OpSequence) -> None:
+    """Check the result rules of a whole program; see :mod:`~.results`.
+
+    :param body: The program.
+    :raises ValueError: At the first rule broken, naming the store, loop or sweep.
+    """
+    program = _Program()
+    _walk(body, program, (), ())
+
+    read = set(_sweeps_read(body))
+    unread = [name for name in program.sweeps if name not in read]
+    if unread:
+        raise ValueError(f"sweep(s) {unread} declared but never read: iterate each with a for loop")
+
+    unrolled_bodies: dict[int, int] = {}
+    _count_unrolled(body, unrolled_bodies)
+    _check_sites(program, unrolled_bodies)

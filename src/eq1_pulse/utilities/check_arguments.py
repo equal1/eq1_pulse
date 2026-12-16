@@ -37,7 +37,7 @@ from pydantic import BaseModel
 from ..models.arguments import ProgramArguments, QualifiedSweepValue
 from ..models.data_ops import ParameterDecl
 from ..models.expressions import ExprBase, sweep_names_in
-from ..models.sequence import Conditional, Iteration, OpSequence, Repetition
+from ..models.sequence import Conditional, Iteration, OpSequence, Repetition, Unrolled
 from ..models.sweeps import SweepDecl, SweepGroup
 
 if TYPE_CHECKING:
@@ -89,7 +89,6 @@ class _Declarations:
 def _consumed_by(iteration: Iteration) -> frozenset[str]:
     """Return the sweep names *iteration* consumes: every sweep its ``items`` trees read.
 
-    The same rule the builder applies in :func:`eq1_pulse.builder._sweeps._consume_sweeps` --
     :func:`~eq1_pulse.models.expressions.sweep_names_in` over each item that is an expression, so an
     inline transform consumes its bases exactly as a bare reference does, and index iteration
     (``indices(len_(sweep("vg")))``) consumes nothing, since a
@@ -130,12 +129,18 @@ def _gather(sequence: OpSequence, found: _Declarations) -> None:
         elif isinstance(item, ParameterDecl):
             found.parameters[item.name] = item
         elif isinstance(item, Iteration):
-            consumed = _consumed_by(item)
+            # A sweep may be iterated by several loops -- one per unrolled copy, say; it takes its
+            # place in the nesting order from the first.
+            already = frozenset().union(*found.consuming_levels)
+            consumed = _consumed_by(item) - already
             if consumed:
                 found.consuming_levels.append(consumed)
             _gather(item.body, found)
         elif isinstance(item, Repetition | Conditional):
             _gather(item.body, found)
+        elif isinstance(item, Unrolled):
+            for body in item.bodies:
+                _gather(body, found)
 
 
 def _program_structure(found: _Declarations) -> list[frozenset[str]]:

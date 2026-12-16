@@ -23,7 +23,7 @@ from eq1_pulse.models.sequence import Conditional, Iteration, OpSequence, Repeti
 def test_repetition_count_accepts_expression():
     """``RepetitionBase.count`` accepts an ``Expression``, like the rest of the widened fields."""
     count = BinaryExpr(binary_op="+", lhs=SymbolExpr(symbol=VariableRef("n")), rhs=LiteralExpr(value=1))
-    rep = Repetition(count=count, body=OpSequence([]))
+    rep = Repetition(var="i", count=count, body=OpSequence([]))
     assert isinstance(rep.count, BinaryExpr)
 
 

@@ -27,7 +27,7 @@ Examples
 
     # Using control flow in sequences
     with build_sequence() as seq:
-        with repeat(10):
+        with repeat(10, var="shot"):
             play("qubit", square_pulse(duration="50ns", amplitude="100mV"))
             measure("qubit", result_var="readout", duration="1us", amplitude="50mV",
                     integration=full_integration())
@@ -98,6 +98,7 @@ from .core import (
     sweep_group,
     trace,
     trigger_pulse,
+    unrolled,
     var,
     var_decl,
     wait,
@@ -148,6 +149,7 @@ __all__ = (
     "sweep_group",
     "trace",
     "trigger_pulse",
+    "unrolled",
     "var",
     "var_decl",
     "wait",

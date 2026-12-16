@@ -74,7 +74,9 @@ def test_control_flow_and_sequence_rebuild_sweep():
             "rhs": {"value": 1},
         },
     }
-    rep: Any = TypeAdapter(DiscriminableOp).validate_python({"repeat": {"count": _EXPR_DOCUMENT, "body": []}})
+    rep: Any = TypeAdapter(DiscriminableOp).validate_python(
+        {"repeat": {"count": _EXPR_DOCUMENT, "var": "i", "body": []}}
+    )
     assert isinstance(rep.count, BinaryExpr)
 
     cond: Any = TypeAdapter(OpSequenceItem).validate_python({"if": {"var": compare_document, "body": []}})

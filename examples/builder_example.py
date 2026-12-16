@@ -88,7 +88,7 @@ def example_with_repetition():
 
     with build_sequence() as seq:
         # Repeat a pulse sequence 10 times
-        with repeat(10):
+        with repeat(10, var="shot"):
             play("qubit", square_pulse(duration="50ns", amplitude="100mV"))
             wait("qubit", duration="50ns")
 
@@ -181,7 +181,7 @@ def example_complex_program():
         var_decl("amp", "int", unit="mV")
         var_decl("measurement", "complex", unit="mV")
         # Repeated Rabi experiment
-        with repeat(100):
+        with repeat(100, var="shot"):
             # Sweep pulse amplitude
             with for_("amp", LinSpace(start=0, stop=200, num=10)):
                 # Apply pulse with variable amplitude

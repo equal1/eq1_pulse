@@ -158,7 +158,7 @@ class TestVariableDeclarationTracking:
         with build_sequence():
             var_decl("outer", "int")
 
-            with repeat(5):
+            with repeat(5, var="shot"):
                 # Can access outer variable
                 var_ref = var("outer")
                 assert var_ref.var == "outer"
@@ -564,7 +564,7 @@ class TestVariableReferencesInBuilderFunctions:
         with build_sequence() as seq:
             var_decl("outer_freq", "float")
 
-            with repeat(3):
+            with repeat(3, var="shot"):
                 # Should be able to use outer_freq here
                 set_frequency("qubit", frequency="outer_freq")
                 pulse = square_pulse(duration="10us", amplitude="50mV")

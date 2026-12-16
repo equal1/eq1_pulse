@@ -50,7 +50,7 @@ class TestVariableDeclarationVerification:
             var("outer_var")
 
             # Variable should be accessible in nested repeat
-            with repeat(5):
+            with repeat(5, var="shot"):
                 var("outer_var")
 
                 # Declare a variable in nested context
@@ -159,7 +159,7 @@ class TestVariableDeclarationVerification:
         with build_sequence():
             var_decl("global_var", "int")
 
-            with repeat(3):
+            with repeat(3, var="shot"):
                 var("global_var")  # Should work
 
                 var_decl("repeat_var", "float")
@@ -204,7 +204,7 @@ class TestExternalSymbolDeclarationVerification:
             ext("q0.f01")
 
             # External symbol should be accessible in nested repeat
-            with repeat(5):
+            with repeat(5, var="shot"):
                 ext("q0.f01")
 
                 # Declare an external symbol in nested context

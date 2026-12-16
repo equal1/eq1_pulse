@@ -3,10 +3,10 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from enum import StrEnum
-from typing import TYPE_CHECKING, Annotated, Any, Final, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, Self
 
 import numpy as np
-from pydantic import Discriminator, Tag
+from pydantic import Discriminator, Field, Tag, model_validator
 
 from .base_models import LeanModel
 from .basic_types import (
@@ -196,8 +196,29 @@ class VariableDecl(SymbolDeclBase):
     name: IdentifierStr
     """Name of the variable. Must be a valid identifier."""
 
+    axes: tuple[IdentifierStr, ...] | None = None
+    """Names for the variable's own axes, one per entry of :attr:`shape`.
+
+    A stored array variable's axes follow the loop axes of its result, so they need names: required
+    when an array variable is stored, except for a one-axis variable a ``trace`` writes, whose axis
+    is ``bin`` by default.
+    """
+
     def __init__(self, name: str, **data):
         super().__init__(name=name, **data)
+
+    @model_validator(mode="after")
+    def _validate_axes(self) -> Self:
+        if self.axes is None:
+            return self
+        if self.shape is None or len(self.axes) != len(self.shape):
+            raise ValueError(
+                f"var_decl {self.name!r}: 'axes' names one axis per entry of 'shape': "
+                f"axes {self.axes}, shape {self.shape}"
+            )
+        if len(set(self.axes)) != len(self.axes):
+            raise ValueError(f"var_decl {self.name!r}: 'axes' names an axis twice: {self.axes}")
+        return self
 
 
 class ParameterDecl(SymbolDeclBase):
@@ -349,7 +370,12 @@ class Discriminate(DataOpBase):
 
 
 class StoreMode(StrEnum):
-    """Storage modes for storing variable data."""
+    """How a store folds the axes it lists in ``fold``.
+
+    ``last``, ``average`` and ``count`` fold the listed loops into the last value, the mean, or the
+    number of true values. ``trace`` stores an array variable a ``trace`` operation wrote, keeping
+    every bin, and averages the listed loops.
+    """
 
     Last = "last"
     Average = "average"
@@ -362,7 +388,16 @@ type StoreModeLike = StoreMode | StoreModeLiteral
 
 
 class Store(DataOpBase):
-    """Store operation to save variable data for later retrieval."""
+    """Store a variable's value into a result, for retrieval after the program completes.
+
+    Every loop enclosing the store is an axis of the result -- named by the loop's axis name,
+    outermost first -- unless the store lists it in :attr:`fold`; nothing is folded implicitly. A
+    stored array variable's own axes follow, named by its declaration. The result's shape is
+    therefore the program's to declare and the compiler's to work out; a store has no shape field.
+    The document validates the rules that involve the enclosing program (see
+    :mod:`~.results`): fold names must name enclosing loops, one key stored on several paths must
+    agree, a buffered axis may not leave a slot unfilled.
+    """
 
     op_type: Literal["store"] = "store"
     """The type discriminator, always "store"."""
@@ -370,8 +405,10 @@ class Store(DataOpBase):
     """The key to identify the stored data: the result stream it is written to."""
     source: VarName
     """The source variable to store."""
-    mode: StoreMode
-    """The storage mode to use."""
+    mode: StoreMode = StoreMode.Last
+    """How the folded axes are folded: ``last`` (the default), ``average``, ``count``, or ``trace``."""
+    fold: list[IdentifierStr] = Field(default_factory=list)
+    """The axis names of the enclosing loops to fold, by :attr:`mode`. Every other loop is an axis."""
 
     if TYPE_CHECKING:
 
@@ -381,9 +418,16 @@ class Store(DataOpBase):
             *,
             key: str,
             source: VariableRefLike,
-            mode: StoreModeLike,
+            mode: StoreModeLike = StoreMode.Last,
+            fold: list[str] | None = None,
             **data,
         ): ...
+
+    @model_validator(mode="after")
+    def _validate_fold(self) -> Self:
+        if len(set(self.fold)) != len(self.fold):
+            raise ValueError(f"store {self.key!r}: 'fold' names an axis twice: {self.fold}")
+        return self
 
 
 class Assign(DataOpBase):

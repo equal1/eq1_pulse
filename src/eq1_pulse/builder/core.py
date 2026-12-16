@@ -24,7 +24,7 @@ Examples
 
     # Using control flow
     with build_sequence() as seq:
-        with repeat(10):
+        with repeat(10, var="shot"):
             play("qubit", square_pulse(duration="50ns", amplitude="100mV"))
             measure("qubit", result_var="readout", duration="1us", amplitude="50mV",
                     integration=full_integration())
@@ -79,7 +79,7 @@ from ..models.document import (
 from ..models.external_block import ExternalBlock
 from ..models.pulse_types import PulseType
 from ..models.reference_types import PulseRef, VariableRef
-from ..models.sequence import Conditional, Iteration, OpSequence, Repetition
+from ..models.sequence import Conditional, Iteration, OpSequence, Repetition, Unrolled
 from ._coerce import (
     as_channel_ref,
     as_duration,
@@ -127,15 +127,16 @@ from ._state import (
     _register_variable,
 )
 from ._state import _get_state as _get_state
-from ._sweeps import _check_zipped_lock_step, _consume_sweeps
+from ._sweeps import _check_zipped_lock_step
 from ._sweeps import sweep as sweep
 from ._sweeps import sweep_decl as sweep_decl
 from ._sweeps import sweep_group as sweep_group
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Iterable, Iterator, Mapping
 
     from ..models.basic_types import AmplitudeLike, DurationLike, FrequencyLike, MagnitudeLike, PhaseLike, ThresholdLike
+    from ..models.control_flow import LoopOrderLike
     from ..models.data_ops import ComparisonModeLike, ComplexToRealProjectionModeLike, SymbolValueLike
     from ..models.document import ChannelDirectionLike
     from ..models.reference_types import ChannelRefLike, PulseRefLike, SymbolRefLike, VariableRefLike
@@ -185,6 +186,7 @@ __all__ = (
     "sweep_group",
     "trace",
     "trigger_pulse",
+    "unrolled",
     "var",
     "var_decl",
     "wait",
@@ -272,6 +274,73 @@ def build_document(
     document.check()
 
 
+def unrolled[T: str | int | float | bool](axis: str, values: Iterable[T]) -> Iterator[T]:
+    """Mark a Python loop as an axis of the results stored inside it.
+
+    Written ``for q in unrolled("qubit", ["q1", "q2"]):``.
+
+    A Python loop runs when the program is *built*, so it writes its body once per value. This keeps
+    those copies together as one ``unrolled`` operation -- an axis named *axis*, its coordinates
+    *values*, one body per value, run in order -- so that a result key stored in every copy gets
+    that axis. Use it when the body differs per value in ways a :func:`for_` loop's single body
+    can't express: a loop over qubits, whose channel names are literal.
+
+    A key stored in exactly one copy has no such axis; one stored in some copies but not all is
+    refused when the document is checked. Leaving the loop early with ``break`` keeps the copies
+    already written.
+
+    :param axis: The axis name
+    :param values: The coordinates, one per copy: strings, numbers or booleans, all different
+    :return: An iterator over *values*, each step building the next copy
+
+    :raises RuntimeError: If not called within a sequence context
+    :raises ValueError: If *values* is empty, or a value is not a JSON scalar
+
+    Examples
+
+    .. code-block:: python
+
+        from eq1_pulse.builder import *
+
+        with build_document():
+            var_decl("s", "bool")
+            with repeat(1000, var="shot"):
+                for q in unrolled("qubit", ["q1", "q2", "q3"]):
+                    play(f"{q}_drive", square_pulse(duration="20ns", amplitude="100mV"))
+                    record(f"{q}_readout", "s", duration="1us", integration=full_integration())
+                    store("p1", "s", mode="average", fold=["shot"])   # shape (qubit=3,)
+    """
+    parent = _current_context("unrolled()")
+    if not _in_sequence(parent):
+        raise _not_a_sequence_context("unrolled()")
+
+    items = list(values)
+    if not items:
+        raise ValueError(f"unrolled({axis!r}): needs at least one value")
+    for item in items:
+        if not isinstance(item, str | int | float | bool):
+            raise ValueError(
+                f"unrolled({axis!r}): {item!r} is not a coordinate -- use strings, numbers or booleans, "
+                "and look the objects up inside the loop"
+            )
+
+    op = Unrolled(axis=axis, values=items, bodies=[OpSequence([]) for _ in items])  # type: ignore[arg-type]
+    _add_to_sequence(parent, op)
+    entered = 0
+    try:
+        for item, body in zip(items, op.bodies, strict=True):
+            _push_context(body)
+            entered += 1
+            try:
+                yield item
+            finally:
+                _pop_context()
+    finally:
+        # A `break` closes the generator part-way: keep only the copies written.
+        del op.values[entered:]
+        del op.bodies[entered:]
+
+
 @contextmanager
 def sub_sequence() -> Iterator[OpSequence]:
     """Context manager for building a nested sub-sequence.
@@ -323,10 +392,21 @@ def sub_sequence() -> Iterator[OpSequence]:
 
 
 @contextmanager
-def repeat(count: int | str | SymbolRefLike | ExprLike) -> Iterator[Repetition]:
+def repeat(
+    count: int | str | SymbolRefLike | ExprLike,
+    *,
+    var: str,
+    axis: str | None = None,
+) -> Iterator[Repetition]:
     """Context manager for building a repetition block.
 
+    Every loop is named: the loop is an axis of each result stored inside it, unless the store
+    folds it (``store(..., fold=["shot"])``).
+
     :param count: Number of times to repeat, or a variable/external reference resolved at run time
+    :param var: The loop's counter, declared by the loop: an integer from 0 to ``count - 1``,
+        readable in the body as ``var("shot")``
+    :param axis: The loop's axis name in results; *var* when not given
 
     :yield: The repetition being built
 
@@ -339,11 +419,11 @@ def repeat(count: int | str | SymbolRefLike | ExprLike) -> Iterator[Repetition]:
         from eq1_pulse.builder import *
 
         with build_sequence():
-            with repeat(10):
+            with repeat(10, var="shot"):
                 play("qubit", square_pulse(duration="50ns", amplitude="100mV"))
 
             var_decl("n", "int")
-            with repeat(var("n")):
+            with repeat(var("n"), var="i"):
                 play("qubit", square_pulse(duration="50ns", amplitude="100mV"))
     """
     parent = _current_context("repeat()")
@@ -352,26 +432,14 @@ def repeat(count: int | str | SymbolRefLike | ExprLike) -> Iterator[Repetition]:
         raise _not_a_sequence_context("repeat()")
 
     count = _validate_or_pass_through(count, param_name="count", context="repeat()")
-    rep = Repetition(count=count, body=OpSequence([]))  # type: ignore[arg-type]
+    rep = Repetition(count=count, var=var, axis=axis, body=OpSequence([]))  # type: ignore[arg-type]
     _add_to_sequence(parent, rep)
     _push_context(rep)
     try:
+        _register_variable(var)
         yield rep
     finally:
         _pop_context()
-
-
-def _loop_description(validated_vars: list[VariableRefLike] | VariableRefLike) -> str:
-    """Spell a ``for_()`` back the way it was written, for the second-consumer error message.
-
-    :param validated_vars: The loop's already-validated variable reference(s)
-
-    :return: A short description such as ``for_('v')`` or ``for_(['a', 'f'])``
-    """
-    if isinstance(validated_vars, list):
-        names = ", ".join(repr(ref.var) for ref in cast("list[VariableRef]", validated_vars))
-        return f"for_([{names}])"
-    return f"for_({cast('VariableRef', validated_vars).var!r})"
 
 
 @overload
@@ -379,6 +447,10 @@ def _loop_description(validated_vars: list[VariableRefLike] | VariableRefLike) -
 def for_(
     var: str | VariableRefLike,
     items: IterableLike,
+    *,
+    axis: str | None = None,
+    order: LoopOrderLike = "linear",
+    unroll: bool = False,
 ) -> Iterator[Iteration]: ...
 
 
@@ -387,6 +459,10 @@ def for_(
 def for_(
     var: list[str | VariableRefLike],
     items: list[IterableLike] | IterableLike,
+    *,
+    axis: str | None = None,
+    order: LoopOrderLike = "linear",
+    unroll: bool = False,
 ) -> Iterator[Iteration]: ...
 
 
@@ -394,8 +470,16 @@ def for_(
 def for_(
     var: str | VariableRefLike | list[str | VariableRefLike],
     items: IterableLike | list[IterableLike],
+    *,
+    axis: str | None = None,
+    order: LoopOrderLike = "linear",
+    unroll: bool = False,
 ) -> Iterator[Iteration]:
     """Context manager for building an iteration (for loop).
+
+    The loop is an axis of each result stored inside it, named by *axis* or the loop variable,
+    unless the store folds it. It is one loop in the document, compiled to one loop on the target --
+    not a Python loop: see :func:`unrolled` for that.
 
     Supports both single and zipped iteration:
 
@@ -411,11 +495,18 @@ def for_(
         - For zipped iteration: list of iterables, one per variable. A single iterable
           is broadcast across all of the variables.
 
+    :param axis: The loop's axis name in results; the loop variable when not given. Required for
+        zipped iteration, which has no single variable
+    :param order: ``"linear"`` (the default) or ``"zigzag"`` (``0, N-1, 1, N-2, ...``). Results are
+        stored in grid order either way
+    :param unroll: Unroll the loop at compile time, each copy seeing its item as a constant; the
+        items are then fixed when the program is compiled
+
     :yield: The iteration being built
 
     :raises RuntimeError: If not called within a sequence context, if an item references an
-        undeclared symbol or sweep, if a sweep it reads is already iterated by another loop, or if
-        a zipped loop's items read sweeps that do not advance together
+        undeclared symbol or sweep, or if a zipped loop's items read sweeps that do not advance
+        together
     :raises ValueError: If var/items length mismatch in zipped iteration
 
     Examples
@@ -436,7 +527,7 @@ def for_(
             var_decl("amp", "float", unit="mV")
             with for_(
                 ["freq", "amp"],
-                [range(4000, 6000, 100), LinSpace(start=10, stop=100, num=100)]
+                [range(4000, 6000, 100), LinSpace(start=10, stop=100, num=100)], axis="freq_amp"
             ):
                 set_frequency("qubit", var("freq"))
                 play("qubit", square_pulse(
@@ -468,7 +559,7 @@ def for_(
         # Multiple variables - items must be a list of iterables (zipped iteration)
         if not isinstance(items, list):
             # A single iterable provided for multiple variables is broadcast, so that
-            # for_(["i", "j"], range(10)) iterates the same range for both. Wrapping it
+            # for_(["i", "j"], range(10), axis="i_j") iterates the same range for both. Wrapping it
             # in a one-element list instead would fail the model's length check.
             validated_items = [_validate_iteration_item(items)] * len(validated_vars)
         else:
@@ -489,13 +580,18 @@ def for_(
     if not _in_sequence(parent):
         raise _not_a_sequence_context("for_()")
 
-    # A loop takes its position in the nesting order from the sweeps it iterates, so each of
-    # them may be iterated by exactly one loop, and a zipped loop -- one level of nesting -- may
-    # only zip sweeps that advance together (parameter sweeps plan, section 7).
-    _consume_sweeps(validated_items, _loop_description(validated_vars))
+    # A zipped loop -- one level of nesting -- may only zip sweeps that advance together
+    # (parameter sweeps plan, section 7). A sweep may be iterated by any number of loops.
     _check_zipped_lock_step(validated_items)
 
-    iter_obj = Iteration(var=validated_vars, items=validated_items, body=OpSequence([]))
+    iter_obj = Iteration(
+        var=validated_vars,
+        items=validated_items,
+        axis=axis,
+        order=order,
+        unroll=unroll,
+        body=OpSequence([]),
+    )  # type: ignore[arg-type]
     _add_to_sequence(parent, iter_obj)
     _push_context(iter_obj)
     try:
@@ -562,6 +658,7 @@ def var_decl(
     *,
     shape: tuple[int, ...] | None = None,
     unit: str | None = None,
+    axes: tuple[str, ...] | None = None,
 ) -> None:
     """Declare a variable for use in the current context.
 
@@ -573,6 +670,9 @@ def var_decl(
     :param dtype: Data type of the variable ("bool", "int", "float", or "complex")
     :param shape: Optional shape for array variables (e.g., (10,) for 1D array)
     :param unit: Optional unit string (e.g., "mV", "ns", "GHz") for the variable
+    :param axes: Names for the variable's own axes, one per entry of *shape*. A stored array
+        variable's axes follow the loop axes of its result, so storing one needs them, except a
+        one-axis variable a :func:`trace` writes, whose axis is ``bin`` by default
 
     Examples
 
@@ -587,10 +687,10 @@ def var_decl(
             # Declare an integer variable for iteration
             var_decl("count", "int")
 
-            # Declare a complex array variable
-            var_decl("iq_data", "complex", shape=(100,))
+            # Declare a complex array variable, naming its axis for storing
+            var_decl("iq_data", "complex", shape=(100,), axes=("sample",))
     """
-    var_decl_obj = VariableDecl(name=name, dtype=dtype, shape=shape, unit=unit)
+    var_decl_obj = VariableDecl(name=name, dtype=dtype, shape=shape, unit=unit, axes=axes)
 
     # Register the variable as declared in the current context
     _register_variable(name)
@@ -667,7 +767,7 @@ def param_decl(
             # An optional parameter with a fallback default
             param_decl("amp", "float", unit="mV", default=50, min=0, max=200)
 
-            with repeat(var("n_shots")):
+            with repeat(var("n_shots"), var="shot"):
                 play("qubit", square_pulse(duration="50ns", amplitude=var("amp")))
     """
     param_decl_obj = ParameterDecl(
@@ -1122,13 +1222,19 @@ def record(
     *,
     duration: DurationLike | SymbolRefLike | ExprLike,
     integration: FullIntegration | DemodIntegration,
+    time_of_flight: DurationLike | SymbolRefLike | ExprLike | None = None,
 ) -> None:
     """Record (acquire) data from a channel.
+
+    The result is the mean of the (demodulated) samples over the window: a voltage, in the
+    variable's declared unit.
 
     :param channel: Channel to record from
     :param var: Variable to store the result
     :param duration: Recording duration, or a variable/external reference
     :param integration: Integration configuration (use :func:`full_integration` or :func:`demod_integration`)
+    :param time_of_flight: Delay from the start of the operation to the start of the acquisition
+        window, or :obj:`None` to use the target's configured time of flight
 
     Examples
 
@@ -1153,8 +1259,19 @@ def record(
     validated_var = _validate_variable_ref(var)
     channel = as_channel_ref(channel)
     validated_duration = _coerce_or_ref(duration, coerce=as_duration, param_name="duration", context="record()")
+    validated_tof = (
+        None
+        if time_of_flight is None
+        else _coerce_or_ref(time_of_flight, coerce=as_duration, param_name="time_of_flight", context="record()")
+    )
 
-    op = Record(channel=channel, var=validated_var, duration=validated_duration, integration=integration)  # type: ignore[arg-type]
+    op = Record(
+        channel=channel,
+        var=validated_var,
+        duration=validated_duration,  # type: ignore[arg-type]
+        integration=integration,
+        time_of_flight=validated_tof,  # type: ignore[arg-type]
+    )
 
     context = _current_context("record()")
     if not _in_sequence(context):
@@ -1343,16 +1460,21 @@ def store(
     source: str | VariableRefLike,
     *,
     mode: StoreMode | StoreModeLiteral = "last",
+    fold: list[str] | tuple[str, ...] = (),
 ) -> None:
     """Store a variable value for later retrieval.
 
-    This operation stores the value of a variable to persistent storage
-    for analysis after the pulse program completes. Different storage modes
-    allow for averaging, counting, or trace capture.
+    This operation stores the value of a variable to persistent storage for analysis after the
+    pulse program completes. Every loop enclosing the store is an axis of the result -- named by the
+    loop's axis name, outermost first -- unless it is listed in *fold*; nothing is folded
+    implicitly. *mode* says how the folded loops are folded.
 
-    :param key: Storage key for retrieving the data
+    :param key: Storage key for retrieving the data: the result's name
     :param source: Source variable to store
-    :param mode: Storage mode - how to aggregate multiple values
+    :param mode: How the loops in *fold* are folded: ``"last"`` (the default), ``"average"``,
+        ``"count"`` (of true values), or ``"trace"`` -- an array a :func:`trace` writes, every bin
+        kept, the folded loops averaged. ``"average"`` and ``"count"`` need something to fold
+    :param fold: Axis names of enclosing loops to fold; every other enclosing loop is an axis
 
     Examples
 
@@ -1361,27 +1483,20 @@ def store(
         from eq1_pulse.builder import *
 
         with build_sequence():
-            var_decl("measurement", "complex", unit="mV")
-            var_decl("result", "complex", unit="mV")
-            # ... perform measurement to populate measurement ...
-
-            # Store single measurement
-            store("result", "measurement", mode="last")
-
-        # Average multiple measurements
-        with build_sequence():
-            var_decl("i", "int")
             var_decl("m", "complex", unit="mV")
-
-            with repeat(100):
-                measure("drive", result_var="m", duration="1us", amplitude="50mV",
+            var_decl("s", "bool")
+            with repeat(1000, var="shot"):
+                measure("readout", result_var="m", duration="1us", amplitude="50mV",
                         integration=full_integration())
-                store("avg_result", "m", mode="average")
+                discriminate("s", "m", threshold="0.1mV")
+
+                store("iq", "m", mode="average", fold=["shot"])   # one value: the mean IQ
+                store("shots", "s")                               # 1000 values, axis "shot"
     """
     # Validate variable reference
     validated_source = _validate_variable_ref(source)
 
-    op = Store(key=key, source=validated_source, mode=mode)  # type: ignore[arg-type]
+    op = Store(key=key, source=validated_source, mode=mode, fold=list(fold))  # type: ignore[arg-type]
 
     context = _current_context("store()")
     if not _in_sequence(context):
@@ -1434,6 +1549,7 @@ def measure(
     duration: DurationLike,
     amplitude: AmplitudeLike,
     integration: FullIntegration | DemodIntegration,
+    time_of_flight: DurationLike | SymbolRefLike | ExprLike | None = None,
 ) -> None:
     """Perform a measurement (simultaneous play + record).
 
@@ -1446,6 +1562,8 @@ def measure(
     :param duration: Measurement duration
     :param amplitude: Measurement pulse amplitude
     :param integration: Integration configuration (use :func:`full_integration` or :func:`demod_integration`)
+    :param time_of_flight: Delay from the start of the pulse to the start of the acquisition window,
+        or :obj:`None` to use the target's configured time of flight
 
     Examples
 
@@ -1491,6 +1609,7 @@ def measure(
         result_var,
         duration=duration,
         integration=integration,
+        time_of_flight=time_of_flight,
     )
 
 

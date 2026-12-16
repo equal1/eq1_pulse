@@ -35,6 +35,7 @@ def example_zipped_iteration_two_variables():
                 range(4000, 4010),  # Frequency sweep from 4000 to 4009 MHz
                 [10, 20, 30, 40, 50, 60, 70, 80, 90, 100],  # Corresponding amplitudes
             ],
+            axis="freq_amp",
         ):
             # Use variables in operations
             play("qubit", square_pulse(duration="100ns", amplitude=var("amp")))
@@ -64,6 +65,7 @@ def example_zipped_iteration_three_variables():
                 Range(start=4000, stop=4008, step=2),  # 5 elements: 4000, 4002, 4004, 4006, 4008
                 LinSpace(start=10, stop=100, num=5),  # 5 elements
             ],
+            axis="freq_amp",
         ):
             # Both variables are available inside the loop
             play("ch1", square_pulse(duration="100ns", amplitude=var("amp")))
@@ -96,6 +98,7 @@ def example_zipped_iteration_with_measurements():
                 LinSpace(start=10, stop=100, num=num_steps),
                 [0, 90, 180, 270, 360],
             ],
+            axis="freq_amp_phase",
         ):
             # Play pulse with variable parameters
             play("qubit", square_pulse(duration="100ns", amplitude=var("amp")))

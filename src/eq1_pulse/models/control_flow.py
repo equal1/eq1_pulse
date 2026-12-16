@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Sized
+from enum import StrEnum
 from typing import Annotated, Literal, Self
 
 from pydantic import (
@@ -14,10 +15,18 @@ from pydantic import (
 
 from .base_models import LeanModel
 from .basic_types import LinSpace, OpBase, Range
+from .identifier_str import IdentifierStr
 from .nd_array import NumpyIterableArray
 from .reference_types import ExternalRef, VariableRef, VarName
 
-__all__ = "ConditionalBase", "IterationBase", "RepetitionBase"
+__all__ = (
+    "ConditionalBase",
+    "IterationBase",
+    "LoopOrder",
+    "RepetitionBase",
+    "UnrolledBase",
+    "UnrolledValue",
+)
 
 
 class SequenceBase[ItemT](RootModel[list[ItemT]]):
@@ -81,6 +90,14 @@ class RepetitionBase[BodyT](OpBase):
     The literal branch keeps its ``ge=0`` constraint; there is nothing to constrain on the symbol
     branch, which is the "declare, never enforce" split every other symbol value follows.
     """
+    var: VarName | None = None
+    """The loop's counter: an integer variable running from 0 to ``count - 1``, declared by the loop.
+
+    Required in a sequence (:class:`~.sequence.Repetition`): every loop has a name, because every
+    loop is an axis of each result stored inside it unless the store folds it.
+    """
+    axis: IdentifierStr | None = None
+    """The name of the loop's axis in results stored inside it; :attr:`var` when not given."""
     body: BodyT
     """The sequence of operations to repeat."""
 
@@ -121,6 +138,16 @@ def _known_length(item: IterableSequence) -> int | None:
     return len(item) if isinstance(item, Sized) else None
 
 
+class LoopOrder(StrEnum):
+    """The order a ``for`` loop visits its items in."""
+
+    Linear = "linear"
+    Zigzag = "zigzag"
+
+
+type LoopOrderLike = LoopOrder | Literal["linear", "zigzag"]
+
+
 class IterationBase[BodyT](OpBase):
     """Base class for iteration over a sequence of operations.
 
@@ -144,6 +171,22 @@ class IterationBase[BodyT](OpBase):
     It can be a single iterable or a list of iterables when iterating
     over multiple variables simultaneously.
     """
+    axis: IdentifierStr | None = None
+    """The name of the loop's axis in results stored inside it.
+
+    Defaults to the loop variable; required when the loop zips several variables, which have no
+    single name.
+    """
+    order: LoopOrder = LoopOrder.Linear
+    """The order the items are visited in: ``linear``, or ``zigzag`` (``0, N-1, 1, N-2, ...``).
+
+    Order belongs to execution. Results are stored in grid order whatever the order: the consumer
+    records each axis's order and puts a zigzag axis back on the grid.
+    """
+    unroll: bool = False
+    """Unroll the loop at compile time: one copy of the body per item, each seeing its item as a
+    constant. The items are then compile-stage, so changing them recompiles. The loop is still an
+    ordinary axis."""
 
     body: BodyT
     """The sequence of operations to execute in each iteration."""
@@ -164,9 +207,64 @@ class IterationBase[BodyT](OpBase):
             lengths = [length for item in self.items if (length := _known_length(item)) is not None]
             if lengths and not all(length == lengths[0] for length in lengths[1:]):
                 raise ValueError("All 'items' must have the same length.")
+            if len(self.var) > 1 and self.axis is None:
+                raise ValueError("A loop over several variables has no single name: give it an 'axis'.")
         else:
             if isinstance(self.items, list):
                 raise ValueError("Both 'var' and 'items' must be lists or both must be single values.")
+        return self
+
+    @property
+    def axis_name(self) -> str:
+        """The loop's axis name: :attr:`axis`, or the single loop variable's name."""
+        if self.axis is not None:
+            return self.axis
+        var = self.var[0] if isinstance(self.var, list) else self.var
+        return var.var
+
+
+type UnrolledValue = str | int | float | bool
+"""A coordinate of an unrolled axis: any JSON scalar, so a channel name or a qubit label will do."""
+
+
+class UnrolledBase[BodyT](OpBase):
+    """A Python loop the builder unrolled, kept as one axis: one body per value, run in order.
+
+    Written with :func:`~eq1_pulse.builder.unrolled`::
+
+        for q in unrolled("qubit", ["q1", "q2"]):
+            ...
+
+    Each body is one pass. The bodies may differ in structure -- each copy names its own channels,
+    say -- which a ``for`` loop's single body cannot. A result key stored in every body has the
+    axis; a key stored in exactly one body does not; a key stored in some bodies but not all is
+    refused.
+
+    :ivar op_type: Operation type, always "unrolled" -- the sole key of its wire object
+    :ivar axis: The axis name
+    :ivar values: The coordinates, one per body
+    :ivar bodies: The bodies, one per value
+    """
+
+    op_type: Literal["unrolled"] = "unrolled"
+    """The type discriminator, always "unrolled"."""
+    axis: IdentifierStr
+    """The axis name."""
+    values: list[UnrolledValue]
+    """The axis's coordinates, one per body, all different."""
+    bodies: list[BodyT]
+    """The bodies, one per value, run in order."""
+
+    @model_validator(mode="after")
+    def _validate_values_vs_bodies(self) -> Self:
+        if not self.values:
+            raise ValueError("An unrolled loop needs at least one value.")
+        if len(self.values) != len(self.bodies):
+            raise ValueError(
+                f"An unrolled loop needs one body per value: {len(self.values)} value(s), {len(self.bodies)} body(ies)."
+            )
+        if len({(type(value), value) for value in self.values}) != len(self.values):
+            raise ValueError(f"An unrolled loop's values must all differ: {self.values!r}")
         return self
 
 
@@ -208,5 +306,6 @@ from .expressions import CompareExpr, LogicalExpr, NotExpr, SweepSource, ValueRe
 
 Indices.model_rebuild()
 RepetitionBase.model_rebuild()
+UnrolledBase.model_rebuild()
 IterationBase.model_rebuild()
 ConditionalBase.model_rebuild()

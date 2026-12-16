@@ -774,7 +774,7 @@ the responsibility of whatever submits the program.
 
         set_frequency("q0_drive", ext("q0.f01"))
 
-        with repeat(var("n_shots")):
+        with repeat(var("n_shots"), var="shot"):
             play("q0_drive", square_pulse(duration="25ns", amplitude=ext("q0.pi_amp")))
 
 See ``examples/calibrated_rabi.py`` for a full sequence built from both kinds of late-bound value.
@@ -1038,7 +1038,7 @@ A transform is an expression over one or more sweeps, computed before the loop. 
     with for_(["p1", "p2"], [
         sweep("detuning") * ext("vg.m11") + ext("vg.o1"),
         sweep("detuning") * ext("vg.m21") + ext("vg.o2"),
-    ]):
+    ], axis="p1_p2"):
         play("gate_1", step_pulse(duration="100ns", amplitude=var("p1")))
         play("gate_2", step_pulse(duration="100ns", amplitude=var("p2")))
 
@@ -1127,7 +1127,7 @@ Execute a block a fixed number of times:
 
 .. code-block:: python
 
-    with repeat(count):
+    with repeat(count, var="shot"):
         # operations
 
 Example:
@@ -1135,7 +1135,7 @@ Example:
 .. code-block:: python
 
     with build_sequence() as seq:
-        with repeat(100):
+        with repeat(100, var="shot"):
             play("qubit", square_pulse(duration="50ns", amplitude="50mV"))
             wait("qubit", duration="50ns")
 
@@ -1251,7 +1251,7 @@ Example:
             amplitude="30mV",
             integration=full_integration(),
         )
-        store("rabi_data", "result", mode="average")
+        store("rabi_data", "result")  # one value per amplitude: the loop is an axis
 
 Advanced Patterns
 -----------------
@@ -1350,8 +1350,8 @@ Here's a complete Rabi oscillation experiment:
                 threshold="0.5mV"
             )
 
-            # Store result
-            store("rabi_amplitude", "state", mode="average")
+            # Store result: one value per amplitude (the loop is an axis of the result)
+            store("rabi_amplitude", "state")
 
             # Wait for qubit to relax
             wait("qubit", duration="10us")

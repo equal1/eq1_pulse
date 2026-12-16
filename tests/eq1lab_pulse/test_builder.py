@@ -329,7 +329,7 @@ class TestControlFlow:
     def test_repeat(self):
         """Test repeat loop."""
         with build_sequence() as seq:
-            with repeat(10):
+            with repeat(10, var="shot"):
                 play("ch1", square_pulse(duration="10us", amplitude="100mV"))
 
         assert len(seq.items) == 1
@@ -341,7 +341,7 @@ class TestControlFlow:
         """Test repeat loop with a variable count."""
         with build_sequence() as seq:
             var_decl("n", "int")
-            with repeat(var("n")):
+            with repeat(var("n"), var="shot"):
                 play("ch1", square_pulse(duration="10us", amplitude="100mV"))
 
         assert len(seq.items) == 2
@@ -376,7 +376,7 @@ class TestControlFlow:
         with build_sequence() as seq:
             var_decl("i", "int")
             var_decl("result", "bool")
-            with repeat(5):
+            with repeat(5, var="shot"):
                 with for_("i", range(10)):
                     with if_("result"):
                         play("ch1", square_pulse(duration="10us", amplitude="100mV"))
@@ -867,7 +867,7 @@ class TestExternalBlock:
     def test_in_repeat(self):
         """Test external_block inside a repeat loop."""
         with build_sequence() as seq:
-            with repeat(3):
+            with repeat(3, var="shot"):
                 external_block("q0", program="eq1.cal.cz")
 
         assert isinstance(seq.items[0], Repetition)
@@ -918,7 +918,7 @@ class TestErrorHandling:
     def test_repeat_without_context_raises_error(self):
         """Test that repeat outside context raises error."""
         with pytest.raises(RuntimeError, match="No active building context for repeat\\(\\)"):
-            with repeat(5):
+            with repeat(5, var="shot"):
                 pass
 
     def test_for_without_context_raises_error(self):
@@ -964,7 +964,7 @@ class TestComplexScenarios:
             var_decl("is_excited", "bool")
 
             # This nested structure is intentional for active reset
-            with repeat(3):
+            with repeat(3, var="shot"):
                 measure(
                     "qubit",
                     result_var="raw",
@@ -1086,7 +1086,7 @@ class TestNestedDecorators:
             play(qubit, square_pulse(duration="20ns", amplitude="100mV"))
 
         with build_sequence() as seq:
-            with repeat(3):
+            with repeat(3, var="shot"):
                 pulse_block("qubit0")
 
         assert len(seq.items) == 1

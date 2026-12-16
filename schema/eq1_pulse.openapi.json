@@ -777,6 +777,9 @@
             "$ref": "#/components/schemas/Iteration"
           },
           {
+            "$ref": "#/components/schemas/Unrolled"
+          },
+          {
             "$ref": "#/components/schemas/Conditional"
           },
           {
@@ -1518,6 +1521,17 @@
           "for": {
             "additionalProperties": false,
             "properties": {
+              "axis": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/IdentifierStr"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
               "body": {
                 "$ref": "#/components/schemas/OpSequence"
               },
@@ -1535,6 +1549,15 @@
                 ],
                 "title": "Items",
                 "x-eq1-stage": "run"
+              },
+              "order": {
+                "$ref": "#/components/schemas/LoopOrder",
+                "default": "linear"
+              },
+              "unroll": {
+                "default": false,
+                "title": "Unroll",
+                "type": "boolean"
               },
               "var": {
                 "anyOf": [
@@ -1708,6 +1731,15 @@
         ],
         "title": "LogicalExpr",
         "type": "object"
+      },
+      "LoopOrder": {
+        "description": "The order a ``for`` loop visits its items in.",
+        "enum": [
+          "linear",
+          "zigzag"
+        ],
+        "title": "LoopOrder",
+        "type": "string"
       },
       "Magnitude": {
         "description": "Special case of non-negative real Voltage representing a maximum amplitude.",
@@ -2348,11 +2380,22 @@
       },
       "Repetition": {
         "additionalProperties": false,
-        "description": "Represents a repeated sequence of operations.\n\n:ivar op_type: Operation type, always \"repeat\" -- the sole key of its wire object\n:ivar count: Number of times to repeat the sequence\n:ivar body: The sequence of operations to repeat",
+        "description": "Represents a repeated sequence of operations.\n\n:ivar op_type: Operation type, always \"repeat\" -- the sole key of its wire object\n:ivar count: Number of times to repeat the sequence\n:ivar var: The loop's counter, an integer from 0 to ``count - 1``; required\n:ivar axis: The loop's axis name; the counter's name when not given\n:ivar body: The sequence of operations to repeat",
         "properties": {
           "repeat": {
             "additionalProperties": false,
             "properties": {
+              "axis": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/IdentifierStr"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
               "body": {
                 "$ref": "#/components/schemas/OpSequence"
               },
@@ -2369,6 +2412,17 @@
                 "title": "Count",
                 "x-eq1-dimension": "none",
                 "x-eq1-stage": "run"
+              },
+              "var": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/VarName"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
               }
             },
             "required": [
@@ -2425,6 +2479,17 @@
           "for": {
             "additionalProperties": false,
             "properties": {
+              "axis": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/IdentifierStr"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
               "body": {
                 "$ref": "#/components/schemas/Schedule"
               },
@@ -2442,6 +2507,15 @@
                 ],
                 "title": "Items",
                 "x-eq1-stage": "run"
+              },
+              "order": {
+                "$ref": "#/components/schemas/LoopOrder",
+                "default": "linear"
+              },
+              "unroll": {
+                "default": false,
+                "title": "Unroll",
+                "type": "boolean"
               },
               "var": {
                 "anyOf": [
@@ -2482,6 +2556,17 @@
           "repeat": {
             "additionalProperties": false,
             "properties": {
+              "axis": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/IdentifierStr"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
               "body": {
                 "$ref": "#/components/schemas/Schedule"
               },
@@ -2498,6 +2583,17 @@
                 "title": "Count",
                 "x-eq1-dimension": "none",
                 "x-eq1-stage": "run"
+              },
+              "var": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/VarName"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
               }
             },
             "required": [
@@ -2982,18 +3078,26 @@
       },
       "Store": {
         "additionalProperties": false,
-        "description": "Store operation to save variable data for later retrieval.",
+        "description": "Store a variable's value into a result, for retrieval after the program completes.\n\nEvery loop enclosing the store is an axis of the result -- named by the loop's axis name,\noutermost first -- unless the store lists it in :attr:`fold`; nothing is folded implicitly. A\nstored array variable's own axes follow, named by its declaration. The result's shape is\ntherefore the program's to declare and the compiler's to work out; a store has no shape field.\nThe document validates the rules that involve the enclosing program (see\n:mod:`~.results`): fold names must name enclosing loops, one key stored on several paths must\nagree, a buffered axis may not leave a slot unfilled.",
         "properties": {
           "store": {
             "additionalProperties": false,
             "properties": {
+              "fold": {
+                "items": {
+                  "$ref": "#/components/schemas/IdentifierStr"
+                },
+                "title": "Fold",
+                "type": "array"
+              },
               "key": {
                 "title": "Key",
                 "type": "string",
                 "x-eq1-resource": "stream"
               },
               "mode": {
-                "$ref": "#/components/schemas/StoreMode"
+                "$ref": "#/components/schemas/StoreMode",
+                "default": "last"
               },
               "source": {
                 "$ref": "#/components/schemas/VarName"
@@ -3001,8 +3105,7 @@
             },
             "required": [
               "key",
-              "source",
-              "mode"
+              "source"
             ],
             "type": "object"
           }
@@ -3014,7 +3117,7 @@
         "type": "object"
       },
       "StoreMode": {
-        "description": "Storage modes for storing variable data.",
+        "description": "How a store folds the axes it lists in ``fold``.\n\n``last``, ``average`` and ``count`` fold the listed loops into the last value, the mean, or the\nnumber of true values. ``trace`` stores an array variable a ``trace`` operation wrote, keeping\nevery bin, and averages the listed loops.",
         "enum": [
           "last",
           "average",
@@ -3457,6 +3560,136 @@
         "title": "UnaryExpr",
         "type": "object"
       },
+      "Unrolled": {
+        "additionalProperties": false,
+        "description": "A Python loop the builder unrolled, kept as one axis; see :class:`~.control_flow.UnrolledBase`.\n\n:ivar op_type: Operation type, always \"unrolled\" -- the sole key of its wire object\n:ivar axis: The axis name\n:ivar values: The coordinates, one per body\n:ivar bodies: The bodies, one per value",
+        "properties": {
+          "unrolled": {
+            "additionalProperties": false,
+            "properties": {
+              "axis": {
+                "$ref": "#/components/schemas/IdentifierStr"
+              },
+              "bodies": {
+                "items": {
+                  "$ref": "#/components/schemas/OpSequence"
+                },
+                "title": "Bodies",
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "$ref": "#/components/schemas/UnrolledValue"
+                },
+                "title": "Values",
+                "type": "array"
+              }
+            },
+            "required": [
+              "axis",
+              "values",
+              "bodies"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "unrolled"
+        ],
+        "title": "Unrolled",
+        "type": "object"
+      },
+      "UnrolledBase": {
+        "additionalProperties": false,
+        "description": "A Python loop the builder unrolled, kept as one axis: one body per value, run in order.\n\nWritten with :func:`~eq1_pulse.builder.unrolled`::\n\n    for q in unrolled(\"qubit\", [\"q1\", \"q2\"]):\n        ...\n\nEach body is one pass. The bodies may differ in structure -- each copy names its own channels,\nsay -- which a ``for`` loop's single body cannot. A result key stored in every body has the\naxis; a key stored in exactly one body does not; a key stored in some bodies but not all is\nrefused.\n\n:ivar op_type: Operation type, always \"unrolled\" -- the sole key of its wire object\n:ivar axis: The axis name\n:ivar values: The coordinates, one per body\n:ivar bodies: The bodies, one per value",
+        "properties": {
+          "unrolled": {
+            "additionalProperties": false,
+            "properties": {
+              "axis": {
+                "$ref": "#/components/schemas/IdentifierStr"
+              },
+              "bodies": {
+                "items": {},
+                "title": "Bodies",
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "$ref": "#/components/schemas/UnrolledValue"
+                },
+                "title": "Values",
+                "type": "array"
+              }
+            },
+            "required": [
+              "axis",
+              "values",
+              "bodies"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "unrolled"
+        ],
+        "title": "UnrolledBase",
+        "type": "object"
+      },
+      "UnrolledBase_OpSequence_": {
+        "additionalProperties": false,
+        "properties": {
+          "unrolled": {
+            "additionalProperties": false,
+            "properties": {
+              "axis": {
+                "$ref": "#/components/schemas/IdentifierStr"
+              },
+              "bodies": {
+                "items": {
+                  "$ref": "#/components/schemas/OpSequence"
+                },
+                "title": "Bodies",
+                "type": "array"
+              },
+              "values": {
+                "items": {
+                  "$ref": "#/components/schemas/UnrolledValue"
+                },
+                "title": "Values",
+                "type": "array"
+              }
+            },
+            "required": [
+              "axis",
+              "values",
+              "bodies"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "unrolled"
+        ],
+        "title": "UnrolledBase[OpSequence]",
+        "type": "object"
+      },
+      "UnrolledValue": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "integer"
+          },
+          {
+            "type": "number"
+          },
+          {
+            "type": "boolean"
+          }
+        ]
+      },
       "ValueLimits": {
         "additionalProperties": false,
         "description": "Declared bounds on a symbol's value.\n\nThese bounds are carried on the declaration and never enforced by eq1_pulse itself: eq1_pulse\ndoes not perform unit conversion, so checking a bound would require the outside framework's\ncooperation anyway. This model exists so a bound can be expressed and travel with the program.",
@@ -3531,6 +3764,21 @@
           "var_decl": {
             "additionalProperties": false,
             "properties": {
+              "axes": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "$ref": "#/components/schemas/IdentifierStr"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Axes"
+              },
               "dtype": {
                 "$ref": "#/components/schemas/VariableDTypeType"
               },

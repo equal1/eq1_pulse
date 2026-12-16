@@ -76,7 +76,7 @@ def _canonical_round_trip_instances():
             lhs=SymbolExpr(symbol=VariableRef(var="scale")),
             rhs=LiteralExpr(value=Amplitude("80mV")),
         ),
-        Repetition(count=3, body=OpSequence([Wait(channels=["ch1"], duration=Duration("10us"))])),
+        Repetition(var="i", count=3, body=OpSequence([Wait(channels=["ch1"], duration=Duration("10us"))])),
         OpSequence([Wait(channels=["ch1"], duration=Duration("10us"))]),
     ]
 

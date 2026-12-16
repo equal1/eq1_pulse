@@ -77,7 +77,7 @@ def example_amplitude_rabi():
             )
 
             # Store the result
-            store("rabi_amp", "qubit_state", mode="average")
+            store("rabi_amp", "qubit_state")  # one value per sweep point
 
             # Wait for qubit to relax back to ground state
             wait("qubit", duration="10us")
@@ -137,7 +137,7 @@ def example_time_rabi():
             )
 
             # Store result
-            store("rabi_time", "qubit_state", mode="average")
+            store("rabi_time", "qubit_state")  # one value per sweep point
 
             # Relaxation time
             wait("qubit", duration="10us")
@@ -203,7 +203,7 @@ def example_frequency_rabi():
             )
 
             # Store
-            store("spectroscopy", "qubit_state", mode="average")
+            store("spectroscopy", "qubit_state")  # one value per sweep point
 
             # Wait
             wait("qubit", duration="10us")
@@ -268,7 +268,7 @@ def example_2d_rabi():
                 )
 
                 # Store with 2D coordinates
-                store("rabi_2d", "qubit_state", mode="average")
+                store("rabi_2d", "qubit_state")  # one value per sweep point
 
                 # Wait
                 wait("qubit", duration="10us")
@@ -336,7 +336,7 @@ def example_rabi_with_detuning():
                 )
 
                 # Store
-                store("rabi_detuned", "qubit_state", mode="average")
+                store("rabi_detuned", "qubit_state")  # one value per sweep point
 
                 # Wait
                 wait("qubit", duration="10us")
@@ -401,7 +401,7 @@ def example_pulsed_rabi():
             )
 
             # Store
-            store("rabi_gaussian", "qubit_state", mode="average")
+            store("rabi_gaussian", "qubit_state")  # one value per sweep point
 
             # Wait
             wait("qubit", duration="10us")

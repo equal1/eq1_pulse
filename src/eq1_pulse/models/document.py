@@ -22,6 +22,10 @@ no operation uses is allowed: an external block may reserve it. A channel given 
 reference (``{"ext": "q1.drive"}``) is only known once it is resolved, so a consumer checks it
 against the declarations then.
 
+**Results.** The rules a store must satisfy in its program -- every loop is an axis unless folded,
+one key stored on several paths must agree, no buffered slot left unfilled, every sweep iterated --
+are checked here too; see :mod:`~.results`.
+
 **Body.** An operation sequence. A bare sequence -- the top level of a 0.x document -- is not a
 document and is refused with a message saying to wrap it.
 """
@@ -38,6 +42,7 @@ from .base_models import LeanModel, NoExtrasModel
 from .channel_ops import ChannelOpBase
 from .identifier_str import IdentifierStr
 from .reference_types import ChannelRef
+from .results import check_results
 from .sequence import OpSequence
 
 if TYPE_CHECKING:
@@ -184,12 +189,12 @@ class Document(NoExtrasModel):
         return self
 
     def check(self) -> None:
-        """Check the version and the channel declarations against the body.
+        """Check the version, the channel declarations against the body, and the result rules.
 
         Run by validation, and by the builder once it has filled in the channels.
 
-        :raises ValueError: If the version is not supported, or a channel is undeclared or
-            declared without the direction an operation needs.
+        :raises ValueError: If the version is not supported, a channel is undeclared or declared
+            without the direction an operation needs, or a rule of :mod:`~.results` is broken.
         """
         major, minor = (int(part) for part in self.eq1_pulse.split("."))
         if major != _SUPPORTED_MAJOR:
@@ -207,3 +212,5 @@ class Document(NoExtrasModel):
                 raise ValueError(
                     f"channel {name!r} is declared {declared.direction.value!r} but an operation needs it {use!r}"
                 )
+
+        check_results(self.body)
