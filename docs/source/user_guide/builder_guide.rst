@@ -662,6 +662,24 @@ Example:
 
 The ``state`` variable will be :obj:`True` if the measurement exceeds the threshold.
 
+The source may also be a linear combination of records: sums and differences of recorded
+variables, each times or divided by a coefficient known before the run. A compiler folds the
+combination into each record's integration weights. Build it with :func:`~eq1_pulse.builder.expr`:
+
+.. code-block:: python
+
+    var_decl("a", "complex", unit="mV")
+    var_decl("b", "complex", unit="mV")
+    var_decl("state", "bool")
+
+    # ... record "a" and "b" ...
+
+    # Differential readout
+    discriminate("state", expr(var("a")) - var("b"), threshold="0.5mV")
+
+Any other source is refused when the document is checked: a product of two records, a function of
+one, or a coefficient that reads a variable.
+
 Trace Acquisition
 ~~~~~~~~~~~~~~~~~
 
@@ -878,6 +896,9 @@ Logical:
 Functions:
 
 * ``abs(expr)`` — the one function with its own operator sugar, via Python's own ``abs()``
+* ``.real``, ``.imag`` and ``.conj()`` — the real part, the imaginary part and the complex
+  conjugate of a complex expression, as ``real``, ``imag`` and ``conj`` calls:
+  ``(expr(var("a")) - var("b")).real > 0``
 * ``call_expr_(function, *operands)`` — every
   :data:`~eq1_pulse.models.expressions.ExpressionFunction`, including ``abs``, is reachable
   through this one free function. A free function rather than an ``Expr`` method: a function
@@ -895,6 +916,8 @@ Functions:
 
 ``CallExpr`` validates the argument count against *function*'s arity -- ``"min"``/``"max"`` need
 at least 2, every other function exactly 1 -- and raises a validation error if it doesn't match.
+
+``real``, ``imag`` and ``abs`` of a complex value are real; ``conj`` and ``exp`` of one are complex.
 
 Example:
 
@@ -923,8 +946,12 @@ Example:
 
 Expressions are **recorded, never evaluated** by eq1_pulse:
 
-* No type or unit checking — an expression like ``ext("q0.f01") + var("state")`` (adding a
-  frequency and a boolean) is syntactically valid and serializes normally
+* Only complex values are type-checked. When a document is checked, an expression's type follows
+  the declarations of what it reads. An ordering comparison (``<``, ``<=``, ``>``, ``>=``), ``min``
+  or ``max`` on a complex value is refused, and so is a complex condition: compare its ``.real``,
+  its ``.imag`` or its ``abs()`` instead.
+* No unit checking — an expression like ``ext("q0.f01") + var("state")`` (adding a frequency and a
+  boolean) is valid and serializes normally
 * No simplification — ``x + 0`` serializes as a full binary expression, not as ``x``
 * No evaluation — the result of ``expr(var("a")) + 1`` is never computed by the builder
 
@@ -1238,7 +1265,7 @@ true.
 On the wire an ``else`` is a field of the ``if``, and an ``elif`` is an ``if`` standing alone in
 the ``else`` of the one before:
 
-.. code-block:: json
+.. code-block:: text
 
     {"if": {"cond": {"var": "state"}, "body": [...],
             "else": [{"if": {"cond": {"var": "other"}, "body": [...], "else": [...]}}]}}
