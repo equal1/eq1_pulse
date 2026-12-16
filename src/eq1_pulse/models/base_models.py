@@ -11,7 +11,7 @@ from __future__ import annotations
 import contextvars
 from collections.abc import Mapping
 from functools import cache
-from typing import TYPE_CHECKING, Any, ClassVar, ForwardRef, Literal, Self, get_args, get_type_hints
+from typing import TYPE_CHECKING, Any, ClassVar, ForwardRef, Literal, Self, cast, get_args, get_type_hints
 
 from pydantic import (
     BaseModel,
@@ -83,7 +83,9 @@ def field_json_schemas(cls: type[BaseModel], handler: GetJsonSchemaHandler) -> d
         ``$defs`` collection as the rest of the document.
     :return: a mapping of field name to that field's own JSON schema.
     """
-    return {name: handler(TypeAdapter(field.annotation).core_schema) for name, field in cls.model_fields.items()}
+    return {
+        name: handler(TypeAdapter(cast(Any, field.annotation)).core_schema) for name, field in cls.model_fields.items()
+    }
 
 
 def _find_model_schema(core_schema: CoreSchema) -> dict[str, Any]:

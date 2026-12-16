@@ -113,6 +113,9 @@ def get_all_pydantic_models() -> list[type[BaseModel]]:
         "StrictBase",
         "UnrolledBase",
         "WhileBase",
+        # pydantic's own generic base: from pydantic 2.14, a parameterization made at module level
+        # (``RootModel[IdentifierStr]``) is also bound in that module, under its own name.
+        "RootModel",
     }
 
     pydantic_models = []
