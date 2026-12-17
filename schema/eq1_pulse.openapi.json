@@ -4347,7 +4347,7 @@
       "name": "basic-types"
     },
     {
-      "description": "Expression nodes for building computed values",
+      "description": "Expression nodes for computed values. eq1_pulse records an expression and never evaluates it: a consumer does, at the stage each field's x-eq1-stage allows (compile, bind or run). Types follow the declarations of what an expression reads. Dimensions are checked leniently: +, -, %, a comparison, min and max over two known, different dimensions are refused, and so is a value whose dimension differs from its field's x-eq1-dimension; a bare number has no dimension and combines with anything, and * and / are not checked.",
       "name": "expressions"
     },
     {
