@@ -111,6 +111,8 @@ def get_all_pydantic_models() -> list[type[BaseModel]]:
         "IterationBase",
         "ConditionalBase",
         "StrictBase",
+        "SwitchBase",
+        "SwitchCaseBase",
         "UnrolledBase",
         "WhileBase",
         # pydantic's own generic base: from pydantic 2.14, a parameterization made at module level
@@ -246,7 +248,9 @@ def generate_openapi_schema(
             {"name": "channel-ops", "description": "Channel operations (Play, Record, Barrier, etc.)"},
             {
                 "name": "control-flow",
-                "description": "Control flow operations (Repetition, Iteration, Conditional, While, Break, Continue)",
+                "description": (
+                    "Control flow operations (Repetition, Iteration, Conditional, Switch, While, Break, Continue)"
+                ),
             },
             {"name": "data-ops", "description": "Data operations (Assignment, Arithmetic, etc.)"},
             {"name": "sequences", "description": "Operation sequences"},

@@ -54,6 +54,7 @@ from .units import (
     Milliseconds,
     Millivolts,
     Nanoseconds,
+    Picoseconds,
     Radians,
     Seconds,
     Turns,
@@ -505,14 +506,15 @@ class Phase(Angle):
 class Time(ComparableWrappedValueOrZeroModel, ArithmeticFrozenWrappedValueModel[int | float]):
     """A model representing time (instant or difference).
 
-    The model can represent time in seconds, milliseconds, microseconds, or nanoseconds,
-    with automatic conversion between the units.
+    The model can represent time in seconds, milliseconds, microseconds, nanoseconds or
+    picoseconds, with automatic conversion between the units.
 
-    The storage type for milliseconds is integer, while for other units it is float.
-    Conversion to nanoseconds is rounded to the nearest integer.
+    Nanoseconds and picoseconds are stored as integers, the other units as floats. Conversion to
+    nanoseconds or picoseconds is rounded to the nearest integer, a tie away from zero, as a
+    compiler rounds a duration onto its grid.
     """
 
-    root: Annotated[Seconds | Milliseconds | Microseconds | Nanoseconds, UnitDiscriminator()]
+    root: Annotated[Seconds | Milliseconds | Microseconds | Nanoseconds | Picoseconds, UnitDiscriminator()]
     """The underlying time value in one of the supported units."""
 
     @property
@@ -532,8 +534,13 @@ class Time(ComparableWrappedValueOrZeroModel, ArithmeticFrozenWrappedValueModel[
 
     @property
     def ns(self) -> int:
-        """Value in nanoseconds."""
+        """Value in nanoseconds, rounded to the nearest, a tie away from zero."""
         return self.root.ns
+
+    @property
+    def ps(self) -> int:
+        """Value in picoseconds, rounded to the nearest, a tie away from zero."""
+        return self.root.ps
 
     if TYPE_CHECKING:
 
@@ -551,6 +558,9 @@ class Time(ComparableWrappedValueOrZeroModel, ArithmeticFrozenWrappedValueModel[
 
         @overload
         def __init__(self, /, *, ns: int): ...
+
+        @overload
+        def __init__(self, /, *, ps: int): ...
 
         def __init__(self, /, *args, **data):
             """"""  # noqa: D419
@@ -584,6 +594,9 @@ class Duration(Time):
 
         @overload
         def __init__(self, /, *, ns: int): ...
+
+        @overload
+        def __init__(self, /, *, ps: int): ...
 
         def __init__(self, /, *args, **data): ...
 
@@ -1224,6 +1237,9 @@ class TimeDict(TypedDict, total=False):
     us: int | float
     """microseconds"""
     ns: int
+    """nanoseconds"""
+    ps: int
+    """picoseconds"""
 
 
 type TimeLike = Time | Literal[0] | TimeDict | str

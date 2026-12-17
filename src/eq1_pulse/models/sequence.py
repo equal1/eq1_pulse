@@ -44,6 +44,8 @@ from .control_flow import (
     RepetitionBase,
     SequenceBase,
     StrictBase,
+    SwitchBase,
+    SwitchCaseBase,
     UnrolledBase,
     WhileBase,
 )
@@ -68,6 +70,7 @@ type DiscriminableOp = Annotated[
     | Iteration
     | Unrolled
     | Conditional
+    | Switch
     | While
     | Break
     | Continue
@@ -155,7 +158,7 @@ class Repetition(RepetitionBase[OpSequence]):
 
 
 class Strict(StrictBase[OpSequence]):
-    """A block whose timing is exactly as written; see :class:`~.control_flow.StrictBase`.
+    """A gapless block: an aligned start, no time added; see :class:`~.control_flow.StrictBase`.
 
     :ivar op_type: Operation type, always "strict" -- the sole key of its wire object
     :ivar body: The operations timed strictly
@@ -236,6 +239,40 @@ class Conditional(ConditionalBase[OpSequence]):
         ): ...
 
 
+class SwitchCase(SwitchCaseBase[OpSequence]):
+    """One case of a :class:`Switch`; see :class:`~.control_flow.SwitchCaseBase`.
+
+    :ivar match: The integer literals the case matches, at least one
+    :ivar body: The operations run when the switch's value is one of them
+    """
+
+    if TYPE_CHECKING:
+
+        def __init__(self, /, *, match: list[int], body: OpSequenceLike, **data): ...
+
+
+class Switch(SwitchBase[SwitchCase, OpSequence]):
+    """Run the case whose literals match an integer value; see :class:`~.control_flow.SwitchBase`.
+
+    :ivar op_type: Operation type, always "switch" -- the sole key of its wire object
+    :ivar value: The integer value the cases match
+    :ivar cases: The cases, at least one
+    :ivar default: The operations run when no case matches; none by default
+    """
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            /,
+            *,
+            value: int | ValueRefLike,
+            cases: list[SwitchCase],
+            default: OpSequenceLike | None = None,
+            **data,
+        ): ...
+
+
 class While(WhileBase[OpSequence]):
     """A loop run while its condition holds; see :class:`~.control_flow.WhileBase`.
 
@@ -277,6 +314,8 @@ __all__ = (
     "Range",
     "Repetition",
     "Strict",
+    "Switch",
+    "SwitchCase",
     "Unrolled",
     "While",
 )

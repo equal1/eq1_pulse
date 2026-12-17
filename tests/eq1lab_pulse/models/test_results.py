@@ -26,6 +26,7 @@ from eq1_pulse.builder import (
     repeat,
     step_pulse,
     store,
+    sub_sequence,
     sweep,
     sweep_decl,
     trace,
@@ -404,6 +405,30 @@ class TestOneKeySeveralPaths:
                     store("p", "s")
                 with else_():
                     store("p", "x")
+
+    def test_a_source_is_the_declaration_in_scope_at_the_store(self):
+        # The inner s shadows the outer one only inside its sequence: the two stores differ in type.
+        with _refused("store 'p' is stored with different modes, folds, axes or source types"):
+            with build_document():
+                var_decl("s", "bool")
+                record("ro", "s", duration="1us", integration=full_integration())
+                with if_(var("s")):
+                    with sub_sequence():
+                        var_decl("s", "float", unit="mV")
+                        store("p", "s")
+                with else_():
+                    store("p", "s")
+
+    def test_a_declaration_ends_with_its_sequence(self):
+        with build_document():
+            var_decl("s", "bool")
+            record("ro", "s", duration="1us", integration=full_integration())
+            with sub_sequence():
+                var_decl("s", "float", unit="mV")
+            with if_(var("s")):
+                store("p", "s")
+            with else_():
+                store("p", "s")
 
     def test_sources_of_different_types_on_fixed_branches(self):
         with build_document():

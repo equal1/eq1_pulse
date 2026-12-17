@@ -129,6 +129,36 @@ channels, and the wire field ``"channel"`` becomes the list ``"channels"``.
 The wire form is ``{"dc_comp": {"channels": ["g1"], "duration": "reset"}}``. ``"auto"`` needs
 ``max_amp``: the compiler picks the shortest duration whose compensating amplitude stays within it.
 
+Frequencies, phases and sine pulses
+-----------------------------------
+
+0.x said only that these operations set or shift "the channel's" frequency or phase. 1.0 states
+what they mean, and two meanings may differ from what a 0.x program assumed:
+
+* **A sine pulse's frequency is relative to the carrier.** ``sine_pulse`` is a complex envelope,
+  ``A·exp(i·2π·((f₁ − f₀)/(2T)·t + f₀)·t)``, played on top of the frame's carrier: its
+  ``frequency`` and ``to_frequency`` are sidebands, at most half the target's sample rate either way.
+  A 0.x document that gave a carrier frequency there (``"5GHz"``) needs the sideband instead, with
+  the carrier set by ``set_frequency``.
+* **``set_frequency`` takes an absolute frequency**, such as a qubit's; the compiler subtracts the
+  local oscillator. A 0.x program that gave an intermediate frequency needs the absolute one.
+
+The rest only states what targets already did: ``set_phase`` sets the offset over the running
+carrier, ``shift_phase`` adds to it, frequency changes are continuous, and a frame change is held
+until the next play or record. ``reset_phase`` is new: it restarts the carriers of the channels it
+names, every declared channel when it names none, at one instant.
+
+Durations
+---------
+
+Nothing to migrate in a document. A document may now say ``"durations": "exact"`` to have a
+compiler refuse a duration off its target's grid instead of rounding it, and a duration may be
+written in ``ps``.
+
+In Python, ``Time.ns`` now rounds a tie away from zero, as a compiler rounds a duration onto its
+grid: ``Duration(us=0.0025).ns`` is 3, where 0.x gave 2 (half to even). The new ``Time.ps`` rounds
+the same way.
+
 The published schema
 --------------------
 
@@ -151,8 +181,12 @@ store mode ``"trace"``         removed: ``trace`` writes ``"key"`` directly
 ``if`` ``"var"``               ``"cond"``, with an optional ``"else"``
 ``dc_comp`` ``"channel"``      ``"channels"``, a list
 ``dc_comp`` ``null`` duration  ``"reset"``
+``sine`` ``"frequency"``       relative to the carrier: a sideband, not a carrier frequency
+``set_frequency``              an absolute frequency, not one relative to the oscillator
 =============================  ==========================================================
 
 New in 1.0, nothing to migrate: ``while``, ``break`` and ``continue``; strict blocks; ramps on
 ``step_pulse``; ``unrolled`` loops; ``time_of_flight`` on ``record``, ``measure`` and ``trace``;
-``real``, ``imag`` and ``conj``; ``discriminate`` over a linear combination of records.
+``real``, ``imag`` and ``conj``; ``discriminate`` over a linear combination of records;
+``switch``; ``reset_phase``; ``"durations"``; the ``ps`` unit; dimension checks on expressions;
+the pulse-function registry (``eq1_pulse.pulse_functions``).

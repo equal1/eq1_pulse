@@ -188,6 +188,16 @@ Control Flow
         with if_("state"):
             play("qubit", correction_pulse)
 
+    Or pick one of several paths by an integer outcome:
+
+    .. code-block:: python
+
+        with switch_("outcome"):
+            with case_(1):
+                play("q1", correction_pulse)
+            with case_(2, 3):
+                play("q2", correction_pulse)
+
 Next Steps
 ----------
 

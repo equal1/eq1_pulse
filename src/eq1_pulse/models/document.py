@@ -22,9 +22,39 @@ no operation uses is allowed: an external block may reserve it. A channel given 
 reference (``{"ext": "q1.drive"}``) is only known once it is resolved, so a consumer checks it
 against the declarations then.
 
+**Durations.** Durations keep their units; a consumer puts each on its target's *timing grid*: the
+resolution at which operations start (1 ns on Qblox, 4 ns on QUA). That grid is neither the sample
+grid a waveform is computed on nor a minimum instruction length.
+
+- With ``"durations": "round"``, the default and left out of the wire form, each duration that
+  places something on the timeline -- a wait, a record or trace, a time of flight, a frame change's
+  duration -- is rounded on its own to the nearest grid point, a tie away from zero, and the
+  consumer reports how far it rounded.
+- A played pulse is sampled as written: :math:`T f_s` samples, rounded the same way. It plays
+  exactly those samples, padded with zeros to the next grid point, and is never stretched,
+  compressed or cut. A shape parameter inside a pulse -- a rise, fall or ramp time, an external
+  pulse's time parameters -- is sampled with it, not placed on the grid.
+- With ``"durations": "exact"``, a duration off the grid is refused, a pulse whose samples do not
+  fill whole grid steps included.
+- An operation shorter than the target's minimum instruction length is merged into a neighbour
+  where that moves no point in time; otherwise, under ``round`` and outside a strict block, it is
+  lengthened and reported, and under ``exact`` or inside a strict block it is refused. Nothing is
+  lengthened without a report.
+- A duration is checked when it becomes known: a literal by the compiler, a parameter or an
+  external constant by the consumer's bind-time check. A run-time duration is rounded the same way
+  by code the compiler emits; under ``exact`` the compiler warns that it cannot check one, and
+  rounds it.
+
+The setting covers the whole document, strict blocks included. A strict block does not make its
+durations exact, but its rounding keeps every coincidence (:class:`~.control_flow.StrictBase`).
+
 **Results.** The rules a store must satisfy in its program -- every loop is an axis unless folded,
 one key stored on several paths must agree, no buffered slot left unfilled, every sweep iterated --
 are checked here too; see :mod:`~.results`.
+
+**Pulse functions.** An external pulse whose function is registered with its parameters
+(:func:`~eq1_pulse.pulse_functions.register_pulse_function`) has its ``params`` checked against
+them; see :mod:`eq1_pulse.pulse_functions`.
 
 **Body.** An operation sequence. A bare sequence -- the top level of a 0.x document -- is not a
 document and is refused with a message saying to wrap it.
@@ -41,7 +71,7 @@ from pydantic import BaseModel, Field, RootModel, model_validator
 from .base_models import LeanModel, NoExtrasModel
 from .channel_ops import ChannelOpBase, ChannelsOpBase
 from .identifier_str import IdentifierStr
-from .program_checks import check_control_flow, check_types
+from .program_checks import check_control_flow, check_dimensions, check_types
 from .reference_types import ChannelRef
 from .results import check_results
 from .sequence import OpSequence
@@ -54,6 +84,7 @@ __all__ = (
     "ChannelDecl",
     "ChannelDirection",
     "Document",
+    "DurationPolicy",
     "channel_uses",
     "infer_channel_directions",
 )
@@ -147,6 +178,19 @@ def infer_channel_directions(body: Any) -> dict[str, ChannelDirection]:
     }
 
 
+class DurationPolicy(StrEnum):
+    """What a consumer does with a duration off its target's time grid."""
+
+    ROUND = "round"
+    """Round it to the nearest grid point, a tie away from zero, and report how far it rounded."""
+    EXACT = "exact"
+    """Refuse it, a played pulse whose samples do not fill whole grid steps included."""
+
+
+type DurationPolicyLike = DurationPolicy | Literal["round", "exact"]
+"""A :class:`DurationPolicy` or its value."""
+
+
 class Document(NoExtrasModel):
     """A stored eq1_pulse program: format version, the channels it uses, and its body.
 
@@ -161,6 +205,11 @@ class Document(NoExtrasModel):
     channels: dict[IdentifierStr, ChannelDecl] = Field(default_factory=dict)
     """The configured channels the document uses, by name."""
 
+    durations: DurationPolicy = Field(
+        default=DurationPolicy.ROUND, exclude_if=lambda policy: policy == DurationPolicy.ROUND
+    )
+    """What a consumer does with a duration off its target's grid; ``round`` when not written."""
+
     body: OpSequence
     """The program."""
 
@@ -171,6 +220,7 @@ class Document(NoExtrasModel):
             *,
             eq1_pulse: str = FORMAT_VERSION,
             channels: Mapping[str, ChannelDecl | Mapping[str, Any]] | None = None,
+            durations: DurationPolicyLike = DurationPolicy.ROUND,
             body: OpSequence | list[Any],
         ) -> None: ...
 
@@ -195,8 +245,9 @@ class Document(NoExtrasModel):
         Run by validation, and by the builder once it has filled in the channels.
 
         :raises ValueError: If the version is not supported, a channel is undeclared or declared
-            without the direction an operation needs, or a rule of :mod:`~.program_checks` or
-            :mod:`~.results` is broken.
+            without the direction an operation needs, a rule of :mod:`~.program_checks` or
+            :mod:`~.results` is broken, or an external pulse's ``params`` don't match its
+            registered function (:mod:`eq1_pulse.pulse_functions`).
         """
         major, minor = (int(part) for part in self.eq1_pulse.split("."))
         if major != _SUPPORTED_MAJOR:
@@ -217,4 +268,10 @@ class Document(NoExtrasModel):
 
         check_control_flow(self.body)
         check_types(self.body)
+        check_dimensions(self.body)
         check_results(self.body)
+
+        # Imported here: the registry samples pulses, so it imports the models this module is part of.
+        from ..pulse_functions import check_registered_params
+
+        check_registered_params(self.body)

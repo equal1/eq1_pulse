@@ -1,0 +1,40 @@
+{
+  "error": "is a condition",
+  "document": {
+    "eq1_pulse": "1.0",
+    "channels": {},
+    "body": [
+      {
+        "var_decl": {
+          "dtype": "int",
+          "name": "n"
+        }
+      },
+      {
+        "switch": {
+          "value": {
+            "compare_op": {
+              "op": ">",
+              "lhs": {
+                "symbol": {
+                  "var": "n"
+                }
+              },
+              "rhs": {
+                "value": 1
+              }
+            }
+          },
+          "cases": [
+            {
+              "match": [
+                0
+              ],
+              "body": []
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

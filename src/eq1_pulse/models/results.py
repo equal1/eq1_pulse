@@ -17,22 +17,23 @@ say "store" for either:
   (``var_decl(..., axes=...)``). A trace's own axis is ``sample``, which no enclosing loop's axis
   may be named.
 - **One key, several paths.** Every store of one key has the same mode, folds, source type and
-  source shape, and so the same axes; every trace of one key is the same operation; and no key is both stored
-  and traced. The same axes means the same loops: the same names, lengths and coordinates (a
-  ``repeat``'s count, a ``for``'s items, an ``unrolled``'s values, as written). Under a buffered
-  axis, a store on a path not always taken is refused -- there is no fill value, unless every
-  branch of that conditional stores it on every path through it (an ``if`` and its ``else``) --
-  and two stores of the key in one pass are refused unless they are on exclusive
-  paths: an ``if`` and its ``else``, or different bodies of one ``unrolled``. In an ``unrolled``, a key stored in every
-  body has its axis, a key stored in exactly one body has none, and a key stored in some bodies but
-  not all is refused.
-- **Branches fixed before the run.** A conditional whose condition reads no variable, loop
-  variable or sweep -- only literals, parameters and external constants -- is decided at the bind
-  step, so its branches never meet in one run. Each is checked as if it were the only one: stores
-  of one key on different branches of it may differ, and one under it is taken on every pass or on
-  none. A key stored only under such a conditional may be missing from a run's results. A store
-  under one of its branches does not cover a path of an enclosing run-time conditional: when the
-  other branch is taken, that path stores nothing.
+  source shape, and so the same axes; every trace of one key is the same operation; and no key is
+  both stored and traced. The same axes means the same loops: the same names, lengths and
+  coordinates (a ``repeat``'s count, a ``for``'s items, an ``unrolled``'s values, as written). Under
+  a buffered axis, a store on a path not always taken is refused -- there is no fill value, unless
+  every branch of that conditional stores it on every path through it (an ``if`` and its ``else``,
+  or a ``switch``'s cases and its ``default``) -- and two stores of the key in one pass are refused
+  unless they are on exclusive paths: an ``if`` and its ``else``, different cases of one ``switch``,
+  or different bodies of one ``unrolled``. In an ``unrolled``, a key stored in every body has its
+  axis, a key stored in exactly one body has none, and a key stored in some bodies but not all is
+  refused.
+- **Branches fixed before the run.** A conditional (an ``if``, or a ``switch``, by its value) whose
+  condition reads no variable, loop variable or sweep -- only literals, parameters and external
+  constants -- is decided at the bind step, so its branches never meet in one run. Each is checked
+  as if it were the only one: stores of one key on different branches of it may differ, and one
+  under it is taken on every pass or on none. A key stored only under such a conditional may be
+  missing from a run's results. A store under one of its branches does not cover a path of an
+  enclosing run-time conditional: when the other branch is taken, that path stores nothing.
 - **Sweeps are contracts.** A declared sweep must be read: iterated by a ``for``, or indexed inside
   a loop over its positions (``indices(len_(sweep("vg")))``). One nothing reads is a mistake.
 
@@ -54,7 +55,7 @@ from .data_ops import ParameterDecl, Store, VariableDecl
 from .expressions import SweepExpr
 from .program_checks import leaves_early
 from .reference_types import VariableRef
-from .sequence import Conditional, Iteration, OpSequence, Repetition, Strict, Unrolled, While
+from .sequence import Conditional, Iteration, OpSequence, Repetition, Strict, Switch, Unrolled, While
 from .sweeps import SweepDecl, SweepGroup
 
 if TYPE_CHECKING:
@@ -87,8 +88,11 @@ class _Site:
     op: Store | Trace
     loops: tuple[_Loop, ...]
     branches: tuple[tuple[int, int, int], ...]
-    """``(node, branch index, loop depth)`` for every conditional body (0 the ``if``, 1 the ``else``)
+    """``(node, branch index, loop depth)`` for every conditional body (0 the ``if``, 1 the ``else``;
+    a ``switch``'s cases in order, then its ``default``)
     and unrolled body enclosing the store; the depth is how many of :attr:`loops` enclose the branch."""
+    source: VariableDecl | None = None
+    """A store's source as declared where the store is, or :obj:`None` for a loop variable or a trace."""
 
 
 @dataclass
@@ -151,6 +155,21 @@ def _walk(
     loops: tuple[_Loop, ...],
     branches: tuple[tuple[int, int, int], ...],
 ) -> None:
+    # A declaration inside this body ends with it: the outer ones are back afterwards.
+    outer = program.variables
+    program.variables = dict(outer)
+    try:
+        _walk_items(sequence, program, loops, branches)
+    finally:
+        program.variables = outer
+
+
+def _walk_items(
+    sequence: OpSequence,
+    program: _Program,
+    loops: tuple[_Loop, ...],
+    branches: tuple[tuple[int, int, int], ...],
+) -> None:
     for item in sequence.items:
         if isinstance(item, OpSequence):
             _walk(item, program, loops, branches)
@@ -162,7 +181,9 @@ def _walk(
             program.sweeps.append(item.name)
         elif isinstance(item, SweepGroup):
             program.sweeps.extend(spec.name for spec in item.sweeps)
-        elif isinstance(item, Store | Trace):
+        elif isinstance(item, Store):
+            program.sites.append(_Site(item, loops, branches, program.variables.get(item.source.var)))
+        elif isinstance(item, Trace):
             program.sites.append(_Site(item, loops, branches))
         elif isinstance(item, Repetition):
             own = _names(item.var)
@@ -191,6 +212,13 @@ def _walk(
             _walk(item.body, program, loops, (*branches, (id(item), 0, len(loops))))
             if item.else_ is not None:
                 _walk(item.else_, program, loops, (*branches, (id(item), 1, len(loops))))
+        elif isinstance(item, Switch):
+            if not _is_runtime(item.value, program) and not any(_sweeps_read(item.value)):
+                program.fixed.add(id(item))
+            for index, case in enumerate(item.cases):
+                _walk(case.body, program, loops, (*branches, (id(item), index, len(loops))))
+            if item.default is not None:
+                _walk(item.default, program, loops, (*branches, (id(item), len(item.cases), len(loops))))
         elif isinstance(item, Strict):
             _walk(item.body, program, loops, branches)
 
@@ -232,10 +260,9 @@ def _name(site: _Site) -> str:
     return f"{site.op.op_type} {site.op.key!r}"
 
 
-def _own_axes(op: Store, program: _Program) -> tuple[tuple[str, int], ...]:
+def _own_axes(op: Store, decl: VariableDecl | None) -> tuple[tuple[str, int], ...]:
     """The result's own axes, after the loop axes, with their lengths: a stored array variable's."""
     name = op.source.var
-    decl = program.variables.get(name)
     if decl is None or not decl.shape:
         return ()
     if decl.axes is not None:
@@ -246,10 +273,9 @@ def _own_axes(op: Store, program: _Program) -> tuple[tuple[str, int], ...]:
     )
 
 
-def _source_type(op: Store, program: _Program) -> str | None:
+def _source_type(site: _Site) -> str | None:
     """The stored variable's declared type, or :obj:`None` for a loop variable, which declares none."""
-    decl = program.variables.get(op.source.var)
-    return None if decl is None else decl.dtype
+    return None if site.source is None else site.source.dtype
 
 
 def _axes(site: _Site, single_body_unrolled: set[tuple[str, int]]) -> tuple[_Loop, ...]:
@@ -316,8 +342,8 @@ def _check_sites(program: _Program, unrolled_bodies: dict[int, int], conditional
                         frozenset(site.op.fold),
                         loop_axes,
                         loop_extents,
-                        _own_axes(site.op, program),
-                        _source_type(site.op, program),
+                        _own_axes(site.op, site.source),
+                        _source_type(site),
                     )
                 )
         for (first, first_shape), (second, second_shape) in _pairs(list(zip(sites, shapes, strict=True))):
@@ -412,7 +438,8 @@ def _split(first: _Site, second: _Site, fixed: set[int]) -> bool:
 def _exclusive(first: _Site, second: _Site) -> bool:
     """Whether two stores are on exclusive paths: different branches of one node.
 
-    The branches of a node are an ``if`` and its ``else``, or the bodies of an ``unrolled``.
+    The branches of a node are an ``if`` and its ``else``, a ``switch``'s cases and its ``default``, or
+    the bodies of an ``unrolled``.
     """
     branches = {node: index for node, index, _ in first.branches}
     return any(node in branches and branches[node] != index for node, index, _ in second.branches)
@@ -432,6 +459,10 @@ def _count_branches(sequence: OpSequence, unrolled: dict[int, int], conditional:
             _count_branches(item.body, unrolled, conditional)
             if item.else_ is not None:
                 _count_branches(item.else_, unrolled, conditional)
+        elif isinstance(item, Switch):
+            conditional[id(item)] = len(item.cases) + 1  # without a default, the last path is the empty one
+            for body in item.bodies():
+                _count_branches(body, unrolled, conditional)
         elif isinstance(item, Repetition | Iteration | While | Strict):
             _count_branches(item.body, unrolled, conditional)
 

@@ -20,7 +20,7 @@ Examples
     with build_sequence() as seq:
         play("ch1", square_pulse(duration="10us", amplitude="100mV"))
         wait("ch1", duration="5us")
-        play("ch1", sine_pulse(duration="20us", amplitude="50mV", frequency="5GHz"))
+        play("ch1", sine_pulse(duration="20us", amplitude="50mV", frequency="50MHz"))
 
     # Using control flow
     with build_sequence() as seq:
@@ -49,6 +49,7 @@ from ..models.channel_ops import (
     FullIntegration,
     Play,
     Record,
+    ResetPhase,
     SetFrequency,
     SetPhase,
     ShiftFrequency,
@@ -78,13 +79,24 @@ from ..models.document import (
     ChannelDecl,
     ChannelDirection,
     Document,
+    DurationPolicy,
     infer_channel_directions,
 )
 from ..models.expressions import ExprBase
 from ..models.external_block import ExternalBlock
 from ..models.pulse_types import PulseType
 from ..models.reference_types import PulseRef, VariableRef
-from ..models.sequence import Conditional, Iteration, OpSequence, Repetition, Strict, Unrolled, While
+from ..models.sequence import (
+    Conditional,
+    Iteration,
+    OpSequence,
+    Repetition,
+    Strict,
+    Switch,
+    SwitchCase,
+    Unrolled,
+    While,
+)
 from ._coerce import (
     as_channel_ref,
     as_duration,
@@ -121,6 +133,7 @@ from ._factories import (
 from ._factories import _validate_or_pass_through as _validate_or_pass_through
 from ._factories import indices as indices
 from ._state import (
+    SwitchFrame,
     _add_to_sequence,
     _current_context,
     _in_schedule,
@@ -144,7 +157,7 @@ if TYPE_CHECKING:
     from ..models.basic_types import AmplitudeLike, DurationLike, FrequencyLike, MagnitudeLike, PhaseLike, ThresholdLike
     from ..models.control_flow import LoopOrderLike
     from ..models.data_ops import ComparisonModeLike, ComplexToRealProjectionModeLike, SymbolValueLike
-    from ..models.document import ChannelDirectionLike
+    from ..models.document import ChannelDirectionLike, DurationPolicyLike
     from ..models.reference_types import ChannelRefLike, PulseRefLike, SymbolRefLike, VariableRefLike
     from ._expressions import ExprLike
     from ._factories import IterableLike
@@ -157,9 +170,11 @@ __all__ = (
     "build_document",
     "build_sequence",
     "call_expr_",
+    "case_",
     "channel",
     "compensate_dc",
     "continue_",
+    "default_",
     "demod_integration",
     "discriminate",
     "elif_",
@@ -182,6 +197,7 @@ __all__ = (
     "pulse_ref",
     "record",
     "repeat",
+    "reset_phase",
     "set_frequency",
     "set_phase",
     "shift_frequency",
@@ -195,6 +211,7 @@ __all__ = (
     "sweep",
     "sweep_decl",
     "sweep_group",
+    "switch_",
     "trace",
     "trigger_pulse",
     "unrolled",
@@ -248,6 +265,7 @@ def build_sequence() -> Iterator[OpSequence]:
 def build_document(
     *,
     channels: Mapping[str, ChannelDirectionLike] | None = None,
+    durations: DurationPolicyLike = "round",
 ) -> Iterator[Document]:
     """Context manager for building a :class:`~eq1_pulse.models.Document`: a program ready to store.
 
@@ -259,6 +277,8 @@ def build_document(
     document is checked as validation would check it.
 
     :param channels: Channel declarations to add or override, as ``{name: direction}``
+    :param durations: ``"round"`` (the default) to have a consumer round a duration off its
+        target's grid, ``"exact"`` to have it refuse one
     :yield: The document being built; its ``channels`` are filled in when the block ends
 
     :raises RuntimeError: If a build_schedule() context is already active
@@ -276,7 +296,9 @@ def build_document(
         doc.channels["q1_drive"].direction  # "out"
     """
     with build_sequence() as body:
-        document = Document.model_construct(eq1_pulse=FORMAT_VERSION, channels={}, body=body)
+        document = Document.model_construct(
+            eq1_pulse=FORMAT_VERSION, channels={}, durations=DurationPolicy(durations), body=body
+        )
         yield document
 
     declared = infer_channel_directions(body)
@@ -434,11 +456,13 @@ def sub_sequence() -> Iterator[OpSequence]:
 
 @contextmanager
 def strict() -> Iterator[Strict]:
-    """Context manager for building a strict block: timing exactly as written.
+    """Context manager for building a strict block: gapless, with an aligned start.
 
     The block's channels start together, as after a barrier on all of them, and each channel's
     operations then run back to back: a consumer inserts no gap inside the block, and refuses the
-    document rather than add one. Strict blocks nest; an inner one adds nothing to the outer.
+    document rather than add one. Its durations are rounded as the document's ``durations``
+    setting says -- a strict block does not make them exact -- but rounding keeps every point in
+    time that coincides as written. Strict blocks nest; an inner one adds nothing to the outer.
 
     :yield: The strict block being built
 
@@ -837,6 +861,118 @@ def else_() -> Iterator[OpSequence]:
     _push_context(body)
     try:
         yield body
+    finally:
+        _pop_context()
+
+
+@contextmanager
+def switch_(value: int | str | SymbolRefLike | ExprLike) -> Iterator[SwitchFrame]:
+    """Context manager for a ``switch``: the case whose literals match *value* runs.
+
+    Inside it write :func:`case_` blocks, then at most one :func:`default_` block, and nothing else.
+    The switch is added when the block closes. It is timed as the ``if``/``elif`` chain it stands
+    for: only the path taken takes time.
+
+    :param value: The integer value the cases match: a literal, a variable/external reference, or
+        an arithmetic expression built with :func:`~eq1_pulse.builder.expr`
+    :yield: The block being built; its cases and ``default`` so far
+
+    :raises RuntimeError: If not called within a sequence context, if an operation is written
+        directly inside it, or if it closes with no case
+    :raises TypeError: If *value* is a literal boolean
+    :raises pydantic.ValidationError: If *value* is a condition, or a literal is matched twice
+
+    Examples
+
+    .. code-block:: python
+
+        from eq1_pulse.builder import *
+
+        with build_sequence():
+            var_decl("outcome", "int")
+            # ... measure two qubits and compute outcome, 0 to 3 ...
+            with switch_("outcome"):
+                with case_(1):
+                    play("q1_drive", square_pulse(duration="20ns", amplitude="100mV"))
+                with case_(2, 3):
+                    play("q2_drive", square_pulse(duration="20ns", amplitude="100mV"))
+                with default_():
+                    wait("q1_drive", duration="20ns")
+    """
+    if isinstance(value, bool):
+        raise TypeError(f"switch_(): the value is the literal {value!r}; a switch matches an integer, use if_()")
+    parent = _current_context("switch_()")
+    if not _in_sequence(parent):
+        raise _not_a_sequence_context("switch_()")
+    validated = (
+        value if isinstance(value, int) else _validate_or_pass_through(value, param_name="value", context="switch_()")
+    )
+    frame = SwitchFrame(validated)
+    _push_context(frame)  # type: ignore[arg-type]
+    try:
+        yield frame
+    finally:
+        _pop_context()
+    if not frame.cases:
+        raise RuntimeError("switch_(): the block has no case_(); write at least one")
+    switch = Switch(value=validated, cases=frame.cases, default=frame.default)  # type: ignore[arg-type]
+    _add_to_sequence(parent, switch)
+
+
+def _switch_frame(context_name: str) -> SwitchFrame:
+    frame = _current_context(context_name)
+    if not isinstance(frame, SwitchFrame):
+        raise RuntimeError(f"{context_name} must be directly inside a switch_() block")
+    if frame.default is not None:
+        raise RuntimeError(f"{context_name}: the switch_() block already has its default_(), which comes last")
+    return frame
+
+
+@contextmanager
+def case_(*values: int) -> Iterator[OpSequence]:
+    """Context manager for one case of the :func:`switch_` block it is directly inside.
+
+    :param values: The integer literals the case matches, at least one; each belongs to one case
+    :yield: The case's body being built
+
+    :raises RuntimeError: If not directly inside a ``switch_`` block, or after its :func:`default_`
+    :raises TypeError: If no value is given, or one is not an integer
+    :raises ValueError: If a value is already matched by an earlier case or listed twice
+    """
+    frame = _switch_frame("case_()")
+    if not values:
+        raise TypeError("case_() needs at least one value")
+    for value in values:
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise TypeError(f"case_(): {value!r} is not an integer literal")
+    seen = {value for each in frame.cases for value in each.match}
+    for index, value in enumerate(values):
+        if value in seen or value in values[:index]:
+            raise ValueError(f"case_(): {value} is matched twice; each literal belongs to one case")
+    body = OpSequence([])
+    frame.cases.append(SwitchCase(match=list(values), body=body))
+    _push_context(frame.cases[-1].body)
+    try:
+        yield frame.cases[-1].body
+    finally:
+        _pop_context()
+
+
+@contextmanager
+def default_() -> Iterator[OpSequence]:
+    """Context manager for the ``default`` of the :func:`switch_` block it is directly inside.
+
+    It runs when no case matches, and comes after every :func:`case_`.
+
+    :yield: The ``default`` body being built
+
+    :raises RuntimeError: If not directly inside a ``switch_`` block, or it already has a ``default``
+    """
+    frame = _switch_frame("default_()")
+    frame.default = OpSequence([])
+    _push_context(frame.default)
+    try:
+        yield frame.default
     finally:
         _pop_context()
 
@@ -1344,7 +1480,7 @@ def barrier(
         with build_sequence():
             # Operations on different channels may have different durations
             play("drive", square_pulse(duration="10us", amplitude="100mV"))
-            play("readout", sine_pulse(duration="5us", amplitude="50mV", frequency="5GHz"))
+            play("readout", sine_pulse(duration="5us", amplitude="50mV", frequency="50MHz"))
 
             # Barrier ensures both channels are synchronized before continuing
             barrier("drive", "readout")
@@ -1400,11 +1536,21 @@ def wait_for_trigger(
 def set_frequency(
     channel: ChannelRefLike,
     frequency: FrequencyLike | SymbolRefLike | ExprLike,
+    *,
+    duration: DurationLike | SymbolRefLike | ExprLike | None = None,
 ) -> None:
-    """Set channel frequency.
+    """Set the frequency of a channel's frame: an absolute frequency, applied continuously.
+
+    The compiler subtracts the line's local oscillator. The change counts from where it is written.
+    Without *duration* it is held until the next play or record on the frame, and the compiler
+    corrects the carrier's phase for the delay unless a :func:`set_phase` follows before that play;
+    with *duration* it is applied where it is written. It is refused while a play or record on the
+    frame is still running.
 
     :param channel: Channel to set frequency on
-    :param frequency: Frequency to set
+    :param frequency: The absolute frequency to set
+    :param duration: The time the change occupies, applied where it is written; without it the
+        change takes no time and is held until the next play or record
 
     Examples
 
@@ -1417,7 +1563,9 @@ def set_frequency(
     channel = as_channel_ref(channel)
     frequency = _coerce_or_ref(frequency, coerce=as_frequency, param_name="frequency", context="set_frequency()")  # type: ignore[assignment]
 
-    op = SetFrequency(channel=channel, frequency=frequency)  # type: ignore[arg-type]
+    if duration is not None:
+        duration = _coerce_or_ref(duration, coerce=as_duration, param_name="duration", context="set_frequency()")  # type: ignore[assignment]
+    op = SetFrequency(channel=channel, frequency=frequency, duration=duration)  # type: ignore[arg-type]
 
     context = _current_context("set_frequency()")
     if not _in_sequence(context):
@@ -1428,11 +1576,15 @@ def set_frequency(
 def shift_frequency(
     channel: ChannelRefLike,
     frequency: FrequencyLike | SymbolRefLike | ExprLike,
+    *,
+    duration: DurationLike | SymbolRefLike | ExprLike | None = None,
 ) -> None:
     """Shift channel frequency.
 
     :param channel: Channel to shift frequency on
     :param frequency: Frequency shift amount
+    :param duration: The time the change occupies, applied where it is written; without it the
+        change takes no time and is held until the next play or record
 
     Examples
 
@@ -1445,7 +1597,9 @@ def shift_frequency(
     channel = as_channel_ref(channel)
     frequency = _coerce_or_ref(frequency, coerce=as_frequency, param_name="frequency", context="shift_frequency()")  # type: ignore[assignment]
 
-    op = ShiftFrequency(channel=channel, frequency=frequency)  # type: ignore[arg-type]
+    if duration is not None:
+        duration = _coerce_or_ref(duration, coerce=as_duration, param_name="duration", context="shift_frequency()")  # type: ignore[assignment]
+    op = ShiftFrequency(channel=channel, frequency=frequency, duration=duration)  # type: ignore[arg-type]
 
     context = _current_context("shift_frequency()")
     if not _in_sequence(context):
@@ -1457,10 +1611,13 @@ def set_phase(
     channel: ChannelRefLike,
     phase: PhaseLike | SymbolRefLike | ExprLike,
 ) -> None:
-    """Set channel phase.
+    """Set the phase offset of a channel's frame over its running carrier.
+
+    The carrier keeps running: ``set_phase(ch, 0)`` zeroes the offset, and :func:`reset_phase`
+    restarts the carrier. The change is held until the next play or record on the frame.
 
     :param channel: Channel to set phase on
-    :param phase: Phase to set
+    :param phase: The phase offset to set
 
     Examples
 
@@ -1485,7 +1642,7 @@ def shift_phase(
     channel: ChannelRefLike,
     phase: PhaseLike | SymbolRefLike | ExprLike,
 ) -> None:
-    """Shift channel phase.
+    """Add to the phase offset of a channel's frame: a virtual Z.
 
     :param channel: Channel to shift phase on
     :param phase: Phase shift amount
@@ -1506,6 +1663,40 @@ def shift_phase(
     context = _current_context("shift_phase()")
     if not _in_sequence(context):
         raise _not_a_sequence_context("shift_phase()")
+    _add_to_sequence(context, op)
+
+
+def reset_phase(
+    *channels: ChannelRefLike,
+    duration: DurationLike | SymbolRefLike | ExprLike | None = None,
+) -> None:
+    """Restart the carriers of *channels*, every channel the document declares when none is given.
+
+    The channels align, as at a barrier, and each carrier's phase is 0 at that instant, so they are
+    phase-coherent with each other. Phase offsets are left alone: ``set_phase(ch, 0)`` zeroes one.
+
+    :param channels: The channels whose carriers restart; none for every declared channel
+    :param duration: The time the reset occupies on every channel; without it the reset takes no
+        time in the document and the compiler realises it as its target allows
+
+    Examples
+
+    .. code-block:: python
+
+        from eq1_pulse.builder import *
+
+        with build_sequence():
+            with repeat(1000, var="shot"):
+                reset_phase()  # every channel, coherent at the top of each shot
+                play("q1_drive", square_pulse(duration="20ns", amplitude="100mV"))
+    """
+    if duration is not None:
+        duration = _coerce_or_ref(duration, coerce=as_duration, param_name="duration", context="reset_phase()")  # type: ignore[assignment]
+    op = ResetPhase(*(as_channel_ref(ch) for ch in channels), duration=duration)  # type: ignore[arg-type]
+
+    context = _current_context("reset_phase()")
+    if not _in_sequence(context):
+        raise _not_a_sequence_context("reset_phase()")
     _add_to_sequence(context, op)
 
 

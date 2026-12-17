@@ -1,0 +1,45 @@
+{
+  "error": "is a time, but its value is a voltage",
+  "document": {
+    "eq1_pulse": "1.0",
+    "channels": {
+      "q": {
+        "direction": "out"
+      }
+    },
+    "body": [
+      {
+        "var_decl": {
+          "dtype": "float",
+          "unit": "mV",
+          "name": "v"
+        }
+      },
+      {
+        "var_decl": {
+          "dtype": "float",
+          "unit": "ns",
+          "name": "t"
+        }
+      },
+      {
+        "var_decl": {
+          "dtype": "float",
+          "name": "x"
+        }
+      },
+      {
+        "wait": {
+          "channels": [
+            "q"
+          ],
+          "duration": {
+            "symbol": {
+              "var": "v"
+            }
+          }
+        }
+      }
+    ]
+  }
+}

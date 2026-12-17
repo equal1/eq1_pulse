@@ -136,6 +136,44 @@ In this sequence:
 
 Total time on the ``"qubit"`` channel: 250ns
 
+Building Documents
+------------------
+
+A **document** is what is stored and compiled: the format version, the channels the program uses,
+and the program. ``build_document()`` builds the body as ``build_sequence()`` does, then fills in
+the channels and checks the whole:
+
+.. code-block:: python
+
+    with build_document(durations="exact") as doc:
+        play("qubit", square_pulse(duration="100ns", amplitude="50mV"))
+        wait("qubit", duration="40ns")
+
+Durations keep their units, and a compiler puts each on its target's *timing grid*: the resolution
+at which operations start, 1 ns on Qblox and 4 ns on QUA.
+
+* With ``durations="round"``, the default, a wait, record, trace or time of flight off the grid is
+  rounded on its own to the nearest grid point, a tie away from zero, and the compiler reports how
+  far it rounded.
+* A played pulse keeps its shape: it is sampled for its written duration and plays exactly those
+  samples, padded with zeros to the next grid point, never stretched or cut. On QUA a 10 ns pulse
+  plays its 10 samples and occupies 12 ns. A rise, fall or ramp time inside a pulse is part of its
+  shape and isn't rounded.
+* With ``durations="exact"``, a duration off the grid is refused instead; the example above is on
+  the grid of both targets.
+* An operation shorter than the target's minimum (4 ns per instruction on Qblox, 16 ns per pulse on
+  QUA) is merged into a neighbour where that moves nothing, or else lengthened and reported, or
+  refused under ``exact`` or inside a strict block.
+* A duration known only when the program runs is rounded the same way by the compiled program;
+  under ``exact`` the compiler warns that it can't check it.
+
+The setting covers the whole document, strict blocks included. On the wire it is
+``"durations": "exact"``, left out when it is ``round``.
+
+A duration below a nanosecond is written in picoseconds, ``"20500ps"`` or ``{"ps": 20500}``: like
+``ns``, ``ps`` takes integers only. The library's conversions round the same way as a compiler:
+``Duration("2500ps").ns`` is 3.
+
 Core Operations
 ---------------
 
@@ -180,53 +218,55 @@ Example:
 
     wait("qubit", duration="100ns")
 
-Setting Frequency
-~~~~~~~~~~~~~~~~~
+Frames: Frequency and Phase
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The ``set_frequency()`` function changes the oscillator frequency for a channel:
+Each channel has a frame: a carrier at the frame's frequency, and a phase offset over it. Channels
+share a frame only where the target's channel map says so, and a frame operation acts on every
+channel that shares it.
 
 .. code-block:: python
 
-    set_frequency(channel, frequency)
+    set_frequency(channel, frequency, duration=None)  # the frame's frequency, absolute
+    shift_frequency(channel, frequency, duration=None)  # add to it
+    set_phase(channel, phase)  # the phase offset over the running carrier
+    shift_phase(channel, phase)  # add to the offset: a virtual Z
+    reset_phase(*channels, duration=None)  # restart the carriers, coherent with each other
 
 Example:
 
 .. code-block:: python
 
-    set_frequency("qubit", frequency="5.2GHz")
+    set_frequency("qubit", "5.2GHz")
+    set_frequency("qubit", var("freq"))  # or a variable
+    set_phase("drive", "90deg")
+    shift_phase("drive", "45deg")
+    reset_phase("drive", "readout")
 
-    # Or with a variable
-    set_frequency("qubit", var("freq"))
-
-Setting Phase
-~~~~~~~~~~~~~
-
-The ``set_phase()`` function updates the phase of a channel:
-
-.. code-block:: python
-
-    set_phase(channel, phase)
-
-Example:
-
-.. code-block:: python
-
-    set_phase("drive", phase="90deg")
-
-Shifting Phase
-~~~~~~~~~~~~~~
-
-The ``shift_phase()`` function adds an offset to the current phase:
-
-.. code-block:: python
-
-    shift_phase(channel, phase)
-
-Example:
-
-.. code-block:: python
-
-    shift_phase("drive", phase="45deg")
+* **Absolute frequencies.** ``set_frequency`` takes the carrier's frequency, such as a qubit's; the
+  compiler subtracts the line's local oscillator, read from the channel map. A change is
+  continuous: the carrier's phase carries over.
+* **Offsets, not total phase.** ``set_phase`` sets the offset over the running carrier, so
+  ``set_phase(ch, 0)`` zeroes the offset and leaves the carrier running. ``reset_phase`` restarts
+  the carriers of the channels it names -- every declared channel when it names none -- at one
+  instant, as at a barrier, and leaves the offsets alone. ``reset_phase()`` at the top of a shot
+  loop makes every shot start with the same carrier phase.
+* **Held until the next play.** A frame change takes no time. It is held until the next ``play`` or
+  ``record`` on a channel of the frame, and applied there. A ``wait`` applies nothing, while a play of
+  a zero-amplitude pulse is a play, and does. ``set_frequency`` and ``reset_phase`` need the frame
+  idle: a compiler refuses one while a play or record on the frame is still running.
+* **A frequency change counts from where it is written.** Held to the next play, the carrier would
+  have run at the old frequency meanwhile, so the compiler corrects its phase -- unless a
+  ``set_phase`` follows before that play, which sets the phase the play starts from. Give
+  ``duration`` to have the change applied where it is written, taking that time. Where the delay to
+  the next play is known only at run time -- a swept wait, a run-time branch -- the compiler refuses
+  a held change: give it a ``duration``, or put a ``set_phase`` before the play.
+* **In a run-time branch.** A ``set_phase`` or ``set_frequency`` in a branch with no play after it in
+  that branch is carried to the next play in a run-time variable, which a compiler may warn about.
+  A ``shift_phase`` costs nothing there.
+* **At the start.** A program starts with each frame at the channel map's frequency, an offset of 0
+  and its carrier reset. Nothing is reset implicitly between shots, and nothing carries over
+  between runs.
 
 Barriers
 ~~~~~~~~
@@ -251,10 +291,10 @@ Example:
 Strict Blocks
 ~~~~~~~~~~~~~
 
-``strict()`` opens a block whose timing is exactly as written. The block's channels -- every
-channel an operation inside it uses -- start together, as after a barrier on all of them, and each
-channel's operations then run back to back. A consumer inserts no time inside the block, and
-refuses the document rather than add a gap:
+``strict()`` opens a gapless block. The block's channels -- every channel an operation inside it
+uses -- start together, as after a barrier on all of them, and each channel's operations then run
+back to back. A consumer inserts no time inside the block, and refuses the document rather than add
+a gap:
 
 .. code-block:: python
 
@@ -263,9 +303,19 @@ refuses the document rather than add a gap:
         wait("q1_readout_in", duration="200ns")
         record("q1_readout_in", "iq", duration="1.6us", integration=full_integration())
 
-Anything may go inside. A consumer refuses what it cannot keep gapless, such as a branch whose
-paths differ in length. Strict blocks nest, and an inner one adds nothing to the outer. A strict
-block is neither a loop nor a branch: results stored inside it keep their axes.
+Strict is about gaps, not rounding: durations inside the block are rounded as the document's
+``durations`` setting says (see `Building Documents`_), so a strict block doesn't make them exact.
+But rounding inside it must keep every coincidence: were it to separate two points that coincide
+as written -- the end of a play on one channel and the start of a record on another, say -- the
+compiler refuses the document rather than realign them.
+
+Anything may go inside. A consumer refuses what it cannot keep gapless: a branch whose paths differ
+in length; an operation shorter than the target's minimum that it can't merge into a neighbour; a
+``barrier``, or a ``reset_phase`` or ``dc_comp`` over several channels, unless the channels have
+already reached the same point; and an operation that needs time the document doesn't give it, such
+as a ``reset_phase`` without a ``duration`` that the target can't fold into a play. Strict blocks
+nest, and an inner one adds nothing to the outer. A strict block is neither a loop nor a branch:
+results stored inside it keep their axes.
 
 Wait for Trigger
 ~~~~~~~~~~~~~~~~
@@ -401,14 +451,17 @@ Example:
 Sine Pulse
 ~~~~~~~~~~
 
-A sinusoidal waveform:
+A complex sinusoid, as an envelope over the frame's carrier:
 
 .. code-block:: python
 
     sine_pulse(*, duration, amplitude, frequency, to_frequency=None)
 
-The ``to_frequency`` parameter enables frequency-swept (chirp) pulses. When specified, the frequency
-linearly sweeps from ``frequency`` to ``to_frequency`` over the pulse duration.
+``frequency`` is relative to the carrier: a sideband, which may be negative, at most half the
+target's sample rate either way. The ``to_frequency`` parameter makes a chirp: the frequency sweeps
+linearly from ``frequency`` to ``to_frequency`` over the pulse. The samples are
+``A·exp(i·2π·((f₁ − f₀)/(2T)·t + f₀)·t)``, with ``A`` the amplitude, ``T`` the duration and the
+phase 0 at the start; see :class:`~eq1_pulse.models.pulse_types.SinePulse`.
 
 .. note::
     Phase is controlled through the **complex amplitude** parameter.
@@ -425,22 +478,22 @@ Example:
     pulse = sine_pulse(
         duration="1us",
         amplitude="30mV",
-        frequency="5GHz"
+        frequency="50MHz"
     )
 
     # Sine pulse with 45-degree phase shift
     pulse = sine_pulse(
         duration="1us",
         amplitude="30mV" @ phase("45deg"),
-        frequency="5GHz"
+        frequency="50MHz"
     )
 
     # Chirp pulse with frequency sweep and 90-degree initial phase shift
     chirp = sine_pulse(
         duration="1us",
         amplitude="30mV" @ phase(deg=90),
-        frequency="5GHz",
-        to_frequency="6GHz"
+        frequency="50MHz",
+        to_frequency="100MHz"
     )
 
 External Pulse
@@ -464,7 +517,7 @@ Example:
         "pulse_lib.gaussian",
         duration="200ns",
         amplitude="50mV",
-        params={"sigma": 40}
+        params={"sigma": {"ns": 40}}
     )
 
     # Reference a DRAG pulse
@@ -473,10 +526,40 @@ Example:
         duration="200ns",
         amplitude="50mV",
         params={
-            "sigma": 40,
+            "sigma": {"ns": 40},
             "beta": 0.5
         }
     )
+
+A function returns a normalised envelope, real or I/Q, from the ``params``, the duration and the
+sample period a target asks for: every sample's magnitude is at most 1, and the ``amplitude``
+scales it. A ``params`` value is passed as written: ``"40ns"`` is a string, ``{"ns": 40}`` a time.
+
+Registering a function is optional. One registered with its parameters has them checked whenever
+a document is validated; one registered with a sampler can be sampled, for a target that needs
+samples, while a target that maps the name to an operation of its own needs none. A name not
+registered is accepted, for the target to resolve:
+
+.. code-block:: python
+
+    import numpy as np
+    from eq1_pulse.pulse_functions import ParamSpec, register_pulse_function, sample, sample_count
+
+    def gaussian(params, duration, period):  # SI units: seconds
+        t = np.arange(sample_count(duration, period)) * period
+        return np.exp(-0.5 * ((t - duration / 2) / params["sigma"]) ** 2)
+
+    register_pulse_function(
+        "pulse_lib.gaussian",
+        params={"sigma": "time", "beta": ParamSpec("none", required=False)},
+        sample=gaussian,
+    )
+
+    pulse = external_pulse("pulse_lib.gaussian", duration="200ns", amplitude="50mV", params={"sigma": {"ns": 40}})
+    samples = sample(pulse, "1ns")  # 200 samples, in volts, peaking at 0.05
+
+``sample()`` also samples a ``sine_pulse``, by its formula, and resamples an ``arbitrary_pulse``
+(see `Arbitrary Sampled Pulse`_).
 
 Arbitrary Sampled Pulse
 ~~~~~~~~~~~~~~~~~~~~~~~~
@@ -488,6 +571,13 @@ Define a custom pulse using explicit sample points:
     arbitrary_pulse(samples, *, duration, amplitude, interpolation=None, time_points=None)
 
 Samples should be normalized (peak value of 1.0) and will be scaled by the amplitude.
+
+A target resamples them onto its own sample period. Without ``time_points``, ``n`` samples sit at
+``i * duration / n``, so ``n`` samples one period apart pass through unchanged; with them, at
+``time_point * duration``, the time points increasing within 0 to 1. Between samples
+``interpolation`` applies: ``"linear"`` (the default), ``"nearest"``, ``"previous"`` (each sample
+held until the next) or ``"cubic"`` (a natural cubic spline); past the last sample its value is
+held. ``eq1_pulse.pulse_functions.sample()`` resamples this way.
 
 Example:
 
@@ -712,12 +802,13 @@ to the signal's edge off the mean trace:
 
     with build_document():
         with repeat(500, var="shot"):
+            reset_phase("readout_drive", "readout")
             play("readout_drive", square_pulse(duration="1us", amplitude="50mV"))
             trace("readout", "adc", duration="1us", time_of_flight="0ns", mode="average", fold=["shot"])
             wait("readout_drive", duration="1us")  # let the resonator empty
 
 Averaging raw samples needs the readout carrier at the same phase on every shot, or the shots cancel
-out. The format has no operation for that reset yet, so the target has to reset the carrier itself.
+out: ``reset_phase`` at the top of the shot restarts the carriers of both channels together.
 
 ``mode="last"`` keeps one shot instead, to see the noise. A target with one scope memory can keep
 only one trace key, and folds every loop around it.
@@ -967,7 +1058,7 @@ means you can write:
     # String forms work in expressions
     set_frequency("drive", expr(var("f")) + expr("100MHz"))
 
-    # Amplitude as a literal (enabled by the SymbolValue fix in task 1)
+    # Amplitude as a literal
     play("drive", square_pulse(
         duration="25ns",
         amplitude=expr(var("scale")) * Amplitude("80mV")
@@ -977,6 +1068,19 @@ However, bare strings and identifiers like ``"10us"`` and ``"my_var"`` are not w
 are rejected by models if they escape the builder. They survive as builder conveniences only.
 Expressions route them through the same ``_coerce.py`` grammar the builder does, so ``expr("10us")``
 works, but a deserialized expression will not contain a string — it contains the resolved quantity.
+
+**Dimensions are checked, leniently.** An expression's dimension follows its quantity literals and
+the units its symbols are declared with. Adding, subtracting or comparing a voltage and a time is
+refused, and so are ``min`` and ``max`` across them; so is a time-valued expression where a voltage
+belongs, or an ``assign`` to a variable declared in another dimension. A bare number has no
+dimension and combines with anything, and ``*`` and ``/`` are not followed:
+
+.. code-block:: python
+
+    var_decl("v", "float", unit="mV")
+    var_decl("t", "float", unit="ns")
+    wait("q", duration=expr(var("t")) + "4ns")  # a time: accepted
+    wait("q", duration=var("v"))  # refused: a duration is a time, v is a voltage
 
 See :doc:`/examples/expression_examples` for worked examples of every operator and function, the
 full wire-format reference, and ``examples/expression_ramsey.py``, a complete Ramsey experiment
@@ -1439,6 +1543,45 @@ Example, active reset:
     with else_():
         # Qubit was in |0>, wait as long
         wait("qubit", duration="100ns")
+
+Switch (``switch_``, ``case_``, ``default_``)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Run the case whose integer literals match a value. Inside a ``switch_`` block write ``case_``
+blocks, then at most one ``default_`` block, and nothing else:
+
+.. code-block:: python
+
+    var_decl("outcome", "int")
+    # ... measure two qubits and compute outcome, 0 to 3 ...
+    with switch_("outcome"):
+        with case_(1):
+            play("q1_drive", square_pulse(duration="20ns", amplitude="100mV"))
+        with case_(2, 3):
+            play("q2_drive", square_pulse(duration="20ns", amplitude="100mV"))
+        with default_():
+            wait("q1_drive", duration="20ns")
+
+The value is an integer: a literal, a variable, a parameter or an external constant, or an
+arithmetic expression. A condition is refused (use ``if_``), and so is a value declared ``bool``,
+``float`` or ``complex``. A case matches one or more integer literals, and each literal belongs to
+one case. There is no fall-through: one body runs, or none when no case matches and there is no
+``default``.
+
+On the wire:
+
+.. code-block:: text
+
+    {"switch": {"value": {"var": "outcome"},
+                "cases": [{"match": [1], "body": [...]}, {"match": [2, 3], "body": [...]}],
+                "default": [...]}}
+
+A ``switch`` is timed as the ``if``/``elif`` chain it stands for: only the path taken takes time.
+For stored results it is a conditional with one branch per case and one for the ``default``, which
+is the empty path when there is none: under a buffered axis a key stored in every case is still
+missing on that path, so give the switch a ``default`` that stores it too. A switch whose value is
+fixed before the run (literals, parameters and external constants) is checked one case at a time,
+as a fixed ``if`` is.
 
 While Loops (``while_``)
 ~~~~~~~~~~~~~~~~~~~~~~~~
@@ -1951,7 +2094,7 @@ Best Practices
                play(channel, sine_pulse(
                    duration=duration,
                    amplitude=amplitude,
-                   frequency="5GHz"
+                   frequency="50MHz"
                ))
 
 Complete Example

@@ -12,6 +12,7 @@ import pytest
 from eq1_pulse.builder import (
     barrier,
     build_sequence,
+    case_,
     demod_integration,
     discriminate,
     for_,
@@ -22,6 +23,7 @@ from eq1_pulse.builder import (
     pulse_decl,
     record,
     repeat,
+    reset_phase,
     set_frequency,
     set_phase,
     shift_frequency,
@@ -29,6 +31,7 @@ from eq1_pulse.builder import (
     square_pulse,
     store,
     sub_sequence,
+    switch_,
     var,
     var_decl,
     wait,
@@ -55,6 +58,8 @@ SEQUENCE_OPERATIONS = {
     "shift_frequency": lambda: shift_frequency("q", "10MHz"),
     "set_phase": lambda: set_phase("q", "90deg"),
     "shift_phase": lambda: shift_phase("q", "45deg"),
+    "reset_phase": lambda: reset_phase("q", "readout"),
+    "reset_phase_all": lambda: reset_phase(duration="8ns"),
     "record": lambda: record("q", "raw", duration="1us", integration=full_integration()),
     "discriminate": lambda: discriminate("flag", "raw", threshold="0.5mV"),
     "store": lambda: store("key", "raw"),
@@ -91,11 +96,14 @@ def _sequence_context(kind: str):
             case "sub_sequence":
                 with sub_sequence():
                     yield
+            case "switch_":
+                with switch_("sweep"), case_(0):
+                    yield
             case _:  # pragma: no cover - guards the parametrization
                 raise AssertionError(kind)
 
 
-SEQUENCE_CONTEXTS = ["top_level", "repeat", "for_", "if_", "sub_sequence"]
+SEQUENCE_CONTEXTS = ["top_level", "repeat", "for_", "if_", "sub_sequence", "switch_"]
 
 
 @pytest.mark.parametrize("operation", sorted(SEQUENCE_OPERATIONS))

@@ -13,6 +13,7 @@ from eq1_pulse.models.channel_ops import (
     FullIntegration,
     Play,
     Record,
+    ResetPhase,
     SetFrequency,
     SetPhase,
     ShiftFrequency,
@@ -437,3 +438,55 @@ def test_wait_duration_accepts_expression():
     reloaded: Any = TypeAdapter(ChannelOp).validate_python(document)
     assert isinstance(reloaded, Wait)
     assert isinstance(reloaded.duration, BinaryExpr)
+
+
+class TestResetPhase:
+    ADAPTER: TypeAdapter[Any] = TypeAdapter(ChannelOp)
+
+    def test_every_channel_is_the_bare_tag(self):
+        op = ResetPhase()
+        assert op.channels == []
+        assert op.duration is None
+        assert self.ADAPTER.dump_python(op, mode="json") == "reset_phase"
+        assert self.ADAPTER.validate_python("reset_phase") == op
+
+    def test_listed_channels_and_duration_round_trip(self):
+        wire = {"reset_phase": {"channels": ["q1_drive", "q2_drive"], "duration": {"ns": 8}}}
+        op = self.ADAPTER.validate_python(wire)
+        assert isinstance(op, ResetPhase)
+        assert op.channels == [ChannelRef("q1_drive"), ChannelRef("q2_drive")]
+        assert op.duration == Duration(ns=8)
+        assert self.ADAPTER.dump_python(op, mode="json") == wire
+
+    def test_positional_channels(self):
+        assert ResetPhase("q1", "q2").channels == [ChannelRef("q1"), ChannelRef("q2")]
+
+    def test_duration_may_be_a_variable(self):
+        op = ResetPhase("q1", duration=VariableRef("t"))
+        assert op.duration == VariableRef("t")
+
+    def test_a_channel_named_twice_is_refused(self):
+        with pytest.raises(ValidationError, match="twice"):
+            ResetPhase("q1", "q1")
+
+    def test_a_negative_duration_is_refused(self):
+        with pytest.raises(ValidationError):
+            ResetPhase("q1", duration={"ns": -8})
+
+
+class TestFrequencyDuration:
+    ADAPTER: TypeAdapter[Any] = TypeAdapter(ChannelOp)
+
+    @pytest.mark.parametrize("tag", ["set_frequency", "shift_frequency"])
+    def test_without_duration_writes_none(self, tag: str):
+        wire = {tag: {"channel": "q", "frequency": {"MHz": 1}}}
+        op = self.ADAPTER.validate_python(wire)
+        assert op.duration is None
+        assert self.ADAPTER.dump_python(op, mode="json") == wire
+
+    @pytest.mark.parametrize("tag", ["set_frequency", "shift_frequency"])
+    def test_with_duration_round_trips(self, tag: str):
+        wire = {tag: {"channel": "q", "frequency": {"GHz": 5.1}, "duration": {"ns": 4}}}
+        op = self.ADAPTER.validate_python(wire)
+        assert op.duration == Duration(ns=4)
+        assert self.ADAPTER.dump_python(op, mode="json") == wire

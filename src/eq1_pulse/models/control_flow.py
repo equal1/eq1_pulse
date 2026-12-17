@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sized
 from enum import StrEnum
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import (
     ConfigDict,
     Field,
     RootModel,
+    StrictInt,
     model_validator,
 )
 
@@ -28,6 +29,8 @@ __all__ = (
     "LoopOrder",
     "RepetitionBase",
     "StrictBase",
+    "SwitchBase",
+    "SwitchCaseBase",
     "UnrolledBase",
     "UnrolledValue",
     "WhileBase",
@@ -108,14 +111,32 @@ class RepetitionBase[BodyT](OpBase):
 
 
 class StrictBase[BodyT](OpBase):
-    """A block whose timing is exactly as written: no gaps, an aligned start.
+    """A gapless block: an aligned start, and no time added between its operations.
 
     The block's channels -- every channel an operation inside it uses -- start together, as after a
     barrier on all of them. From there each channel's operations run back to back, as written: a
-    consumer inserts no time inside the block, and moves nothing into it or out of it. A consumer
-    that cannot keep this -- a branch whose paths differ in length, a run-time computation that
-    takes time, a loop whose passes need set-up -- refuses the document, naming the block, the
-    channel and the operation; it never adds a gap silently.
+    consumer inserts no time inside the block, and moves nothing into it or out of it.
+
+    Strict is about gaps, not rounding. Its durations go onto the target's timing grid as the
+    document's ``"durations"`` setting says (:class:`~.document.DurationPolicy`), so a strict block
+    does not make them exact; ``"exact"`` does, for the whole document. Rounding inside the block
+    keeps every coincidence: two points in time that coincide as written -- on two channels, or a
+    play and its record on one -- still coincide after rounding and padding, and where one depends
+    on a run-time value, the consumer can show that only when both sides are the same expression.
+
+    A consumer that cannot keep all this refuses the document, naming the block, the channel and the
+    operation; it never adds a gap silently. It refuses, among others:
+
+    - a branch whose paths differ in length, a run-time computation that takes time, a loop whose
+      passes need set-up;
+    - rounding that separates two points that coincide as written;
+    - an operation shorter than the target's minimum instruction length that it cannot merge into a
+      neighbour without moving a point in time;
+    - an operation that aligns channels -- a ``barrier``, or a ``reset_phase`` or ``dc_comp`` over
+      several channels -- unless they have already reached the same point;
+    - an operation whose realisation takes time the document does not give it, such as a
+      ``reset_phase`` without a ``duration`` that the target cannot fold into a play. A
+      ``duration`` covering the cost makes it legal.
 
     Any operation may sit inside, a nested strict block included, which adds nothing to the outer
     one. The block is neither a loop nor a branch: results stored inside it keep their axes.
@@ -398,6 +419,80 @@ class WhileBase[BodyT](OpBase):
         )
 
 
+class SwitchCaseBase[BodyT](LeanModel):
+    """One case of a :class:`SwitchBase`: the values it matches, and the operations it runs.
+
+    :ivar match: The integer literals the case matches, at least one
+    :ivar body: The operations run when the switch's value is one of them
+    """
+
+    match: Annotated[list[StrictInt], Field(min_length=1)]
+    """The integer literals the case matches, at least one; each appears in one case of its switch."""
+    body: BodyT
+    """The operations run when the switch's value is one of :attr:`match`."""
+
+
+class SwitchBase[CaseT: SwitchCaseBase[Any], BodyT](OpBase):
+    """Run the case whose literals match an integer value, or the ``default``.
+
+    Wire form: ``{"switch": {"value": ..., "cases": [{"match": [0, 1], "body": [...]}, ...],
+    "default": [...]}}``.
+
+    The value is integer-valued: a literal, a symbol, or an arithmetic expression; a condition (a
+    comparison or a connective) is refused here, and a boolean, real or complex value where its
+    declared type says so. A case matches one or more integer literals, and each literal appears
+    in one case only. There is no fall-through: one body runs, the first case's that matches, or
+    the ``default``'s, or none when there is no ``default``.
+
+    It is timed as the chain of ``if``/``elif`` it stands for: only the path taken takes time, and a
+    skipped case is not padded. A switch whose value is fixed before the run -- it reads only
+    literals, parameters and external constants -- is checked one case at a time, as a fixed
+    ``if`` is.
+
+    :ivar op_type: Operation type, always "switch" -- the sole key of its wire object
+    :ivar value: The integer value the cases match
+    :ivar cases: The cases, at least one
+    :ivar default: The operations run when no case matches; none by default
+    """
+
+    op_type: Literal["switch"] = "switch"
+    """The type discriminator, always "switch"."""
+    value: StrictInt | ValueRef
+    """The integer value the cases match."""
+    cases: Annotated[list[CaseT], Field(min_length=1)]
+    """The cases, at least one, each matching its own literals."""
+    default: BodyT | None = None
+    """The operations run when no case matches; none by default."""
+
+    @model_validator(mode="after")
+    def _validate_switch(self) -> Self:
+        if isinstance(self.value, CompareExpr | NotExpr | LogicalExpr) or (
+            isinstance(self.value, LiteralExpr) and isinstance(self.value.value, bool)
+        ):
+            raise ValueError(
+                f"switch_(): {self.value!r} is a condition, not an integer value: use if_() for a condition"
+            )
+        seen: set[int] = set()
+        for case in self.cases:
+            again = sorted(seen.intersection(case.match)) or sorted(
+                {value for value in case.match if case.match.count(value) > 1}
+            )
+            if again:
+                raise ValueError(f"switch_(): {again[0]} is matched twice; each literal belongs to one case")
+            seen.update(case.match)
+        return self
+
+    def bodies(self) -> list[BodyT]:
+        """The cases' bodies, in order, then the ``default`` if there is one.
+
+        :return: Every body the switch may run, one per path
+        """
+        bodies = [case.body for case in self.cases]
+        if self.default is not None:
+            bodies.append(self.default)
+        return bodies
+
+
 class Break(OpBase):
     """Leave the innermost enclosing ``for``, ``repeat`` or ``while`` loop.
 
@@ -440,3 +535,5 @@ UnrolledBase.model_rebuild()
 IterationBase.model_rebuild()
 ConditionalBase.model_rebuild()
 WhileBase.model_rebuild()
+SwitchCaseBase.model_rebuild()
+SwitchBase.model_rebuild()

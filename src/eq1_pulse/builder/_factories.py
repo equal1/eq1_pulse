@@ -426,12 +426,12 @@ def sine_pulse(
     frequency: FrequencyLike | SymbolRefLike | ExprLike,
     to_frequency: FrequencyLike | SymbolRefLike | ExprLike | None = None,
 ) -> SinePulse:
-    """Create a sine pulse.
+    """Create a sine pulse: a complex sinusoid, or a linear chirp, as an envelope over the frame's carrier.
 
     :param duration: Pulse duration
-    :param amplitude: Pulse amplitude
-    :param frequency: Start frequency
-    :param to_frequency: Optional end frequency for chirp
+    :param amplitude: Pulse amplitude, complex for a start phase
+    :param frequency: Start frequency, relative to the carrier; may be negative
+    :param to_frequency: Optional end frequency for a chirp, relative to the carrier
 
     :return: Sine pulse definition
 
@@ -441,14 +441,14 @@ def sine_pulse(
 
         from eq1_pulse.builder import sine_pulse
 
-        pulse = sine_pulse(duration="20us", amplitude="50mV", frequency="5GHz")
+        pulse = sine_pulse(duration="20us", amplitude="50mV", frequency="50MHz")
 
         # Chirped sine pulse
         chirp = sine_pulse(
             duration="50us",
             amplitude="30mV",
-            frequency="4.5GHz",
-            to_frequency="5.5GHz"
+            frequency="-50MHz",
+            to_frequency="50MHz"
         )
     """
     duration = _coerce_or_ref(duration, coerce=as_duration, param_name="duration", context="sine_pulse()")  # type: ignore[assignment]
@@ -544,8 +544,9 @@ def arbitrary_pulse(
     :param samples: Normalized waveform samples (real or complex)
     :param duration: Total pulse duration
     :param amplitude: Pulse amplitude (scale factor for samples)
-    :param interpolation: Interpolation method (e.g., "linear", "cubic")
-    :param time_points: Optional time points for samples (normalized 0-1)
+    :param interpolation: Interpolation between samples: "linear" (the default), "nearest",
+        "previous" or "cubic"
+    :param time_points: Optional times of the samples, normalised: increasing, within 0 to 1
 
     :return: Arbitrary pulse definition
 

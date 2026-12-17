@@ -1,0 +1,53 @@
+{
+  "error": "combines a voltage with a time",
+  "document": {
+    "eq1_pulse": "1.0",
+    "channels": {
+      "q": {
+        "direction": "out"
+      }
+    },
+    "body": [
+      {
+        "var_decl": {
+          "dtype": "float",
+          "unit": "mV",
+          "name": "v"
+        }
+      },
+      {
+        "var_decl": {
+          "dtype": "float",
+          "unit": "ns",
+          "name": "t"
+        }
+      },
+      {
+        "var_decl": {
+          "dtype": "float",
+          "name": "x"
+        }
+      },
+      {
+        "assign": {
+          "target": "x",
+          "value": {
+            "binary_op": {
+              "op": "+",
+              "lhs": {
+                "symbol": {
+                  "var": "v"
+                }
+              },
+              "rhs": {
+                "symbol": {
+                  "var": "t"
+                }
+              }
+            }
+          }
+        }
+      }
+    ]
+  }
+}

@@ -18,9 +18,9 @@ from __future__ import annotations
 
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, TypeGuard
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, TypeGuard
 
-from ..models.sequence import Conditional, Iteration, OpSequence, Repetition, Strict, While
+from ..models.sequence import Conditional, Iteration, OpSequence, Repetition, Strict, SwitchCase, While
 
 if TYPE_CHECKING:
     from ..models.experimental.schedule import SchedConditional, SchedIteration, SchedRepetition, Schedule
@@ -32,7 +32,27 @@ type SequenceContext = OpSequence | Repetition | Iteration | Conditional | While
 type ScheduleContext = Schedule | SchedRepetition | SchedIteration | SchedConditional
 """Contexts in which operations carry explicit timing parameters (schedule semantics)."""
 
-type BuilderContext = SequenceContext | ScheduleContext
+
+@dataclass(eq=False)
+class SwitchFrame:
+    """A ``switch_()`` block being built: its value, and the cases and ``default`` written so far.
+
+    Operations are frozen and a switch needs at least one case, so the
+    :class:`~eq1_pulse.models.sequence.Switch` is made when the block closes. Inside the block only
+    ``case_()`` and ``default_()`` may be written.
+    """
+
+    _context_kind: ClassVar[Literal["switch"]] = "switch"
+
+    value: Any
+    """The switch's value, validated as the builder validates any value."""
+    cases: list[SwitchCase] = field(default_factory=list)
+    """The cases written so far, in order."""
+    default: OpSequence | None = None
+    """The ``default`` body, once written."""
+
+
+type BuilderContext = SequenceContext | ScheduleContext | SwitchFrame
 """Any context the builder can be inside of."""
 
 
@@ -203,7 +223,13 @@ def _current_context(operation_name: str = "") -> Any:
         else:
             msg = "No active building context. Use build_sequence() or build_schedule() context manager first."
         raise RuntimeError(msg)
-    return state.context_stack[-1]
+    top = state.context_stack[-1]
+    if isinstance(top, SwitchFrame) and operation_name not in ("case_()", "default_()"):
+        raise RuntimeError(
+            f"{operation_name or 'an operation'} is directly inside switch_(): "
+            "write it inside a case_() or default_() block"
+        )
+    return top
 
 
 def _register_variable(name: str) -> None:

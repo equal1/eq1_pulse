@@ -123,7 +123,23 @@ class SquarePulse(AnalogPulseBase):
 
 
 class SinePulse(AnalogPulseBase):
-    """Sine wave pulse with optional frequency sweep."""
+    r"""A complex sinusoid, or a linear chirp, as an envelope over the frame's carrier.
+
+    Its samples, as quantify-scheduler computes them, are
+
+    .. math::
+
+        s(t) = A \exp\left(i 2\pi \left(\frac{f_1 - f_0}{2T} t + f_0\right) t\right)
+
+    where :math:`A` is the (complex) :attr:`amplitude`, :math:`T` the :attr:`duration`, :math:`f_0`
+    the :attr:`frequency` and :math:`f_1` the :attr:`to_frequency` (:math:`f_0` without one), at
+    :math:`t_k = k / f_s` for :math:`k = 0, \ldots, N-1`, where :math:`f_s` is the target's sample
+    rate and :math:`N` is :math:`T f_s` rounded to the nearest whole number, a tie away from zero. The
+    phase is 0 at :math:`t = 0`. Each frequency is relative to the frame's carrier, may be negative,
+    and must satisfy :math:`|f| \le f_s / 2`. Like every played pulse it is sampled for its written
+    duration, and its time on the channel is rounded up to the target's timing grid by padding it
+    with zeros (:mod:`~.document`).
+    """
 
     pulse_type: Literal["sine"] = "sine"
     """The type discriminator, always "sine"."""
@@ -197,12 +213,14 @@ class ArbitrarySampledPulse(AnalogPulseBase):
     samples: NumpyFloatArray1D | NumpyComplexArray1D
     """The normalized samples of the pulse waveform."""
     interpolation: str | None = None
-    """The interpolation method to use when resampling the waveform. Defaults to :obj:`None`."""
+    """The interpolation between samples when resampling: ``"linear"`` (also :obj:`None`), ``"nearest"``,
+    ``"previous"`` (each sample held until the next) or ``"cubic"`` (a natural cubic spline); a
+    target may know others. Past the last sample its value is held."""
     time_points: NumpyFloatArray1D | None = None
-    """The time points of the samples in time.
+    """The times of the samples, normalised: increasing, within 0 to 1, scaled by the duration.
 
-    The range will be scaled to the duration of the pulse during resampling.
-    If :obj:`None`, samples are assumed to be uniformly distributed over the duration."""
+    If :obj:`None`, ``n`` samples sit at ``i * duration / n``, one period apart when ``n`` is the
+    number of periods in the duration."""
 
     if TYPE_CHECKING:
 

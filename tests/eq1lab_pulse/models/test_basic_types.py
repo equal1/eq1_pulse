@@ -314,6 +314,43 @@ def test_time_init_nanoseconds():
     assert t.ns == 1500000000
 
 
+def test_time_init_picoseconds():
+    """Picoseconds are integers, for durations below a nanosecond."""
+    t = Time(ps=20500)
+    assert t.ps == 20500
+    assert t.us == 0.0205
+    assert t.s == 2.05e-08
+    assert Time("20500ps") == t
+    assert Time(ns=3).ps == 3000
+    assert Time(ps=1500) > Time(ns=1)
+    assert Time(ps=1000) == Time(ns=1)
+    assert Time(ps=500) + Time(ns=1) == Time(ps=1500)
+    assert Time.model_validate({"ps": 20500}).model_dump(mode="json") == {"ps": 20500}
+    with pytest.raises(ValidationError):
+        Time.model_validate({"ps": 1.5})
+
+
+@pytest.mark.parametrize(
+    ("time", "ns"),
+    [
+        (Time(us=0.0025), 3),
+        (Time(ps=2500), 3),
+        (Time(ps=-2500), -3),
+        (Time(ps=2499), 2),
+        (Time(s=2.5e-9), 3),
+        (Time(ms=0.0000035), 4),
+    ],
+)
+def test_conversion_to_ns_rounds_a_tie_away_from_zero(time, ns):
+    """One rule for ties: away from zero, as a compiler rounds a duration onto its grid."""
+    assert time.ns == ns
+
+
+def test_conversion_to_ps_rounds_a_tie_away_from_zero():
+    assert Time(us=0.0000025).ps == 3
+    assert Time(s=-2.5e-12).ps == -3
+
+
 def test_time_equality():
     """Test equality comparison between times."""
     t1 = Time(s=1.5)

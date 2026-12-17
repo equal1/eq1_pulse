@@ -36,7 +36,7 @@ def test_json_schema_root_is_the_document():
     assert schema["$schema"] == "https://json-schema.org/draft/2020-12/schema"
     assert schema["$id"] == "urn:eq1-pulse:document:1.0"
     assert schema["title"] == "Document"
-    assert set(schema["properties"]) == {"eq1_pulse", "channels", "body"}
+    assert set(schema["properties"]) == {"eq1_pulse", "channels", "durations", "body"}
     assert schema["required"] == ["body"]
 
 
