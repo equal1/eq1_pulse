@@ -24,8 +24,9 @@ across them.
 - A frequency change counts from its own point in time, though it is held: a compiler that applies
   it later, at the next play, corrects the carrier's phase as if it had been applied where it is
   written, or refuses -- unless a :class:`SetPhase` on the frame follows it before that play, which
-  sets the phase the play starts from. With a ``duration`` the change is applied at its own point
-  in time and occupies that time on the channel.
+  sets the phase the play starts from. Where the delay to that play is known only at run time, a
+  compiler refuses the change. With a ``duration`` the change is applied at its own point in time
+  and occupies that time on the channel.
 """
 
 from __future__ import annotations
@@ -260,9 +261,12 @@ class SetFrequency(ChannelOpBase):
     carries over -- and counts from where it is written. Without :attr:`duration` it takes no time
     and is held until the next play or record on the frame: a compiler applying it there corrects
     the carrier's phase as if it had been applied where it is written, or refuses, unless a
-    :class:`SetPhase` on the frame follows before that play. With :attr:`duration` it is applied
-    where it is written and occupies that time on the channel. A compiler refuses it while a play or
-    record on the frame is still running.
+    :class:`SetPhase` on the frame follows before that play. Where the delay to that play is known
+    only at run time -- a swept or computed wait, a run-time branch, a ``while`` -- a compiler
+    refuses the change, naming it, and suggests a :attr:`duration` or a :class:`SetPhase` before the
+    play: correcting the phase would take the running program's own arithmetic. With
+    :attr:`duration` it is applied where it is written and occupies that time on the channel. A
+    compiler refuses it while a play or record on the frame is still running.
     """
 
     op_type: Literal["set_frequency"] = "set_frequency"

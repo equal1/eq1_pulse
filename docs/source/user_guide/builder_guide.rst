@@ -258,7 +258,9 @@ Example:
 * **A frequency change counts from where it is written.** Held to the next play, the carrier would
   have run at the old frequency meanwhile, so the compiler corrects its phase -- unless a
   ``set_phase`` follows before that play, which sets the phase the play starts from. Give
-  ``duration`` to have the change applied where it is written, taking that time.
+  ``duration`` to have the change applied where it is written, taking that time. Where the delay to
+  the next play is known only at run time -- a swept wait, a run-time branch -- the compiler refuses
+  a held change: give it a ``duration``, or put a ``set_phase`` before the play.
 * **In a run-time branch.** A ``set_phase`` or ``set_frequency`` in a branch with no play after it in
   that branch is carried to the next play in a run-time variable, which a compiler may warn about.
   A ``shift_phase`` costs nothing there.
