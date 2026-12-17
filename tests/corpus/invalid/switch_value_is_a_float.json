@@ -1,0 +1,30 @@
+{
+  "error": "not an integer",
+  "document": {
+    "eq1_pulse": "1.0",
+    "channels": {},
+    "body": [
+      {
+        "var_decl": {
+          "dtype": "float",
+          "name": "x"
+        }
+      },
+      {
+        "switch": {
+          "value": {
+            "var": "x"
+          },
+          "cases": [
+            {
+              "match": [
+                0
+              ],
+              "body": []
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

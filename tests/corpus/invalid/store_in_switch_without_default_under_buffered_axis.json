@@ -1,0 +1,64 @@
+{
+  "error": "is on a path not always taken, under a buffered axis",
+  "document": {
+    "eq1_pulse": "1.0",
+    "channels": {},
+    "body": [
+      {
+        "var_decl": {
+          "dtype": "int",
+          "name": "n"
+        }
+      },
+      {
+        "var_decl": {
+          "dtype": "bool",
+          "name": "s"
+        }
+      },
+      {
+        "repeat": {
+          "count": 100,
+          "var": "shot",
+          "body": [
+            {
+              "switch": {
+                "value": {
+                  "var": "n"
+                },
+                "cases": [
+                  {
+                    "match": [
+                      0
+                    ],
+                    "body": [
+                      {
+                        "store": {
+                          "key": "p",
+                          "source": "s"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "match": [
+                      1
+                    ],
+                    "body": [
+                      {
+                        "store": {
+                          "key": "p",
+                          "source": "s"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

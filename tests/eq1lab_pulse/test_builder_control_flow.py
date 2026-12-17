@@ -1,4 +1,7 @@
-"""Builder: ``else_``/``elif_``, ``while_``, ``break_``/``continue_``, complex parts, combined discrimination."""
+"""Builder: ``else_``/``elif_``, ``switch_``, ``while_``, ``break_``/``continue_``, complex parts.
+
+And combined discrimination.
+"""
 
 from typing import Any
 
@@ -9,7 +12,9 @@ from eq1_pulse.builder import (
     break_,
     build_document,
     build_sequence,
+    case,
     continue_,
+    default,
     discriminate,
     elif_,
     else_,
@@ -21,6 +26,7 @@ from eq1_pulse.builder import (
     repeat,
     square_pulse,
     store,
+    switch_,
     unrolled,
     var,
     var_decl,
@@ -30,7 +36,7 @@ from eq1_pulse.builder import (
 from eq1_pulse.models.control_flow import Break, Continue
 from eq1_pulse.models.expressions import BinaryExpr
 from eq1_pulse.models.reference_types import VariableRef
-from eq1_pulse.models.sequence import Conditional, OpSequence, While
+from eq1_pulse.models.sequence import Conditional, OpSequence, Switch, While
 
 
 def _pulse() -> Any:
@@ -105,6 +111,110 @@ class TestElse:
                 pass
             with pytest.raises(RuntimeError, match="already has an else_"), elif_("s"):
                 pass
+
+
+class TestSwitch:
+    def test_cases_and_default(self) -> None:
+        with build_sequence() as seq:
+            var_decl("outcome", "int")
+            with switch_("outcome"):
+                with case(1):
+                    play("q1_drive", _pulse())
+                with case(2, 3):
+                    play("q2_drive", _pulse())
+                with default():
+                    wait("q1_drive", duration="20ns")
+        switch = seq.items[-1]
+        assert isinstance(switch, Switch)
+        assert switch.value == VariableRef("outcome")
+        assert [case.match for case in switch.cases] == [[1], [2, 3]]
+        assert len(switch.cases[1].body.items) == 1
+        assert switch.default is not None and len(switch.default.items) == 1
+
+    def test_without_default(self) -> None:
+        with build_sequence() as seq:
+            var_decl("n", "int")
+            with switch_(expr(var("n")) + 1):
+                with case(0):
+                    play("q1_drive", _pulse())
+        switch = seq.items[-1]
+        assert isinstance(switch, Switch)
+        assert switch.default is None
+
+    def test_nested_in_a_case(self) -> None:
+        with build_sequence() as seq:
+            var_decl("n", "int")
+            with switch_("n"), case(0), switch_("n"), case(1):
+                play("q1_drive", _pulse())
+        outer = seq.items[-1]
+        assert isinstance(outer, Switch)
+        assert isinstance(outer.cases[0].body.items[0], Switch)
+
+    def test_a_document_checks_the_value_type(self) -> None:
+        with pytest.raises(ValueError, match="not an integer"), build_document():
+            var_decl("x", "float")
+            with switch_("x"), case(0):
+                pass
+
+    def test_an_operation_directly_inside(self) -> None:
+        with pytest.raises(RuntimeError, match="directly inside switch_"), build_sequence():
+            var_decl("n", "int")
+            with switch_("n"):
+                play("q1_drive", _pulse())
+
+    def test_no_case(self) -> None:
+        with pytest.raises(RuntimeError, match="no case"), build_sequence():
+            var_decl("n", "int")
+            with switch_("n"):
+                pass
+
+    def test_a_literal_matched_twice(self) -> None:
+        with pytest.raises(ValueError, match="matched twice"), build_sequence():
+            var_decl("n", "int")
+            with switch_("n"):
+                with case(1):
+                    pass
+                with case(2, 1):
+                    pass
+
+    @pytest.mark.parametrize("value", [1.0, True, "1"])
+    def test_a_case_value_not_an_integer(self, value: Any) -> None:
+        with pytest.raises(TypeError, match="not an integer"), build_sequence():
+            var_decl("n", "int")
+            with switch_("n"), case(value):
+                pass
+
+    def test_a_case_after_default(self) -> None:
+        with pytest.raises(RuntimeError, match="default"), build_sequence():
+            var_decl("n", "int")
+            with switch_("n"):
+                with case(1):
+                    pass
+                with default():
+                    pass
+                with case(2):
+                    pass
+
+    def test_case_outside_a_switch(self) -> None:
+        with pytest.raises(RuntimeError, match="directly inside a switch_"), build_sequence(), case(1):
+            pass
+
+    def test_a_literal_boolean_value(self) -> None:
+        with pytest.raises(TypeError, match="use if_"), build_sequence(), switch_(True):
+            pass
+
+    def test_a_condition_as_value(self) -> None:
+        with pytest.raises(ValueError, match="is a condition"), build_sequence():
+            var_decl("n", "int")
+            with switch_(expr(var("n")) > 1), case(0):
+                pass
+
+    def test_an_exception_inside_adds_nothing(self) -> None:
+        with build_sequence() as seq:
+            var_decl("n", "int")
+            with pytest.raises(KeyError), switch_("n"), case(0):
+                raise KeyError("boom")
+        assert not any(isinstance(item, Switch) for item in seq.items)
 
 
 class TestLiteralConditions:

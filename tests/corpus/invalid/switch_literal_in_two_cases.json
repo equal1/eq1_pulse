@@ -1,0 +1,37 @@
+{
+  "error": "matched twice",
+  "document": {
+    "eq1_pulse": "1.0",
+    "channels": {},
+    "body": [
+      {
+        "var_decl": {
+          "dtype": "int",
+          "name": "n"
+        }
+      },
+      {
+        "switch": {
+          "value": {
+            "var": "n"
+          },
+          "cases": [
+            {
+              "match": [
+                0,
+                1
+              ],
+              "body": []
+            },
+            {
+              "match": [
+                1
+              ],
+              "body": []
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

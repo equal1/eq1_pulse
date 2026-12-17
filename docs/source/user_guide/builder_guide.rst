@@ -1440,6 +1440,45 @@ Example, active reset:
         # Qubit was in |0>, wait as long
         wait("qubit", duration="100ns")
 
+Switch (``switch_``, ``case``, ``default``)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Run the case whose integer literals match a value. Inside a ``switch_`` block write ``case``
+blocks, then at most one ``default`` block, and nothing else:
+
+.. code-block:: python
+
+    var_decl("outcome", "int")
+    # ... measure two qubits and compute outcome, 0 to 3 ...
+    with switch_("outcome"):
+        with case(1):
+            play("q1_drive", square_pulse(duration="20ns", amplitude="100mV"))
+        with case(2, 3):
+            play("q2_drive", square_pulse(duration="20ns", amplitude="100mV"))
+        with default():
+            wait("q1_drive", duration="20ns")
+
+The value is an integer: a literal, a variable, a parameter or an external constant, or an
+arithmetic expression. A condition is refused (use ``if_``), and so is a value declared ``bool``,
+``float`` or ``complex``. A case matches one or more integer literals, and each literal belongs to
+one case. There is no fall-through: one body runs, or none when no case matches and there is no
+``default``.
+
+On the wire:
+
+.. code-block:: text
+
+    {"switch": {"value": {"var": "outcome"},
+                "cases": [{"match": [1], "body": [...]}, {"match": [2, 3], "body": [...]}],
+                "default": [...]}}
+
+A ``switch`` is timed as the ``if``/``elif`` chain it stands for: only the path taken takes time.
+For stored results it is a conditional with one branch per case and one for the ``default``, which
+is the empty path when there is none: under a buffered axis a key stored in every case is still
+missing on that path, so give the switch a ``default`` that stores it too. A switch whose value is
+fixed before the run (literals, parameters and external constants) is checked one case at a time,
+as a fixed ``if`` is.
+
 While Loops (``while_``)
 ~~~~~~~~~~~~~~~~~~~~~~~~
 

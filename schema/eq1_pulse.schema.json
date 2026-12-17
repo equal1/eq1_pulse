@@ -789,6 +789,9 @@
           "$ref": "#/$defs/Conditional"
         },
         {
+          "$ref": "#/$defs/Switch"
+        },
+        {
           "$ref": "#/$defs/While"
         },
         {
@@ -2954,6 +2957,82 @@
           "$ref": "#/$defs/NumpyIterableArray"
         }
       ]
+    },
+    "Switch": {
+      "additionalProperties": false,
+      "description": "Run the case whose literals match an integer value; see :class:`~.control_flow.SwitchBase`.\n\n:ivar op_type: Operation type, always \"switch\" -- the sole key of its wire object\n:ivar value: The integer value the cases match\n:ivar cases: The cases, at least one\n:ivar default: The operations run when no case matches; none by default",
+      "properties": {
+        "switch": {
+          "additionalProperties": false,
+          "properties": {
+            "cases": {
+              "items": {
+                "$ref": "#/$defs/SwitchCase"
+              },
+              "minItems": 1,
+              "title": "Cases",
+              "type": "array"
+            },
+            "default": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/OpSequence"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "$ref": "#/$defs/ValueRef"
+                }
+              ],
+              "title": "Value",
+              "x-eq1-dimension": "none",
+              "x-eq1-stage": "run"
+            }
+          },
+          "required": [
+            "value",
+            "cases"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "switch"
+      ],
+      "title": "Switch",
+      "type": "object"
+    },
+    "SwitchCase": {
+      "additionalProperties": false,
+      "description": "One case of a :class:`Switch`; see :class:`~.control_flow.SwitchCaseBase`.\n\n:ivar match: The integer literals the case matches, at least one\n:ivar body: The operations run when the switch's value is one of them",
+      "properties": {
+        "body": {
+          "$ref": "#/$defs/OpSequence"
+        },
+        "match": {
+          "items": {
+            "type": "integer"
+          },
+          "minItems": 1,
+          "title": "Match",
+          "type": "array"
+        }
+      },
+      "required": [
+        "match",
+        "body"
+      ],
+      "title": "SwitchCase",
+      "type": "object"
     },
     "SymbolExpr": {
       "additionalProperties": false,

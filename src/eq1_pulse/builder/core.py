@@ -84,7 +84,17 @@ from ..models.expressions import ExprBase
 from ..models.external_block import ExternalBlock
 from ..models.pulse_types import PulseType
 from ..models.reference_types import PulseRef, VariableRef
-from ..models.sequence import Conditional, Iteration, OpSequence, Repetition, Strict, Unrolled, While
+from ..models.sequence import (
+    Conditional,
+    Iteration,
+    OpSequence,
+    Repetition,
+    Strict,
+    Switch,
+    SwitchCase,
+    Unrolled,
+    While,
+)
 from ._coerce import (
     as_channel_ref,
     as_duration,
@@ -121,6 +131,7 @@ from ._factories import (
 from ._factories import _validate_or_pass_through as _validate_or_pass_through
 from ._factories import indices as indices
 from ._state import (
+    SwitchFrame,
     _add_to_sequence,
     _current_context,
     _in_schedule,
@@ -157,9 +168,11 @@ __all__ = (
     "build_document",
     "build_sequence",
     "call_expr_",
+    "case",
     "channel",
     "compensate_dc",
     "continue_",
+    "default",
     "demod_integration",
     "discriminate",
     "elif_",
@@ -195,6 +208,7 @@ __all__ = (
     "sweep",
     "sweep_decl",
     "sweep_group",
+    "switch_",
     "trace",
     "trigger_pulse",
     "unrolled",
@@ -837,6 +851,118 @@ def else_() -> Iterator[OpSequence]:
     _push_context(body)
     try:
         yield body
+    finally:
+        _pop_context()
+
+
+@contextmanager
+def switch_(value: int | str | SymbolRefLike | ExprLike) -> Iterator[SwitchFrame]:
+    """Context manager for a ``switch``: the case whose literals match *value* runs.
+
+    Inside it write :func:`case` blocks, then at most one :func:`default` block, and nothing else.
+    The switch is added when the block closes. It is timed as the ``if``/``elif`` chain it stands
+    for: only the path taken takes time.
+
+    :param value: The integer value the cases match: a literal, a variable/external reference, or
+        an arithmetic expression built with :func:`~eq1_pulse.builder.expr`
+    :yield: The block being built; its cases and ``default`` so far
+
+    :raises RuntimeError: If not called within a sequence context, if an operation is written
+        directly inside it, or if it closes with no case
+    :raises TypeError: If *value* is a literal boolean
+    :raises pydantic.ValidationError: If *value* is a condition, or a literal is matched twice
+
+    Examples
+
+    .. code-block:: python
+
+        from eq1_pulse.builder import *
+
+        with build_sequence():
+            var_decl("outcome", "int")
+            # ... measure two qubits and compute outcome, 0 to 3 ...
+            with switch_("outcome"):
+                with case(1):
+                    play("q1_drive", square_pulse(duration="20ns", amplitude="100mV"))
+                with case(2, 3):
+                    play("q2_drive", square_pulse(duration="20ns", amplitude="100mV"))
+                with default():
+                    wait("q1_drive", duration="20ns")
+    """
+    if isinstance(value, bool):
+        raise TypeError(f"switch_(): the value is the literal {value!r}; a switch matches an integer, use if_()")
+    parent = _current_context("switch_()")
+    if not _in_sequence(parent):
+        raise _not_a_sequence_context("switch_()")
+    validated = (
+        value if isinstance(value, int) else _validate_or_pass_through(value, param_name="value", context="switch_()")
+    )
+    frame = SwitchFrame(validated)
+    _push_context(frame)  # type: ignore[arg-type]
+    try:
+        yield frame
+    finally:
+        _pop_context()
+    if not frame.cases:
+        raise RuntimeError("switch_(): the block has no case(); write at least one")
+    switch = Switch(value=validated, cases=frame.cases, default=frame.default)  # type: ignore[arg-type]
+    _add_to_sequence(parent, switch)
+
+
+def _switch_frame(context_name: str) -> SwitchFrame:
+    frame = _current_context(context_name)
+    if not isinstance(frame, SwitchFrame):
+        raise RuntimeError(f"{context_name} must be directly inside a switch_() block")
+    if frame.default is not None:
+        raise RuntimeError(f"{context_name}: the switch_() block already has its default(), which comes last")
+    return frame
+
+
+@contextmanager
+def case(*values: int) -> Iterator[OpSequence]:
+    """Context manager for one case of the :func:`switch_` block it is directly inside.
+
+    :param values: The integer literals the case matches, at least one; each belongs to one case
+    :yield: The case's body being built
+
+    :raises RuntimeError: If not directly inside a ``switch_`` block, or after its :func:`default`
+    :raises TypeError: If no value is given, or one is not an integer
+    :raises ValueError: If a value is already matched by an earlier case or listed twice
+    """
+    frame = _switch_frame("case()")
+    if not values:
+        raise TypeError("case() needs at least one value")
+    for value in values:
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise TypeError(f"case(): {value!r} is not an integer literal")
+    seen = {value for each in frame.cases for value in each.match}
+    for index, value in enumerate(values):
+        if value in seen or value in values[:index]:
+            raise ValueError(f"case(): {value} is matched twice; each literal belongs to one case")
+    body = OpSequence([])
+    frame.cases.append(SwitchCase(match=list(values), body=body))
+    _push_context(frame.cases[-1].body)
+    try:
+        yield frame.cases[-1].body
+    finally:
+        _pop_context()
+
+
+@contextmanager
+def default() -> Iterator[OpSequence]:
+    """Context manager for the ``default`` of the :func:`switch_` block it is directly inside.
+
+    It runs when no case matches, and comes after every :func:`case`.
+
+    :yield: The ``default`` body being built
+
+    :raises RuntimeError: If not directly inside a ``switch_`` block, or it already has a ``default``
+    """
+    frame = _switch_frame("default()")
+    frame.default = OpSequence([])
+    _push_context(frame.default)
+    try:
+        yield frame.default
     finally:
         _pop_context()
 

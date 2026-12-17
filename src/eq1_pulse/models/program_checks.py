@@ -11,6 +11,7 @@
   ordering comparison (``<``, ``<=``, ``>``, ``>=``), ``min`` or ``max`` on a complex value is
   refused, and so is a complex value used as a condition or in a boolean connective. Expressions
   are checked wherever they sit, an external pulse's ``params`` included.
+- **A switch's value** is an integer: one known to be a boolean, a float or complex is refused.
 - **Discriminating a combination.** A ``discriminate`` source is a record or a linear combination
   of records: sums and differences of terms, each a variable times (or divided by) a coefficient
   that reads no variable.
@@ -44,7 +45,7 @@ from .expressions import (
     UnaryExpr,
 )
 from .reference_types import ExternalRef, VariableRef
-from .sequence import Conditional, Iteration, OpSequence, Repetition, Strict, Unrolled, While
+from .sequence import Conditional, Iteration, OpSequence, Repetition, Strict, Switch, Unrolled, While
 from .sweeps import SweepDecl, SweepGroup
 
 __all__ = ("check_control_flow", "check_types", "leaves_early")
@@ -71,6 +72,8 @@ def leaves_early(body: OpSequence) -> bool:
         ):
             return True
         if isinstance(item, Strict) and leaves_early(item.body):
+            return True
+        if isinstance(item, Switch) and any(leaves_early(each) for each in item.bodies()):
             return True
     return False
 
@@ -107,6 +110,9 @@ def _check_exits(sequence: OpSequence, innermost: Literal["loop", "unrolled"] | 
                 _check_exits(item.else_, innermost)
         elif isinstance(item, Strict):
             _check_exits(item.body, innermost)
+        elif isinstance(item, Switch):
+            for each in item.bodies():
+                _check_exits(each, innermost)
 
 
 class _Types:
@@ -117,10 +123,12 @@ class _Types:
         self.externals: dict[str, _Kind] = {}
         self.sweeps: dict[str, _Kind] = {}
         self.variables: set[str] = set()
+        self.dtypes: dict[str, str] = {}
 
     def collect(self, value: Any) -> None:
         if isinstance(value, VariableDecl | ParameterDecl):
             self.symbols[value.name] = _dtype_kind(value.dtype)
+            self.dtypes[value.name] = value.dtype
             if isinstance(value, VariableDecl):
                 self.variables.add(value.name)
         elif isinstance(value, ExternalDecl):
@@ -194,6 +202,16 @@ class _Types:
             return "complex" if "complex" in args else None if None in args else "real"
         return None
 
+    def integer(self, node: Any) -> None:
+        """Refuse a switch value whose type is known not to be an integer."""
+        kind = self.kind(node)
+        if kind in ("bool", "complex"):
+            raise ValueError(f"switch: its value is {kind}, not an integer")
+        ref = node.symbol if isinstance(node, SymbolExpr) else node
+        declared = self.dtypes.get(ref.var) if isinstance(ref, VariableRef) else None
+        if declared == "float" or (isinstance(node, LiteralExpr) and isinstance(node.value, float)):
+            raise ValueError("switch: its value is a float, not an integer")
+
     def condition(self, node: Any, where: str) -> None:
         """Refuse a complex value used as a condition."""
         if self.kind(node) == "complex":
@@ -259,6 +277,8 @@ def _check_types(sequence: OpSequence, types: _Types) -> None:
             types.condition(item.cond, item.op_type)
         if isinstance(item, While):
             _check_bound(item, types)
+        if isinstance(item, Switch):
+            types.integer(item.value)
         if isinstance(item, Discriminate) and isinstance(item.source, ExprBase):
             _check_linear(item.source, types)
         for child in _bodies(item):
@@ -274,6 +294,8 @@ def _bodies(item: Any) -> Iterator[OpSequence]:
             yield item.else_
     elif isinstance(item, Unrolled):
         yield from item.bodies
+    elif isinstance(item, Switch):
+        yield from item.bodies()
 
 
 def _reads_variable(node: Any, types: _Types) -> bool:

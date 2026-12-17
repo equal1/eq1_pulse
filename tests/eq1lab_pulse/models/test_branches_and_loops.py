@@ -1,4 +1,4 @@
-"""``else``/``elif``, ``while``, ``break``/``continue``, complex values and combined discrimination.
+"""``else``/``elif``, ``switch``, ``while``, ``break``/``continue``, complex values and combined discrimination.
 
 What a document must refuse is in ``tests/corpus/invalid``; this checks what it must accept, and
 the wire forms.
@@ -12,7 +12,7 @@ from pydantic import TypeAdapter, ValidationError
 from eq1_pulse.models.control_flow import Break, Continue
 from eq1_pulse.models.document import Document
 from eq1_pulse.models.reference_types import VariableRef
-from eq1_pulse.models.sequence import Conditional, OpSequence, OpSequenceItem, While
+from eq1_pulse.models.sequence import Conditional, OpSequence, OpSequenceItem, Switch, While
 
 ITEM: TypeAdapter[Any] = TypeAdapter(OpSequenceItem)
 
@@ -24,6 +24,7 @@ def _doc(*body: Any, channels: dict[str, Any] | None = None) -> Document:
         {"var_decl": {"dtype": "bool", "name": "s"}},
         {"var_decl": {"dtype": "int", "name": "n"}},
         {"param_decl": {"dtype": "float", "name": "k"}},
+        {"param_decl": {"dtype": "int", "name": "m"}},
     ]
     return Document.model_validate({"eq1_pulse": "1.0", "channels": channels or {}, "body": [*decls, *body]})
 
@@ -141,6 +142,99 @@ class TestBranches:
         branch = {"if": {"cond": {"var": "s"}, "body": [_store()], "else": [_store()]}}
         with pytest.raises(ValidationError, match="twice"):
             _doc({"repeat": {"count": 10, "var": "shot", "body": [branch, _store()]}})
+
+
+def _switch(*cases: list[Any], value: Any = None, default: list[Any] | None = None) -> dict[str, Any]:
+    """A switch over *value* (``n`` by default) whose case ``i`` matches ``i`` and runs ``cases[i]``."""
+    payload: dict[str, Any] = {
+        "value": {"var": "n"} if value is None else value,
+        "cases": [{"match": [index], "body": body} for index, body in enumerate(cases)],
+    }
+    if default is not None:
+        payload["default"] = default
+    return {"switch": payload}
+
+
+class TestSwitch:
+    def test_round_trips(self) -> None:
+        wire = {
+            "switch": {
+                "value": {"var": "n"},
+                "cases": [{"match": [0, 1], "body": ["break"]}, {"match": [2], "body": []}],
+                "default": ["continue"],
+            }
+        }
+        op = ITEM.validate_python(wire)
+        assert isinstance(op, Switch)
+        assert [case.match for case in op.cases] == [[0, 1], [2]]
+        assert op.bodies()[-1] == OpSequence([Continue()])
+        assert ITEM.dump_python(op, mode="json") == wire
+
+    def test_without_default_writes_none(self) -> None:
+        op = ITEM.validate_python(_switch([]))
+        assert ITEM.dump_python(op, mode="json") == {
+            "switch": {"value": {"var": "n"}, "cases": [{"match": [0], "body": []}]}
+        }
+
+    def test_value_may_be_arithmetic(self) -> None:
+        _doc(_switch([], value={"binary_op": {"op": "+", "lhs": _sym("n"), "rhs": {"value": 1}}}))
+
+    def test_value_may_be_a_literal(self) -> None:
+        _doc(_switch([], value=0))
+
+    @pytest.mark.parametrize(
+        ("wire", "message"),
+        [
+            ({"switch": {"value": 1, "cases": []}}, "at least 1 item"),
+            ({"switch": {"value": 1, "cases": [{"match": [], "body": []}]}}, "at least 1 item"),
+            ({"switch": {"value": 1, "cases": [{"match": [0, 0], "body": []}]}}, "matched twice"),
+            ({"switch": {"value": 1, "cases": [{"match": [0], "body": []}, {"match": [0], "body": []}]}}, "twice"),
+            ({"switch": {"value": 1, "cases": [{"match": [1.0], "body": []}]}}, "valid integer"),
+            ({"switch": {"value": 1, "cases": [{"match": [True], "body": []}]}}, "valid integer"),
+            ({"switch": {"value": True, "cases": [{"match": [1], "body": []}]}}, "valid integer"),
+        ],
+    )
+    def test_malformed_switch_is_refused(self, wire: Any, message: str) -> None:
+        with pytest.raises(ValidationError, match=message):
+            ITEM.validate_python(wire)
+
+    def test_a_condition_is_not_a_value(self) -> None:
+        compare = {"compare_op": {"op": ">", "lhs": _sym("n"), "rhs": {"value": 1}}}
+        with pytest.raises(ValidationError, match="is a condition"):
+            ITEM.validate_python(_switch([], value=compare))
+
+    @pytest.mark.parametrize("name", ["s", "k", "a"])
+    def test_a_value_known_not_to_be_an_integer_is_refused(self, name: str) -> None:
+        with pytest.raises(ValidationError, match="not an integer"):
+            _doc(_switch([], value={"var": name}))
+
+    def test_break_inside_a_case_needs_a_loop(self) -> None:
+        with pytest.raises(ValidationError, match="outside every loop"):
+            _doc(_switch(["break"]))
+
+    def test_break_in_a_case_forces_the_fold(self) -> None:
+        loop = {"repeat": {"count": 10, "var": "shot", "body": [_switch(["continue"]), _store()]}}
+        with pytest.raises(ValidationError, match="fold"):
+            _doc(loop)
+
+    def test_every_case_and_default_storing_under_a_buffered_axis(self) -> None:
+        branch = _switch([_store()], [_store()], default=[_store()])
+        _doc({"repeat": {"count": 10, "var": "shot", "body": [branch]}})
+
+    def test_cases_storing_without_default_is_refused(self) -> None:
+        branch = _switch([_store()], [_store()])
+        with pytest.raises(ValidationError, match="path not always taken"):
+            _doc({"repeat": {"count": 10, "var": "shot", "body": [branch]}})
+
+    def test_store_in_a_case_and_after_it_is_twice_in_a_pass(self) -> None:
+        branch = _switch([_store()], default=[_store()])
+        with pytest.raises(ValidationError, match="twice"):
+            _doc({"repeat": {"count": 10, "var": "shot", "body": [branch, _store()]}})
+
+    def test_fixed_switch_checks_each_case_alone(self) -> None:
+        # Fixed before the run: the cases never meet, so their stores may differ.
+        branch = _switch([_store(mode="last", fold=["shot"])], [_store()], value={"var": "m"})
+        _doc({"repeat": {"count": 10, "var": "shot", "body": [branch]}})
 
 
 class TestComplexValues:

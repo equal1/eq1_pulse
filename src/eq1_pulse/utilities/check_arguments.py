@@ -37,7 +37,7 @@ from pydantic import BaseModel
 from ..models.arguments import ProgramArguments, QualifiedSweepValue
 from ..models.data_ops import ParameterDecl
 from ..models.expressions import ExprBase, sweep_names_in
-from ..models.sequence import Conditional, Iteration, OpSequence, Repetition, Strict, Unrolled, While
+from ..models.sequence import Conditional, Iteration, OpSequence, Repetition, Strict, Switch, Unrolled, While
 from ..models.sweeps import SweepDecl, SweepGroup
 
 if TYPE_CHECKING:
@@ -142,6 +142,9 @@ def _gather(sequence: OpSequence, found: _Declarations) -> None:
             _gather(item.body, found)
             if item.else_ is not None:
                 _gather(item.else_, found)
+        elif isinstance(item, Switch):
+            for body in item.bodies():
+                _gather(body, found)
         elif isinstance(item, Unrolled):
             for body in item.bodies:
                 _gather(body, found)
