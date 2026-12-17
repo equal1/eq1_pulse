@@ -341,7 +341,7 @@ class Discriminate(DataOpBase):
     The source is a record -- a complex variable a ``record`` or ``measure`` wrote -- or a linear
     combination of records with coefficients known before the run: ``a - b`` for a differential
     readout, ``0.5*a + 0.5*b``. A compiler may fold the coefficients into each record's integration
-    weights. Nothing more general is accepted: :class:`~.document.Document` refuses a source that is
+    weights. Nothing more general is accepted: :class:`~.pulse_program.PulseProgram` refuses a source that is
     not linear in its variables, or whose coefficients read a variable.
     """
 
@@ -400,7 +400,7 @@ class Store(DataOpBase):
     :attr:`mode` says how the folded loops are folded, given exactly when something is. A stored
     array variable's own axes follow, named by its declaration. The result's shape is
     therefore the program's to declare and the compiler's to work out; a store has no shape field.
-    The document validates the rules that involve the enclosing program (see
+    Validating the enclosing program checks the rules that involve it (see
     :mod:`~.results`): fold names must name enclosing loops, one key stored on several paths must
     agree, a buffered axis may not leave a slot unfilled.
     """

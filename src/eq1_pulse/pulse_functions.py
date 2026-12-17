@@ -8,8 +8,8 @@ the reference amplitude, usually the peak, scales it.
 
 Registration is in-process and optional:
 
-- A function registered with ``params`` has the parameters of every document checked against
-  them when the document is validated: an unknown name, a missing required one, or a value of the
+- A function registered with ``params`` has the parameters of every program checked against
+  them when the program is validated: an unknown name, a missing required one, or a value of the
   wrong dimension is refused.
 - A function registered with ``sample`` can be sampled. Some targets map a function to an operation
   of their own and never sample it, so ``sample`` is optional; :func:`sample` refuses a function
@@ -239,7 +239,7 @@ def _si(value: Any, where: str) -> Any:
         isinstance(value, BaseModel) and _is_pulse(value)
     ):
         return value
-    raise ValueError(f"{where} is {value!r}, known only once bound: bind the document's values before sampling")
+    raise ValueError(f"{where} is {value!r}, known only once bound: bind the program's values before sampling")
 
 
 def _is_pulse(value: BaseModel) -> bool:

@@ -1,4 +1,4 @@
-"""The result rules a whole program has to satisfy, checked by :class:`~.document.Document`.
+"""The result rules a whole program has to satisfy, checked by :class:`~.pulse_program.PulseProgram`.
 
 A :class:`~.data_ops.Store` and a :class:`~.channel_ops.Trace` each check what they can see by
 themselves, such as a ``mode`` given exactly when ``fold`` names a loop. What involves the program

@@ -2,7 +2,7 @@
 
 §0 of the parameter sweeps plan makes a promise the IR cannot keep on its own: a stored program
 invoked with *the wrong* ranges is still a valid program. Two failures matter enough to catch, and
-neither is visible to a model validator, because an invocation is not part of the document being
+neither is visible to a model validator, because an invocation is not part of the program being
 validated:
 
 * a sweep declared in ``mV`` supplied in ``V`` -- both are numbers, the program runs 1000x off and

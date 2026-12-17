@@ -568,7 +568,7 @@ remove.
 The expression side is :data:`ScalarExpression` rather than :data:`Expression`, so guarding this
 one alias guards every read site typed on it -- :attr:`~.channel_ops.Play.amplitude`,
 :attr:`~.control_flow.Repetition.count`, :attr:`~.control_flow.ConditionalBase.cond`, all of them --
-against a sweep appearing where a scalar belongs, at any depth. A document that put a sweep under
+against a sweep appearing where a scalar belongs, at any depth. A program that put a sweep under
 an amplitude is rejected; none can exist, since sweeps are newer than this alias.
 
 That is *nearly* every value site but not quite: :data:`~.pulse_types.ExternalParamValue` offers an

@@ -37,7 +37,7 @@ def example_raw_adc_trace_for_time_of_flight():
     print("Example 1: Raw ADC Trace for time_of_flight Calibration")
     print("=" * 70)
 
-    with build_document() as doc:
+    with build_program() as doc:
         with repeat(500, var="shot"):
             # Averaging raw samples needs the readout carrier at the same phase on every shot, or
             # the shots cancel out. The format has no operation for that reset yet: until it
@@ -61,7 +61,7 @@ def example_single_shot_trace_with_time_of_flight():
     print("Example 2: A Single Raw Shot With time_of_flight")
     print("=" * 70)
 
-    with build_document() as doc:
+    with build_program() as doc:
         with repeat(100, var="shot"):
             play("readout_drive", square_pulse(duration="1us", amplitude="50mV"))
             # mode="last" keeps the last shot rather than the mean: the noise is still in it.

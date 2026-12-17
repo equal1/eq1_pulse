@@ -136,16 +136,16 @@ In this sequence:
 
 Total time on the ``"qubit"`` channel: 250ns
 
-Building Documents
-------------------
+Building Programs
+-----------------
 
 A **document** is what is stored and compiled: the format version, the channels the program uses,
-and the program. ``build_document()`` builds the body as ``build_sequence()`` does, then fills in
+and the program. ``build_program()`` builds the body as ``build_sequence()`` does, then fills in
 the channels and checks the whole:
 
 .. code-block:: python
 
-    with build_document(durations="exact") as doc:
+    with build_program(durations="exact") as doc:
         play("qubit", square_pulse(duration="100ns", amplitude="50mV"))
         wait("qubit", duration="40ns")
 
@@ -304,7 +304,7 @@ a gap:
         record("q1_readout_in", "iq", duration="1.6us", integration=full_integration())
 
 Strict is about gaps, not rounding: durations inside the block are rounded as the document's
-``durations`` setting says (see `Building Documents`_), so a strict block doesn't make them exact.
+``durations`` setting says (see `Building Programs`_), so a strict block doesn't make them exact.
 But rounding inside it must keep every coincidence: were it to separate two points that coincide
 as written -- the end of a play on one channel and the start of a record on another, say -- the
 compiler refuses the document rather than realign them.
@@ -800,7 +800,7 @@ to the signal's edge off the mean trace:
 
 .. code-block:: python
 
-    with build_document():
+    with build_program():
         with repeat(500, var="shot"):
             reset_phase("readout_drive", "readout")
             play("readout_drive", square_pulse(duration="1us", amplitude="50mV"))
@@ -2049,7 +2049,7 @@ Best Practices
        def do_stuff(ch: str):  # Avoid
            ...
 
-2. **Add docstrings**: Document what your building blocks do:
+2. **Add docstrings**: PulseProgram what your building blocks do:
 
    .. code-block:: python
 

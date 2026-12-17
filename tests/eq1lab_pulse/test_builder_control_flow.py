@@ -10,7 +10,7 @@ import pytest
 from eq1_pulse.builder import (
     assign,
     break_,
-    build_document,
+    build_program,
     build_sequence,
     case_,
     continue_,
@@ -150,8 +150,8 @@ class TestSwitch:
         assert isinstance(outer, Switch)
         assert isinstance(outer.cases[0].body.items[0], Switch)
 
-    def test_a_document_checks_the_value_type(self) -> None:
-        with pytest.raises(ValueError, match="not an integer"), build_document():
+    def test_a_program_checks_the_value_type(self) -> None:
+        with pytest.raises(ValueError, match="not an integer"), build_program():
             var_decl("x", "float")
             with switch_("x"), case_(0):
                 pass
@@ -254,13 +254,13 @@ class TestWhile:
         assert loop.body == OpSequence([Continue()])
 
     def test_store_in_a_while_must_fold_it(self) -> None:
-        with pytest.raises(ValueError, match="while loop"), build_document():
+        with pytest.raises(ValueError, match="while loop"), build_program():
             var_decl("s", "bool")
             with while_("s", axis="attempt"):
                 store("k", "s")
 
     def test_store_folding_the_while(self) -> None:
-        with build_document():
+        with build_program():
             var_decl("s", "bool")
             with while_("s", axis="attempt"):
                 store("k", "s", mode="count", fold=["attempt"])
@@ -298,7 +298,7 @@ class TestBreakContinue:
                 break_()
 
     def test_store_in_a_loop_left_early_must_fold_it(self) -> None:
-        with pytest.raises(ValueError, match="left early"), build_document():
+        with pytest.raises(ValueError, match="left early"), build_program():
             var_decl("s", "bool")
             with repeat(10, var="shot"):
                 with if_("s"):
@@ -314,19 +314,19 @@ class TestComplexParts:
         assert a.conj().unwrap().function == "conj"  # type: ignore[union-attr]
 
     def test_flag_assigned_from_a_real_part(self) -> None:
-        with build_document():
+        with build_program():
             var_decl("iq", "complex", unit="mV")
             var_decl("flag", "bool")
             assign("flag", expr(var("iq")).real > 0.1)
 
     def test_ordering_a_complex_value_is_refused(self) -> None:
-        with pytest.raises(ValueError, match="compares a complex value"), build_document():
+        with pytest.raises(ValueError, match="compares a complex value"), build_program():
             var_decl("iq", "complex", unit="mV")
             var_decl("flag", "bool")
             assign("flag", expr(var("iq")) > 0.1)
 
     def test_discriminate_a_difference(self) -> None:
-        with build_document() as doc:
+        with build_program() as doc:
             var_decl("a", "complex", unit="mV")
             var_decl("b", "complex", unit="mV")
             var_decl("s", "bool")
@@ -336,7 +336,7 @@ class TestComplexParts:
         assert source.binary_op == "-"
 
     def test_discriminate_a_product_is_refused(self) -> None:
-        with pytest.raises(ValueError, match="linear combination"), build_document():
+        with pytest.raises(ValueError, match="linear combination"), build_program():
             var_decl("a", "complex", unit="mV")
             var_decl("b", "complex", unit="mV")
             var_decl("s", "bool")

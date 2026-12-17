@@ -13,7 +13,7 @@ The payload has two parts, kept deliberately apart:
 ``sweeps``
     a list of *levels*, outermost first. A level with one entry supplies a single sweep; a level
     with several supplies a group. The nesting the caller believes in is therefore visible in the
-    shape of the document, and ``check_arguments()`` compares that assertion against the program's
+    shape of the arguments, and ``check_arguments()`` compares that assertion against the program's
     actual structure (plan §7, §16 check 3) -- it is not a second source of truth.
 
 The two are separate fields because ``{"mV": [1, 2]}`` is a :class:`~.basic_types.ComplexVoltage`

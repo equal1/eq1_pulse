@@ -7,7 +7,7 @@ import pytest
 from eq1_pulse.builder import (
     assign,
     break_,
-    build_document,
+    build_program,
     discriminate,
     else_,
     expr,
@@ -36,7 +36,7 @@ from eq1_pulse.builder import (
     wait,
     while_,
 )
-from eq1_pulse.models import Document
+from eq1_pulse.models import PulseProgram
 from eq1_pulse.models.channel_ops import Wait
 from eq1_pulse.models.sequence import Repetition, Unrolled
 
@@ -49,7 +49,7 @@ class TestTheReadoutExample:
     """The example the 1.0 draft gives for results, loops and axes."""
 
     def test_builds_and_round_trips(self):
-        with build_document() as doc:
+        with build_program() as doc:
             sweep_decl("vg", "float", unit="mV")
             var_decl("v", "float", unit="mV")
             var_decl("iq", "complex", unit="mV")
@@ -77,19 +77,19 @@ class TestTheReadoutExample:
         assert inner["body"][2]["record"]["time_of_flight"] == {"ns": 200}
         assert inner["body"][4] == {"store": {"key": "iq_avg", "source": "iq", "mode": "average", "fold": ["shot"]}}
         assert inner["body"][5] == {"store": {"key": "shots", "source": "s"}}
-        assert Document.model_validate(wire) == doc
+        assert PulseProgram.model_validate(wire) == doc
 
 
 class TestAxes:
     def test_nested_loops_may_not_share_an_axis(self):
         with _refused("axis 'i' is used by two nested loops"):
-            with build_document():
+            with build_program():
                 with repeat(2, var="i"):
                     with repeat(2, var="j", axis="i"):
                         pass
 
     def test_sibling_loops_may_share_an_axis(self):
-        with build_document():
+        with build_program():
             with repeat(2, var="i"):
                 pass
             with repeat(3, var="i"):
@@ -97,21 +97,21 @@ class TestAxes:
 
     def test_an_explicit_axis_may_not_take_another_variables_name(self):
         with _refused("axis 'x' is the name of a variable"):
-            with build_document():
+            with build_program():
                 var_decl("x", "int")
                 with repeat(2, var="i", axis="x"):
                     pass
 
     def test_a_zipped_loop_needs_an_axis(self):
         with pytest.raises(ValueError, match="give it an 'axis'"):
-            with build_document():
+            with build_program():
                 var_decl("a", "int")
                 var_decl("b", "int")
                 with for_(["a", "b"], [range(3), range(3)]):
                     pass
 
     def test_a_zipped_loop_with_an_axis(self):
-        with build_document() as doc:
+        with build_program() as doc:
             var_decl("a", "int")
             var_decl("b", "int")
             with for_(["a", "b"], [range(3), range(3)], axis="ab"):
@@ -122,7 +122,7 @@ class TestAxes:
 class TestFolding:
     def test_fold_must_name_an_enclosing_loop(self):
         with _refused("store 'x': 'fold' names ['nope'], which no enclosing loop is"):
-            with build_document():
+            with build_program():
                 var_decl("s", "bool")
                 with repeat(10, var="shot"):
                     store("x", "s", mode="average", fold=["nope"])
@@ -130,20 +130,20 @@ class TestFolding:
     @pytest.mark.parametrize("mode", ["last", "average", "count"])
     def test_a_mode_without_a_fold_is_refused(self, mode):
         with _refused(f"store 'x': 'mode' {mode!r} folds the loops 'fold' names, and it names none"):
-            with build_document():
+            with build_program():
                 var_decl("s", "bool")
                 with repeat(10, var="shot"):
                     store("x", "s", mode=mode)
 
     def test_a_fold_without_a_mode_is_refused(self):
         with _refused("store 'x': 'fold' names ['shot'], so 'mode' must say how they are folded"):
-            with build_document():
+            with build_program():
                 var_decl("s", "bool")
                 with repeat(10, var="shot"):
                     store("x", "s", fold=["shot"])
 
     def test_with_nothing_folded_the_result_follows_the_loops(self):
-        with build_document() as doc:
+        with build_program() as doc:
             var_decl("s", "bool")
             with repeat(10, var="shot"):
                 store("x", "s")
@@ -151,7 +151,7 @@ class TestFolding:
 
     def test_a_buffered_loop_needs_a_length_known_before_the_run(self):
         with _refused("store 'p': loop 'i' has a length known only at run time"):
-            with build_document():
+            with build_program():
                 var_decl("n", "int")
                 var_decl("s", "bool")
                 with repeat(var("n"), var="i"):
@@ -159,7 +159,7 @@ class TestFolding:
                     store("p", "s")
 
     def test_a_run_time_length_may_be_folded(self):
-        with build_document():
+        with build_program():
             var_decl("n", "int")
             var_decl("s", "bool")
             with repeat(var("n"), var="i"):
@@ -168,7 +168,7 @@ class TestFolding:
 
     def test_a_fold_name_given_twice_is_refused(self):
         with pytest.raises(ValueError, match="names an axis twice"):
-            with build_document():
+            with build_program():
                 var_decl("s", "bool")
                 with repeat(10, var="shot"):
                     store("x", "s", mode="average", fold=["shot", "shot"])
@@ -177,18 +177,18 @@ class TestFolding:
 class TestArrays:
     def test_a_stored_array_needs_named_axes(self):
         with _refused("the array variable 'a' is stored, so its axes need names"):
-            with build_document():
+            with build_program():
                 var_decl("a", "float", shape=(3,))
                 store("a", "a")
 
     def test_a_stored_array_with_named_axes(self):
-        with build_document():
+        with build_program():
             var_decl("a", "float", shape=(3,), axes=("channel",))
             store("a", "a")
 
     def test_axes_must_match_the_shape(self):
         with pytest.raises(ValueError, match="one axis per entry of 'shape'"):
-            with build_document():
+            with build_program():
                 var_decl("a", "float", shape=(3, 4), axes=("x",))
 
 
@@ -196,7 +196,7 @@ class TestTraces:
     """A trace writes its result directly: its own axis is ``sample``, and it folds as a store does."""
 
     def test_a_time_of_flight_trace(self):
-        with build_document() as doc:
+        with build_program() as doc:
             with repeat(500, var="shot"):
                 trace("ro", "adc", duration="1us", time_of_flight="0ns", mode="average", fold=["shot"])
         assert doc.model_dump(mode="json")["body"][0]["repeat"]["body"] == [
@@ -214,7 +214,7 @@ class TestTraces:
         assert doc.channels["ro"].direction == "in"
 
     def test_a_single_trace_needs_no_mode(self):
-        with build_document() as doc:
+        with build_program() as doc:
             trace("ro", "adc", duration="1us", dtype="complex", unit="mV")
         assert doc.model_dump(mode="json")["body"] == [
             {"trace": {"channel": "ro", "key": "adc", "duration": {"us": 1}, "dtype": "complex", "unit": "mV"}}
@@ -222,19 +222,19 @@ class TestTraces:
 
     def test_a_trace_can_not_count(self):
         with pytest.raises(ValueError, match="mode"):
-            with build_document():
+            with build_program():
                 with repeat(10, var="shot"):
                     trace("ro", "adc", duration="1us", mode="count", fold=["shot"])  # type: ignore[arg-type]
 
     def test_a_trace_folds_a_while_loop(self):
         with _refused("trace 'adc': loop 'attempt' is a while loop"):
-            with build_document():
+            with build_program():
                 var_decl("s", "bool")
                 with while_(True, axis="attempt", max_passes=10):
                     trace("ro", "adc", duration="1us")
 
     def test_the_last_trace_of_a_loop_left_by_break(self):
-        with build_document():
+        with build_program():
             var_decl("s", "bool")
             with while_(True, axis="attempt", max_passes=1000):
                 trace("ro", "adc", duration="1us", mode="last", fold=["attempt"])
@@ -243,7 +243,7 @@ class TestTraces:
                     break_()
 
     def test_a_conditional_trace_under_a_folded_loop(self):
-        with build_document():
+        with build_program():
             var_decl("s", "bool")
             with repeat(100, var="shot"):
                 record("ro2", "s", duration="1us", integration=full_integration())
@@ -252,7 +252,7 @@ class TestTraces:
 
     def test_a_conditional_trace_under_a_buffered_axis_is_refused(self):
         with _refused("trace 'adc' is on a path not always taken, under a buffered axis"):
-            with build_document():
+            with build_program():
                 var_decl("s", "bool")
                 with repeat(100, var="shot"):
                     record("ro2", "s", duration="1us", integration=full_integration())
@@ -260,7 +260,7 @@ class TestTraces:
                         trace("ro", "adc", duration="1us")
 
     def test_one_key_on_both_branches_is_one_operation(self):
-        with build_document():
+        with build_program():
             var_decl("s", "bool")
             with repeat(100, var="shot"):
                 record("ro2", "s", duration="1us", integration=full_integration())
@@ -271,7 +271,7 @@ class TestTraces:
 
     def test_traces_of_one_key_that_differ_are_refused(self):
         with _refused("every trace of one key is the same operation, apart from where it sits"):
-            with build_document():
+            with build_program():
                 var_decl("s", "bool")
                 with repeat(100, var="shot"):
                     record("ro2", "s", duration="1us", integration=full_integration())
@@ -281,7 +281,7 @@ class TestTraces:
                         trace("ro", "adc", duration="2us", mode="average", fold=["shot"])
 
     def test_traces_on_branches_fixed_before_the_run_may_differ(self):
-        with build_document():
+        with build_program():
             param_decl("long", "bool")
             with repeat(100, var="shot"):
                 with if_(var("long")):
@@ -291,14 +291,14 @@ class TestTraces:
 
     def test_a_key_both_stored_and_traced_is_refused(self):
         with _refused("key 'adc' is written by both a store and a trace"):
-            with build_document():
+            with build_program():
                 var_decl("s", "bool")
                 trace("ro", "adc", duration="1us")
                 store("adc", "s")
 
     def test_a_loop_axis_named_sample_is_refused(self):
         with _refused("trace 'adc': an enclosing loop's axis is named 'sample'"):
-            with build_document():
+            with build_program():
                 with repeat(10, var="sample"):
                     trace("ro", "adc", duration="1us")
 
@@ -306,7 +306,7 @@ class TestTraces:
 class TestOneKeySeveralPaths:
     def test_stored_twice_in_one_pass_is_refused(self):
         with _refused("store 'p' is written twice in one pass of its axes"):
-            with build_document():
+            with build_program():
                 var_decl("s", "bool")
                 with repeat(10, var="shot"):
                     store("p", "s")
@@ -314,7 +314,7 @@ class TestOneKeySeveralPaths:
 
     def test_a_conditional_store_under_a_buffered_axis_is_refused(self):
         with _refused("store 'p' is on a path not always taken, under a buffered axis"):
-            with build_document():
+            with build_program():
                 var_decl("s", "bool")
                 with repeat(100, var="shot"):
                     record("ro", "s", duration="1us", integration=full_integration())
@@ -322,7 +322,7 @@ class TestOneKeySeveralPaths:
                         store("p", "s")
 
     def test_post_selection_under_a_folded_loop(self):
-        with build_document():
+        with build_program():
             sweep_decl("vg", "float", unit="mV")
             var_decl("v", "float", unit="mV")
             var_decl("s", "bool")
@@ -334,7 +334,7 @@ class TestOneKeySeveralPaths:
 
     def test_a_conditional_outside_the_folded_loop_is_refused(self):
         with _refused("store 'p' is on a path not always taken"):
-            with build_document():
+            with build_program():
                 sweep_decl("vg", "float", unit="mV")
                 var_decl("v", "float", unit="mV")
                 var_decl("s", "bool")
@@ -345,7 +345,7 @@ class TestOneKeySeveralPaths:
 
     def test_different_modes_for_one_key_are_refused(self):
         with _refused("store 'p' is stored with different modes, folds, axes or source types"):
-            with build_document():
+            with build_program():
                 var_decl("s", "bool")
                 with repeat(10, var="shot"):
                     store("p", "s", mode="average", fold=["shot"])
@@ -353,14 +353,14 @@ class TestOneKeySeveralPaths:
                     store("p", "s", mode="count", fold=["shot"])
 
     def test_a_scalar_stored_twice_outside_any_loop(self):
-        with build_document():
+        with build_program():
             var_decl("s", "bool")
             store("p", "s")
             store("p", "s")
 
     def test_loops_of_different_lengths_are_different_axes(self):
         with _refused("store 'p' is stored with different modes, folds, axes or source types"):
-            with build_document():
+            with build_program():
                 var_decl("s", "bool")
                 record("ro", "s", duration="1us", integration=full_integration())
                 with if_(var("s")):
@@ -372,7 +372,7 @@ class TestOneKeySeveralPaths:
 
     def test_loops_over_different_coordinates_are_different_axes(self):
         with _refused("store 'p' is stored with different modes, folds, axes or source types"):
-            with build_document():
+            with build_program():
                 var_decl("s", "bool")
                 var_decl("a", "float", unit="mV")
                 record("ro", "s", duration="1us", integration=full_integration())
@@ -384,7 +384,7 @@ class TestOneKeySeveralPaths:
                         store("p", "s")
 
     def test_the_same_loop_written_twice_is_the_same_axis(self):
-        with build_document():
+        with build_program():
             param_decl("n", "int")
             var_decl("s", "bool")
             record("ro", "s", duration="1us", integration=full_integration())
@@ -397,7 +397,7 @@ class TestOneKeySeveralPaths:
 
     def test_sources_of_different_types_are_refused(self):
         with _refused("store 'p' is stored with different modes, folds, axes or source types"):
-            with build_document():
+            with build_program():
                 var_decl("s", "bool")
                 var_decl("x", "float", unit="mV")
                 record("ro", "s", duration="1us", integration=full_integration())
@@ -409,7 +409,7 @@ class TestOneKeySeveralPaths:
     def test_a_source_is_the_declaration_in_scope_at_the_store(self):
         # The inner s shadows the outer one only inside its sequence: the two stores differ in type.
         with _refused("store 'p' is stored with different modes, folds, axes or source types"):
-            with build_document():
+            with build_program():
                 var_decl("s", "bool")
                 record("ro", "s", duration="1us", integration=full_integration())
                 with if_(var("s")):
@@ -420,7 +420,7 @@ class TestOneKeySeveralPaths:
                     store("p", "s")
 
     def test_a_declaration_ends_with_its_sequence(self):
-        with build_document():
+        with build_program():
             var_decl("s", "bool")
             record("ro", "s", duration="1us", integration=full_integration())
             with sub_sequence():
@@ -431,7 +431,7 @@ class TestOneKeySeveralPaths:
                 store("p", "s")
 
     def test_sources_of_different_types_on_fixed_branches(self):
-        with build_document():
+        with build_program():
             param_decl("raw", "bool")
             var_decl("s", "bool")
             var_decl("x", "float", unit="mV")
@@ -442,7 +442,7 @@ class TestOneKeySeveralPaths:
 
     def test_arrays_of_different_shapes_are_refused(self):
         with _refused("store 'p' is stored with different modes, folds, axes or source types"):
-            with build_document():
+            with build_program():
                 var_decl("s", "bool")
                 var_decl("a", "float", shape=(3,), axes=("x",))
                 var_decl("b", "float", shape=(4,), axes=("x",))
@@ -457,7 +457,7 @@ class TestBranchesFixedBeforeTheRun:
     """A conditional that reads only parameters, external constants and literals is decided at bind time."""
 
     def test_branches_of_a_parameter_condition_may_store_differently(self):
-        with build_document():
+        with build_program():
             param_decl("averaged", "bool")
             var_decl("s", "bool")
             with repeat(10, var="shot"):
@@ -468,7 +468,7 @@ class TestBranchesFixedBeforeTheRun:
 
     def test_branches_of_a_run_time_condition_may_not(self):
         with _refused("store 'p' is stored with different modes, folds, axes or source types"):
-            with build_document():
+            with build_program():
                 var_decl("averaged", "bool")
                 var_decl("s", "bool")
                 with repeat(10, var="shot"):
@@ -478,7 +478,7 @@ class TestBranchesFixedBeforeTheRun:
                         store("p", "s")
 
     def test_an_external_constant_condition_is_fixed(self):
-        with build_document():
+        with build_program():
             extern_decl("q0.amp", "float", unit="mV")
             var_decl("s", "bool")
             with repeat(10, var="shot"):
@@ -488,7 +488,7 @@ class TestBranchesFixedBeforeTheRun:
                     store("p", "s")
 
     def test_a_store_under_a_fixed_condition_needs_no_other_path(self):
-        with build_document():
+        with build_program():
             param_decl("keep", "bool")
             var_decl("s", "bool")
             with repeat(100, var="shot"):
@@ -497,7 +497,7 @@ class TestBranchesFixedBeforeTheRun:
 
     def test_a_loop_variable_makes_the_condition_run_time(self):
         with _refused("store 'p' is on a path not always taken, under a buffered axis"):
-            with build_document():
+            with build_program():
                 var_decl("s", "bool")
                 with repeat(100, var="shot"):
                     with if_(expr(var("shot")) > 50):
@@ -505,7 +505,7 @@ class TestBranchesFixedBeforeTheRun:
 
     def test_a_store_outside_the_fixed_conditional_must_match_both_branches(self):
         with _refused("store 'p' is stored with different modes, folds, axes or source types"):
-            with build_document():
+            with build_program():
                 param_decl("averaged", "bool")
                 var_decl("s", "bool")
                 with repeat(10, var="shot"):
@@ -517,7 +517,7 @@ class TestBranchesFixedBeforeTheRun:
     def test_a_fixed_branch_does_not_cover_a_run_time_branch(self):
         # With keep false, a pass where s holds stores nothing.
         with _refused("store 'p' is on a path not always taken, under a buffered axis"):
-            with build_document():
+            with build_program():
                 param_decl("keep", "bool")
                 var_decl("s", "bool")
                 with repeat(100, var="shot"):
@@ -529,7 +529,7 @@ class TestBranchesFixedBeforeTheRun:
                         store("p", "s")
 
     def test_a_fixed_conditional_storing_on_both_branches_covers(self):
-        with build_document():
+        with build_program():
             param_decl("averaged", "bool")
             var_decl("s", "bool")
             with repeat(100, var="shot"):
@@ -544,7 +544,7 @@ class TestBranchesFixedBeforeTheRun:
 
     def test_a_run_time_conditional_inside_a_fixed_one_is_still_checked(self):
         with _refused("store 'p' is on a path not always taken, under a buffered axis"):
-            with build_document():
+            with build_program():
                 param_decl("keep", "bool")
                 var_decl("s", "bool")
                 with repeat(100, var="shot"):
@@ -555,7 +555,7 @@ class TestBranchesFixedBeforeTheRun:
 
 class TestUnrolled:
     def test_a_key_in_every_body_gets_the_axis_and_per_copy_keys_do_not(self):
-        with build_document() as doc:
+        with build_program() as doc:
             var_decl("s", "bool")
             with repeat(100, var="shot"):
                 for q in unrolled("qubit", ["q1", "q2"]):
@@ -571,7 +571,7 @@ class TestUnrolled:
 
     def test_a_key_in_some_bodies_but_not_all_is_refused(self):
         with _refused("store 'p1' is in 2 of an unrolled loop's 3 bodies"):
-            with build_document():
+            with build_program():
                 var_decl("s", "bool")
                 for q in unrolled("qubit", ["q1", "q2", "q3"]):
                     record(f"{q}_ro", "s", duration="1us", integration=full_integration())
@@ -579,7 +579,7 @@ class TestUnrolled:
                         store("p1", "s")
 
     def test_a_break_keeps_the_copies_written(self):
-        with build_document() as doc:
+        with build_program() as doc:
             for q in unrolled("qubit", ["q1", "q2", "q3"]):
                 wait(f"{q}_drive", duration="1ns")
                 if q == "q2":
@@ -590,7 +590,7 @@ class TestUnrolled:
         assert len(op.bodies) == 2
 
     def test_a_break_out_of_a_kept_iterable(self):
-        with build_document() as doc:
+        with build_program() as doc:
             copies = unrolled("qubit", ["q1", "q2", "q3"])
             for q in copies:
                 wait(f"{q}_drive", duration="1ns")
@@ -607,30 +607,30 @@ class TestUnrolled:
     def test_a_break_out_of_a_kept_iterator_is_refused(self):
         kept = None
         with pytest.raises(RuntimeError, match="its iterator was kept"):
-            with build_document():
+            with build_program():
                 kept = iter(unrolled("qubit", ["q1", "q2"]))
                 for _ in kept:
                     break
                 wait("after", duration="1ns")
         del kept
-        with build_document() as doc:  # the builder is whole again
+        with build_program() as doc:  # the builder is whole again
             wait("q1_drive", duration="1ns")
         assert len(doc.body.items) == 1
 
     def test_values_must_be_scalars(self):
         with pytest.raises(ValueError, match="is not a coordinate"):
-            with build_document():
+            with build_program():
                 for _ in unrolled("qubit", [object()]):  # type: ignore[type-var]
                     pass
 
     def test_values_must_differ(self):
         with pytest.raises(ValueError, match="values must all differ"):
-            with build_document():
+            with build_program():
                 for _ in unrolled("qubit", ["q1", "q1"]):
                     pass
 
     def test_each_copy_may_iterate_the_same_sweep(self):
-        with build_document():
+        with build_program():
             sweep_decl("vg", "float", unit="mV")
             var_decl("v", "float", unit="mV")
             var_decl("s", "bool")
@@ -643,11 +643,11 @@ class TestUnrolled:
 class TestSweeps:
     def test_a_sweep_nothing_reads_is_refused(self):
         with _refused("sweep(s) ['vg'] declared but never read"):
-            with build_document():
+            with build_program():
                 sweep_decl("vg", "float", unit="mV")
 
     def test_a_sweep_read_in_external_pulse_params_is_read(self):
-        with build_document():
+        with build_program():
             sweep_decl("beta", "float")
             var_decl("i", "int")
             with for_("i", indices(len_(sweep("beta")))):
@@ -659,7 +659,7 @@ class TestSweeps:
                 )
 
     def test_a_sweep_read_by_index_is_read(self):
-        with build_document():
+        with build_program():
             sweep_decl("vg", "float", unit="mV")
             var_decl("i", "int")
             with for_("i", indices(len_(sweep("vg")))):
@@ -668,7 +668,7 @@ class TestSweeps:
 
 class TestLoopFields:
     def test_unroll_and_order_are_written(self):
-        with build_document() as doc:
+        with build_program() as doc:
             var_decl("a", "float", unit="mV")
             with for_("a", [1.0, 2.0], unroll=True, order="zigzag"):
                 pass
@@ -676,20 +676,20 @@ class TestLoopFields:
         assert (loop["unroll"], loop["order"]) == (True, "zigzag")
 
     def test_defaults_are_not_written(self):
-        with build_document() as doc:
+        with build_program() as doc:
             var_decl("a", "float", unit="mV")
             with for_("a", [1.0, 2.0]):
                 pass
         assert set(doc.model_dump(mode="json")["body"][1]["for"]) == {"var", "items", "body"}
 
     def test_the_repeat_counter_is_readable(self):
-        with build_document():
+        with build_program():
             var_decl("x", "int")
             with repeat(3, var="i"):
                 assign("x", var("i"))
 
     def test_record_time_of_flight(self):
-        with build_document() as doc:
+        with build_program() as doc:
             var_decl("iq", "complex", unit="mV")
             record("ro", "iq", duration="1us", integration=full_integration(), time_of_flight="180ns")
         assert doc.model_dump(mode="json")["body"][1]["record"]["time_of_flight"] == {"ns": 180}

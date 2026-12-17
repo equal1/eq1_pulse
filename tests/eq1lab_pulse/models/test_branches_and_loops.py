@@ -10,14 +10,14 @@ import pytest
 from pydantic import TypeAdapter, ValidationError
 
 from eq1_pulse.models.control_flow import Break, Continue
-from eq1_pulse.models.document import Document
+from eq1_pulse.models.pulse_program import PulseProgram
 from eq1_pulse.models.reference_types import VariableRef
 from eq1_pulse.models.sequence import Conditional, OpSequence, OpSequenceItem, Switch, While
 
 ITEM: TypeAdapter[Any] = TypeAdapter(OpSequenceItem)
 
 
-def _doc(*body: Any, channels: dict[str, Any] | None = None) -> Document:
+def _doc(*body: Any, channels: dict[str, Any] | None = None) -> PulseProgram:
     decls = [
         {"var_decl": {"dtype": "complex", "unit": "mV", "name": "a"}},
         {"var_decl": {"dtype": "complex", "unit": "mV", "name": "b"}},
@@ -26,7 +26,7 @@ def _doc(*body: Any, channels: dict[str, Any] | None = None) -> Document:
         {"param_decl": {"dtype": "float", "name": "k"}},
         {"param_decl": {"dtype": "int", "name": "m"}},
     ]
-    return Document.model_validate({"eq1_pulse": "1.0", "channels": channels or {}, "body": [*decls, *body]})
+    return PulseProgram.model_validate({"eq1_pulse": "1.0", "channels": channels or {}, "body": [*decls, *body]})
 
 
 def _sym(name: str) -> dict[str, Any]:

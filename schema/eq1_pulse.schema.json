@@ -272,7 +272,7 @@
     },
     "ChannelDecl": {
       "additionalProperties": false,
-      "description": "A configured channel the document uses, as ``{\"direction\": \"out\"}``.\n\nAn object rather than a bare direction, so that channel additions can add fields to it.",
+      "description": "A configured channel the program uses, as ``{\"direction\": \"out\"}``.\n\nAn object rather than a bare direction, so that channel additions can add fields to it.",
       "properties": {
         "direction": {
           "$ref": "#/$defs/ChannelDirection"
@@ -285,7 +285,7 @@
       "type": "object"
     },
     "ChannelDirection": {
-      "description": "The direction a document needs a channel to have.",
+      "description": "The direction a program needs a channel to have.",
       "enum": [
         "out",
         "in",
@@ -816,7 +816,7 @@
     },
     "Discriminate": {
       "additionalProperties": false,
-      "description": "Discriminate operation to convert complex data to boolean based on threshold comparison.\n\nThe source is a record -- a complex variable a ``record`` or ``measure`` wrote -- or a linear\ncombination of records with coefficients known before the run: ``a - b`` for a differential\nreadout, ``0.5*a + 0.5*b``. A compiler may fold the coefficients into each record's integration\nweights. Nothing more general is accepted: :class:`~.document.Document` refuses a source that is\nnot linear in its variables, or whose coefficients read a variable.",
+      "description": "Discriminate operation to convert complex data to boolean based on threshold comparison.\n\nThe source is a record -- a complex variable a ``record`` or ``measure`` wrote -- or a linear\ncombination of records with coefficients known before the run: ``a - b`` for a differential\nreadout, ``0.5*a + 0.5*b``. A compiler may fold the coefficients into each record's integration\nweights. Nothing more general is accepted: :class:`~.pulse_program.PulseProgram` refuses a source that is\nnot linear in its variables, or whose coefficients read a variable.",
       "properties": {
         "discriminate": {
           "additionalProperties": false,
@@ -2367,7 +2367,7 @@
           "type": "string"
         }
       ],
-      "description": "Restart the carriers of the listed channels, every channel the document declares when none is.\n\nThe channels align, as at a barrier, and each carrier's phase is 0 at that instant: the channels\nare then phase-coherent with each other. The phase offsets are left alone (``set_phase(0)``\nzeroes one). A per-shot reset is a ``reset_phase`` with no channels at the top of the shot loop.\n\nWithout :attr:`duration` it takes no time in the document, and a compiler realises it as its\ntarget allows -- an update on its own, or a short waveform -- stating the cost, or refuses. With\n:attr:`duration` it occupies that time on every listed channel, and a compiler that needs longer\nrefuses. Every listed frame must be idle at that instant: a compiler refuses a reset while a play\nor record on one is still running. Inside a strict block it is refused unless its channels have\nalready reached the same point, and, without a ``duration``, unless the target can fold it into a\nplay at no cost (:class:`~.control_flow.StrictBase`).\n\nWire form: ``{\"reset_phase\": {\"channels\": [...], \"duration\": ...}}``, or the bare tag\n``\"reset_phase\"`` for every channel and no duration.",
+      "description": "Restart the carriers of the listed channels, every channel the program declares when none is.\n\nThe channels align, as at a barrier, and each carrier's phase is 0 at that instant: the channels\nare then phase-coherent with each other. The phase offsets are left alone (``set_phase(0)``\nzeroes one). A per-shot reset is a ``reset_phase`` with no channels at the top of the shot loop.\n\nWithout :attr:`duration` it takes no time in the program, and a compiler realises it as its\ntarget allows -- an update on its own, or a short waveform -- stating the cost, or refuses. With\n:attr:`duration` it occupies that time on every listed channel, and a compiler that needs longer\nrefuses. Every listed frame must be idle at that instant: a compiler refuses a reset while a play\nor record on one is still running. Inside a strict block it is refused unless its channels have\nalready reached the same point, and, without a ``duration``, unless the target can fold it into a\nplay at no cost (:class:`~.control_flow.StrictBase`).\n\nWire form: ``{\"reset_phase\": {\"channels\": [...], \"duration\": ...}}``, or the bare tag\n``\"reset_phase\"`` for every channel and no duration.",
       "title": "ResetPhase"
     },
     "ScalarExpression": {
@@ -2580,7 +2580,7 @@
     },
     "SinePulse": {
       "additionalProperties": false,
-      "description": "A complex sinusoid, or a linear chirp, as an envelope over the frame's carrier.\n\nIts samples, as quantify-scheduler computes them, are\n\n.. math::\n\n    s(t) = A \\exp\\left(i 2\\pi \\left(\\frac{f_1 - f_0}{2T} t + f_0\\right) t\\right)\n\nwhere :math:`A` is the (complex) :attr:`amplitude`, :math:`T` the :attr:`duration`, :math:`f_0`\nthe :attr:`frequency` and :math:`f_1` the :attr:`to_frequency` (:math:`f_0` without one), at\n:math:`t_k = k / f_s` for :math:`k = 0, \\ldots, N-1`, where :math:`f_s` is the target's sample\nrate and :math:`N` is :math:`T f_s` rounded to the nearest whole number, a tie away from zero. The\nphase is 0 at :math:`t = 0`. Each frequency is relative to the frame's carrier, may be negative,\nand must satisfy :math:`|f| \\le f_s / 2`. Like every played pulse it is sampled for its written\nduration, and its time on the channel is rounded up to the target's timing grid by padding it\nwith zeros (:mod:`~.document`).",
+      "description": "A complex sinusoid, or a linear chirp, as an envelope over the frame's carrier.\n\nIts samples, as quantify-scheduler computes them, are\n\n.. math::\n\n    s(t) = A \\exp\\left(i 2\\pi \\left(\\frac{f_1 - f_0}{2T} t + f_0\\right) t\\right)\n\nwhere :math:`A` is the (complex) :attr:`amplitude`, :math:`T` the :attr:`duration`, :math:`f_0`\nthe :attr:`frequency` and :math:`f_1` the :attr:`to_frequency` (:math:`f_0` without one), at\n:math:`t_k = k / f_s` for :math:`k = 0, \\ldots, N-1`, where :math:`f_s` is the target's sample\nrate and :math:`N` is :math:`T f_s` rounded to the nearest whole number, a tie away from zero. The\nphase is 0 at :math:`t = 0`. Each frequency is relative to the frame's carrier, may be negative,\nand must satisfy :math:`|f| \\le f_s / 2`. Like every played pulse it is sampled for its written\nduration, and its time on the channel is rounded up to the target's timing grid by padding it\nwith zeros (:mod:`~.pulse_program`).",
       "properties": {
         "amplitude": {
           "anyOf": [
@@ -2733,7 +2733,7 @@
     },
     "StepPulse": {
       "additionalProperties": false,
-      "description": "Pulse that moves the channel to a new held level and leaves it there.\n\n``amplitude`` is **absolute**: the level the channel holds afterwards, not a change from the\nlevel it holds now. Unlike every other pulse, the level does not return when the pulse ends: it\n**persists** and becomes the channel's held level, which subsequent pulses on that channel are\nrelative to. A channel holds 0 until its first step.\n\nWithout ``ramp_time`` the level is reached instantaneously at the start of the pulse. With it,\nthe channel ramps linearly from the level it holds now -- which need not be known when the\ndocument is written: a swept or computed level is fine -- to ``amplitude`` over ``ramp_time``,\nand holds it from then on. A ramp to zero is a step to amplitude 0 with a ``ramp_time``.\n\n``duration`` is how long the step **occupies the channel**, not how long the level lasts -- the\nlevel outlives the pulse. ``duration`` exists so that the next operation on the channel is\ncorrectly ordered after this one, and it includes ``ramp_time``, which may not exceed it. This\nis what distinguishes a step from a :class:`SquarePulse` of the same duration and amplitude,\nand it cannot be inferred from the fields alone::\n\n    amp                                      amp\n         ┌──────────────────────                   /──────────────────\n         │                                        /\n    ─────┘                                   ────/\n         |<-dur->|                               |<-ramp->|\n                 ^ next operation                |<---dur--->|\n                                                             ^ next operation",
+      "description": "Pulse that moves the channel to a new held level and leaves it there.\n\n``amplitude`` is **absolute**: the level the channel holds afterwards, not a change from the\nlevel it holds now. Unlike every other pulse, the level does not return when the pulse ends: it\n**persists** and becomes the channel's held level, which subsequent pulses on that channel are\nrelative to. A channel holds 0 until its first step.\n\nWithout ``ramp_time`` the level is reached instantaneously at the start of the pulse. With it,\nthe channel ramps linearly from the level it holds now -- which need not be known when the\nprogram is written: a swept or computed level is fine -- to ``amplitude`` over ``ramp_time``,\nand holds it from then on. A ramp to zero is a step to amplitude 0 with a ``ramp_time``.\n\n``duration`` is how long the step **occupies the channel**, not how long the level lasts -- the\nlevel outlives the pulse. ``duration`` exists so that the next operation on the channel is\ncorrectly ordered after this one, and it includes ``ramp_time``, which may not exceed it. This\nis what distinguishes a step from a :class:`SquarePulse` of the same duration and amplitude,\nand it cannot be inferred from the fields alone::\n\n    amp                                      amp\n         ┌──────────────────────                   /──────────────────\n         │                                        /\n    ─────┘                                   ────/\n         |<-dur->|                               |<-ramp->|\n                 ^ next operation                |<---dur--->|\n                                                             ^ next operation",
       "properties": {
         "amplitude": {
           "anyOf": [
@@ -2794,7 +2794,7 @@
     },
     "Store": {
       "additionalProperties": false,
-      "description": "Store a variable's value into a result, for retrieval after the program completes.\n\nEvery loop enclosing the store is an axis of the result -- named by the loop's axis name,\noutermost first -- unless the store lists it in :attr:`fold`; nothing is folded implicitly, and\n:attr:`mode` says how the folded loops are folded, given exactly when something is. A stored\narray variable's own axes follow, named by its declaration. The result's shape is\ntherefore the program's to declare and the compiler's to work out; a store has no shape field.\nThe document validates the rules that involve the enclosing program (see\n:mod:`~.results`): fold names must name enclosing loops, one key stored on several paths must\nagree, a buffered axis may not leave a slot unfilled.",
+      "description": "Store a variable's value into a result, for retrieval after the program completes.\n\nEvery loop enclosing the store is an axis of the result -- named by the loop's axis name,\noutermost first -- unless the store lists it in :attr:`fold`; nothing is folded implicitly, and\n:attr:`mode` says how the folded loops are folded, given exactly when something is. A stored\narray variable's own axes follow, named by its declaration. The result's shape is\ntherefore the program's to declare and the compiler's to work out; a store has no shape field.\nValidating the enclosing program checks the rules that involve it (see\n:mod:`~.results`): fold names must name enclosing loops, one key stored on several paths must\nagree, a buffered axis may not leave a slot unfilled.",
       "properties": {
         "store": {
           "additionalProperties": false,
@@ -3778,7 +3778,7 @@
   "$id": "urn:eq1-pulse:document:1.0",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "A stored eq1_pulse program: format version, the channels it uses, and its body.\n\nSee :mod:`~eq1_pulse.models.document` for the rules. Build one with\n:func:`~eq1_pulse.builder.build_document`, or validate one from JSON with\n:meth:`~pydantic.BaseModel.model_validate`.",
+  "description": "An eq1_pulse pulse program: the format version, the channels it uses, and its body.\n\nSee :mod:`~eq1_pulse.models.pulse_program` for the rules. Build one with\n:func:`~eq1_pulse.builder.build_program`, or validate one from JSON with\n:meth:`~pydantic.BaseModel.model_validate`.",
   "properties": {
     "body": {
       "$ref": "#/$defs/OpSequence"
@@ -3805,6 +3805,6 @@
   "required": [
     "body"
   ],
-  "title": "Document",
+  "title": "PulseProgram",
   "type": "object"
 }

@@ -118,13 +118,13 @@ class StrictBase[BodyT](OpBase):
     consumer inserts no time inside the block, and moves nothing into it or out of it.
 
     Strict is about gaps, not rounding. Its durations go onto the target's timing grid as the
-    document's ``"durations"`` setting says (:class:`~.document.DurationPolicy`), so a strict block
-    does not make them exact; ``"exact"`` does, for the whole document. Rounding inside the block
+    program's ``"durations"`` setting says (:class:`~.pulse_program.DurationPolicy`), so a strict block
+    does not make them exact; ``"exact"`` does, for the whole program. Rounding inside the block
     keeps every coincidence: two points in time that coincide as written -- on two channels, or a
     play and its record on one -- still coincide after rounding and padding, and where one depends
     on a run-time value, the consumer can show that only when both sides are the same expression.
 
-    A consumer that cannot keep all this refuses the document, naming the block, the channel and the
+    A consumer that cannot keep all this refuses the program, naming the block, the channel and the
     operation; it never adds a gap silently. It refuses, among others:
 
     - a branch whose paths differ in length, a run-time computation that takes time, a loop whose
@@ -134,7 +134,7 @@ class StrictBase[BodyT](OpBase):
       neighbour without moving a point in time;
     - an operation that aligns channels -- a ``barrier``, or a ``reset_phase`` or ``dc_comp`` over
       several channels -- unless they have already reached the same point;
-    - an operation whose realisation takes time the document does not give it, such as a
+    - an operation whose realisation takes time the program does not give it, such as a
       ``reset_phase`` without a ``duration`` that the target cannot fold into a play. A
       ``duration`` covering the cost makes it legal.
 
@@ -355,7 +355,7 @@ class ConditionalBase[BodyT](OpBase):
     connective, or a literal boolean. An arithmetic node types the same as the rest of the union but
     is not a condition, so it is rejected here instead of at the framework that would otherwise have
     to reject it after the fact. Whether a symbol is a *boolean* is checked against the declarations
-    by :class:`~.document.Document`.
+    by :class:`~.pulse_program.PulseProgram`.
     """
     body: BodyT
     """The operations run when the condition holds."""
@@ -401,7 +401,7 @@ class WhileBase[BodyT](OpBase):
     max_passes: Annotated[Annotated[int, Field(ge=1)] | ValueRef | None, stage("bind")] = None
     """A hard stop: the loop ends after this many passes, as if its condition had failed.
 
-    A literal, or a value known before the run (a parameter or an external constant): a document
+    A literal, or a value known before the run (a parameter or an external constant): a program
     refuses one that reads a variable, a loop variable or a sweep, and the schema marks it ``bind``.
     It gives a compiler a bound for unrolling, padding and worst-case timing, and keeps a program
     from waiting forever on a condition that never fails. Without it the loop is unbounded.

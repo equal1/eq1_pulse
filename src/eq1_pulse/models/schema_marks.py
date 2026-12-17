@@ -77,7 +77,7 @@ def stage(value: Stage) -> Any:
     """Return field metadata marking a field's stage as *value*, over the one its annotation gives.
 
     For a field whose annotation accepts more than its value may: a ``while``'s ``max_passes`` is
-    typed as a :data:`~.expressions.ValueRef`, but a document's checks refuse one reading a run-time
+    typed as a :data:`~.expressions.ValueRef`, but a program's checks refuse one reading a run-time
     variable.
 
     :param value: The stage.
@@ -127,7 +127,7 @@ def field_marks(annotation: Any) -> dict[str, str]:
       dimension mark, since each value carries its own unit;
     - a field that accepts a run-time value (a variable reference beside an external one, or an
       expression) gives stage ``run``; an external reference without one gives ``bind``. A field
-      that accepts no reference has no stage mark: its value is a literal, known when the document
+      that accepts no reference has no stage mark: its value is a literal, known when the program
       is written. A field typed by variable references alone names a variable and has none either.
 
     :param annotation: The field's annotation.

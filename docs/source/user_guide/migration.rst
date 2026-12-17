@@ -5,8 +5,8 @@ Migrating from 0.x to 1.0
 program or document, and what to write instead. The :doc:`builder_guide` covers each feature in
 full.
 
-Documents
----------
+Programs
+--------
 
 A 1.0 document has a root object: the format version, the channels it uses, and the body. In 0.x,
 a sequence's operations were written out as they were.
@@ -16,14 +16,14 @@ a sequence's operations were written out as they were.
     0.x:  [ {"play": ...}, {"repeat": ...} ]
     1.0:  {"eq1_pulse": "1.0", "channels": {"q1_drive": {"direction": "out"}}, "body": [ ... ]}
 
-Build one with :func:`~eq1_pulse.builder.build_document`. It infers each channel's direction from
+Build one with :func:`~eq1_pulse.builder.build_program`. It infers each channel's direction from
 the operations that use it, and checks the whole program when the block closes:
 
 .. code-block:: python
 
     from eq1_pulse.builder import *
 
-    with build_document() as doc:
+    with build_program() as doc:
         play("q1_drive", square_pulse(duration="20ns", amplitude="100mV"))
 
     wire = doc.model_dump(mode="json")
@@ -58,7 +58,7 @@ when ``fold`` names a loop.
 
     from eq1_pulse.builder import *
 
-    with build_document():
+    with build_program():
         sweep_decl("vg", "float", unit="mV")
         var_decl("v", "float", unit="mV")
         var_decl("s", "bool")
@@ -91,7 +91,7 @@ It writes its result key directly, with its own axis, ``sample``.
 
     from eq1_pulse.builder import *
 
-    with build_document():
+    with build_program():
         with repeat(1000, var="shot"):
             trace("ro", "adc", duration="1us", time_of_flight="200ns", mode="average", fold=["shot"])
 
@@ -121,7 +121,7 @@ channels, and the wire field ``"channel"`` becomes the list ``"channels"``.
 
     from eq1_pulse.builder import *
 
-    with build_document():
+    with build_program():
         compensate_dc("g1", duration="reset")
         play("g1", square_pulse(duration="1us", amplitude="20mV"))
         compensate_dc("g1", "g2", duration="auto", max_amp="100mV")

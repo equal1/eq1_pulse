@@ -12,7 +12,7 @@ across them.
 - A program starts with each frame at the frequency the channel map gives it, an offset of 0 and
   its carrier reset. Within a run nothing is reset implicitly -- frames carry over between the
   passes of a shot loop -- and nothing carries over between runs.
-- A frame change takes no time in the document. It is held until the next :class:`Play` or
+- A frame change takes no time in the program. It is held until the next :class:`Play` or
   :class:`Record` on a channel of its frame, and applied there; a record demodulates with the frame,
   so it sees the change. A :class:`Wait` leaves a channel idle and applies no held change; a play
   of a zero-amplitude pulse is a play, and applies them.
@@ -118,7 +118,7 @@ class ChannelOpBase(OpBase):
     _channel_use_: ClassVar[Literal["out", "in"] | None] = None
     """The direction this operation needs its channel to have, or :obj:`None` for either.
 
-    A :class:`~.document.Document` refuses an operation whose channel is declared without it.
+    A :class:`~.pulse_program.PulseProgram` refuses an operation whose channel is declared without it.
     """
 
     channel: ChannelTarget
@@ -275,7 +275,7 @@ class SetFrequency(ChannelOpBase):
     frequency: Frequency | ValueRef
     """The frequency to set, absolute: the carrier's frequency, not an offset from the local oscillator."""
     duration: Duration | ValueRef | None = None
-    """The time the change occupies, applied where it is written; none in the document when not given."""
+    """The time the change occupies, applied where it is written; none in the program when not given."""
 
     def __init__(self, channel: ChannelRefLike, frequency: FrequencyLike | ValueRefLike, **data):  # noqa: D107
         super().__init__(channel=channel, frequency=frequency, **data)
@@ -293,7 +293,7 @@ class ShiftFrequency(ChannelOpBase):
     frequency: Frequency | ValueRef
     """The frequency shift to apply."""
     duration: Duration | ValueRef | None = None
-    """The time the change occupies, applied where it is written; none in the document when not given."""
+    """The time the change occupies, applied where it is written; none in the program when not given."""
 
     def __init__(self, /, channel: ChannelRefLike, frequency: FrequencyLike | ValueRefLike, **data):  # noqa: D107
         super().__init__(channel=channel, frequency=frequency, **data)
@@ -333,13 +333,13 @@ class ShiftPhase(ChannelOpBase):
 
 
 class ResetPhase(ChannelsOpBase):
-    """Restart the carriers of the listed channels, every channel the document declares when none is.
+    """Restart the carriers of the listed channels, every channel the program declares when none is.
 
     The channels align, as at a barrier, and each carrier's phase is 0 at that instant: the channels
     are then phase-coherent with each other. The phase offsets are left alone (``set_phase(0)``
     zeroes one). A per-shot reset is a ``reset_phase`` with no channels at the top of the shot loop.
 
-    Without :attr:`duration` it takes no time in the document, and a compiler realises it as its
+    Without :attr:`duration` it takes no time in the program, and a compiler realises it as its
     target allows -- an update on its own, or a short waveform -- stating the cost, or refuses. With
     :attr:`duration` it occupies that time on every listed channel, and a compiler that needs longer
     refuses. Every listed frame must be idle at that instant: a compiler refuses a reset while a play
@@ -354,9 +354,9 @@ class ResetPhase(ChannelsOpBase):
     op_type: Literal["reset_phase"] = "reset_phase"
     """The type discriminator, always "reset_phase"."""
     channels: list[ChannelTarget] = Field(default_factory=list)
-    """The channels whose carriers restart; every channel the document declares when empty."""
+    """The channels whose carriers restart; every channel the program declares when empty."""
     duration: Duration | ValueRef | None = None
-    """The time the reset occupies on every listed channel; none in the document when not given."""
+    """The time the reset occupies on every listed channel; none in the program when not given."""
 
     if TYPE_CHECKING:
 

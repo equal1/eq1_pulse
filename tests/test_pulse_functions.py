@@ -7,8 +7,8 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from eq1_pulse.builder import arbitrary_pulse, build_document, external_pulse, phase, play, sine_pulse, square_pulse
-from eq1_pulse.models import Document, ExternalPulse, ExternalRef
+from eq1_pulse.builder import arbitrary_pulse, build_program, external_pulse, phase, play, sine_pulse, square_pulse
+from eq1_pulse.models import ExternalPulse, ExternalRef, PulseProgram
 from eq1_pulse.pulse_functions import (
     ParamSpec,
     get_pulse_function,
@@ -37,8 +37,8 @@ def _registry() -> Iterator[None]:
         unregister_pulse_function(name)
 
 
-def _document(params: dict[str, Any] | None, function: str = "lab.gauss") -> Document:
-    with build_document() as doc:
+def _document(params: dict[str, Any] | None, function: str = "lab.gauss") -> PulseProgram:
+    with build_program() as doc:
         play("q1_drive", external_pulse(function, duration="20ns", amplitude="100mV", params=params))
     return doc
 
@@ -64,7 +64,7 @@ class TestRegistry:
         assert get_pulse_function("lab.nothing") is None
 
 
-class TestDocumentParams:
+class TestProgramParams:
     def test_matching_params(self) -> None:
         _document({"sigma": {"ns": 5}, "beta": 0.5})
 
@@ -72,7 +72,7 @@ class TestDocumentParams:
         _document({"sigma": {"ns": 5}})
 
     def test_a_reference_is_not_checked(self) -> None:
-        Document.model_validate(
+        PulseProgram.model_validate(
             {
                 "eq1_pulse": "1.0",
                 "channels": {"q1_drive": {"direction": "out"}},
@@ -112,7 +112,7 @@ class TestDocumentParams:
         wire = _document({"sigma": {"ns": 5}}).model_dump(mode="json")
         wire["body"][0]["play"]["pulse"]["params"] = {"sigma": {"mV": 5}}
         with pytest.raises(ValidationError, match="not a time"):
-            Document.model_validate(wire)
+            PulseProgram.model_validate(wire)
 
     def test_a_function_without_params_is_not_checked(self) -> None:
         _document({"anything": "goes"}, function="lab.native")
@@ -179,7 +179,7 @@ class TestSampleExternal:
         pulse = ExternalPulse(
             "lab.gauss", duration={"ns": 20}, amplitude={"mV": 100}, params={"sigma": ExternalRef("cal.sigma")}
         )
-        with pytest.raises(ValueError, match="bind the document"):
+        with pytest.raises(ValueError, match="bind the program"):
             sample(pulse, "1ns")
 
 

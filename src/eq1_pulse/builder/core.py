@@ -74,16 +74,16 @@ from ..models.data_ops import (
     ValueLimits,
     VariableDecl,
 )
-from ..models.document import (
+from ..models.expressions import ExprBase
+from ..models.external_block import ExternalBlock
+from ..models.pulse_program import (
     FORMAT_VERSION,
     ChannelDecl,
     ChannelDirection,
-    Document,
     DurationPolicy,
+    PulseProgram,
     infer_channel_directions,
 )
-from ..models.expressions import ExprBase
-from ..models.external_block import ExternalBlock
 from ..models.pulse_types import PulseType
 from ..models.reference_types import PulseRef, VariableRef
 from ..models.sequence import (
@@ -157,7 +157,7 @@ if TYPE_CHECKING:
     from ..models.basic_types import AmplitudeLike, DurationLike, FrequencyLike, MagnitudeLike, PhaseLike, ThresholdLike
     from ..models.control_flow import LoopOrderLike
     from ..models.data_ops import ComparisonModeLike, ComplexToRealProjectionModeLike, SymbolValueLike
-    from ..models.document import ChannelDirectionLike, DurationPolicyLike
+    from ..models.pulse_program import ChannelDirectionLike, DurationPolicyLike
     from ..models.reference_types import ChannelRefLike, PulseRefLike, SymbolRefLike, VariableRefLike
     from ._expressions import ExprLike
     from ._factories import IterableLike
@@ -167,7 +167,7 @@ __all__ = (
     "assign",
     "barrier",
     "break_",
-    "build_document",
+    "build_program",
     "build_sequence",
     "call_expr_",
     "case_",
@@ -262,24 +262,24 @@ def build_sequence() -> Iterator[OpSequence]:
 
 
 @contextmanager
-def build_document(
+def build_program(
     *,
     channels: Mapping[str, ChannelDirectionLike] | None = None,
     durations: DurationPolicyLike = "round",
-) -> Iterator[Document]:
-    """Context manager for building a :class:`~eq1_pulse.models.Document`: a program ready to store.
+) -> Iterator[PulseProgram]:
+    """Context manager for building a :class:`~eq1_pulse.models.PulseProgram`: a program ready to store.
 
-    The body is built exactly as with :func:`build_sequence`. When the block ends, the document's
+    The body is built exactly as with :func:`build_sequence`. When the block ends, the program's
     channel list is filled in: every channel an operation names, with the direction its operations
     need -- ``out`` for one only played on, ``in`` for one only recorded from, ``inout`` for both,
     and ``out`` for one no operation needs a direction of. *channels* adds channels or overrides an
     inferred direction (a wider one, or a channel only an external block uses), and the finished
-    document is checked as validation would check it.
+    program is checked as validation would check it.
 
     :param channels: Channel declarations to add or override, as ``{name: direction}``
     :param durations: ``"round"`` (the default) to have a consumer round a duration off its
         target's grid, ``"exact"`` to have it refuse one
-    :yield: The document being built; its ``channels`` are filled in when the block ends
+    :yield: The program being built; its ``channels`` are filled in when the block ends
 
     :raises RuntimeError: If a build_schedule() context is already active
     :raises ValueError: If an explicit declaration doesn't allow what an operation needs
@@ -290,22 +290,22 @@ def build_document(
 
         from eq1_pulse.builder import *
 
-        with build_document() as doc:
+        with build_program() as doc:
             play("q1_drive", square_pulse(duration="20ns", amplitude="100mV"))
 
         doc.channels["q1_drive"].direction  # "out"
     """
     with build_sequence() as body:
-        document = Document.model_construct(
+        program = PulseProgram.model_construct(
             eq1_pulse=FORMAT_VERSION, channels={}, durations=DurationPolicy(durations), body=body
         )
-        yield document
+        yield program
 
     declared = infer_channel_directions(body)
     for name, direction in (channels or {}).items():
         declared[name] = ChannelDirection(direction)
-    document.channels = {name: ChannelDecl(direction=direction) for name, direction in declared.items()}
-    document.check()
+    program.channels = {name: ChannelDecl(direction=direction) for name, direction in declared.items()}
+    program.check()
 
 
 def unrolled[T: str | int | float | bool](axis: str, values: Iterable[T]) -> Iterable[T]:
@@ -320,7 +320,7 @@ def unrolled[T: str | int | float | bool](axis: str, values: Iterable[T]) -> Ite
     can't express: a loop over qubits, whose channel names are literal.
 
     A key stored in exactly one copy has no such axis; one stored in some copies but not all is
-    refused when the document is checked. Leaving the loop early with ``break`` keeps the copies
+    refused when the program is checked. Leaving the loop early with ``break`` keeps the copies
     already written. Each ``for`` over the returned value makes its own iterator, which the
     ``break`` closes; an iterator kept past the loop (``it = iter(unrolled(...))``) is not closed,
     and the block around it refuses to close while it is open.
@@ -338,7 +338,7 @@ def unrolled[T: str | int | float | bool](axis: str, values: Iterable[T]) -> Ite
 
         from eq1_pulse.builder import *
 
-        with build_document():
+        with build_program():
             var_decl("s", "bool")
             with repeat(1000, var="shot"):
                 for q in unrolled("qubit", ["q1", "q2", "q3"]):
@@ -460,7 +460,7 @@ def strict() -> Iterator[Strict]:
 
     The block's channels start together, as after a barrier on all of them, and each channel's
     operations then run back to back: a consumer inserts no gap inside the block, and refuses the
-    document rather than add one. Its durations are rounded as the document's ``durations``
+    program rather than add one. Its durations are rounded as the program's ``durations``
     setting says -- a strict block does not make them exact -- but rounding keeps every point in
     time that coincides as written. Strict blocks nest; an inner one adds nothing to the outer.
 
@@ -580,7 +580,7 @@ def for_(
     """Context manager for building an iteration (for loop).
 
     The loop is an axis of each result stored inside it, named by *axis* or the loop variable,
-    unless the store folds it. It is one loop in the document, compiled to one loop on the target --
+    unless the store folds it. It is one loop in the program, compiled to one loop on the target --
     not a Python loop: see :func:`unrolled` for that.
 
     Supports both single and zipped iteration:
@@ -1670,14 +1670,14 @@ def reset_phase(
     *channels: ChannelRefLike,
     duration: DurationLike | SymbolRefLike | ExprLike | None = None,
 ) -> None:
-    """Restart the carriers of *channels*, every channel the document declares when none is given.
+    """Restart the carriers of *channels*, every channel the program declares when none is given.
 
     The channels align, as at a barrier, and each carrier's phase is 0 at that instant, so they are
     phase-coherent with each other. Phase offsets are left alone: ``set_phase(ch, 0)`` zeroes one.
 
     :param channels: The channels whose carriers restart; none for every declared channel
     :param duration: The time the reset occupies on every channel; without it the reset takes no
-        time in the document and the compiler realises it as its target allows
+        time in the program and the compiler realises it as its target allows
 
     Examples
 
@@ -1801,7 +1801,7 @@ def trace(
         from eq1_pulse.builder import *
 
         # Time-of-flight calibration: the mean raw trace over 500 shots
-        with build_document():
+        with build_program():
             with repeat(500, var="shot"):
                 play("readout_drive", square_pulse(duration="1us", amplitude="50mV"))
                 trace("readout", "adc", duration="1us", time_of_flight="0ns", mode="average", fold=["shot"])
