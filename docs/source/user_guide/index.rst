@@ -9,3 +9,4 @@ This guide provides comprehensive documentation for using the eq1_pulse library.
 
    introduction
    builder_guide
+   migration

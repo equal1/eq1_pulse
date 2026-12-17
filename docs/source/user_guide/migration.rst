@@ -1,0 +1,158 @@
+Migrating from 0.x to 1.0
+=========================
+
+1.0 changes the builder API and the wire format. This page lists each change that breaks a 0.x
+program or document, and what to write instead. The :doc:`builder_guide` covers each feature in
+full.
+
+Documents
+---------
+
+A 1.0 document has a root object: the format version, the channels it uses, and the body. In 0.x,
+a sequence's operations were written out as they were.
+
+.. code-block:: text
+
+    0.x:  [ {"play": ...}, {"repeat": ...} ]
+    1.0:  {"eq1_pulse": "1.0", "channels": {"q1_drive": {"direction": "out"}}, "body": [ ... ]}
+
+Build one with :func:`~eq1_pulse.builder.build_document`. It infers each channel's direction from
+the operations that use it, and checks the whole program when the block closes:
+
+.. code-block:: python
+
+    from eq1_pulse.builder import *
+
+    with build_document() as doc:
+        play("q1_drive", square_pulse(duration="20ns", amplitude="100mV"))
+
+    wire = doc.model_dump(mode="json")
+
+:func:`~eq1_pulse.builder.build_sequence` still builds a bare sequence, but only a document is
+checked as a whole program.
+
+Loops
+-----
+
+Every loop is an axis of the results stored inside it, so every loop is named.
+
+- ``repeat(n)`` becomes ``repeat(n, var="shot")``. The counter runs from 0 to ``n - 1``, and its
+  name is the axis name unless ``axis=`` gives another. On the wire, ``"var"`` is required.
+- A ``for_`` over several iterables in lock-step needs ``axis=``: it has several variables, and
+  none of them names the axis.
+
+Storing results
+---------------
+
+In 0.x, ``store`` with ``mode="average"`` averaged over everything around it, and the default mode,
+``"last"``, kept the last value. In 1.0, every loop around a store is an axis of the result unless
+the store *folds* it, and ``mode`` says how the folded passes combine. ``mode`` is given exactly
+when ``fold`` names a loop.
+
+.. code-block:: text
+
+    0.x:  store("p1", "s", mode="average")      # averaged over every enclosing loop
+    0.x:  store("p1", "s")                       # the last value
+
+.. code-block:: python
+
+    from eq1_pulse.builder import *
+
+    with build_document():
+        sweep_decl("vg", "float", unit="mV")
+        var_decl("v", "float", unit="mV")
+        var_decl("s", "bool")
+        with for_("v", sweep("vg")):
+            with repeat(1000, var="shot"):
+                record("q1_readout", "s", duration="1us", integration=full_integration())
+                store("p1", "s", mode="average", fold=["shot"])   # one mean per gate voltage
+                store("last", "s", mode="last", fold=["shot"])    # the last shot, per voltage
+                store("shots", "s")                               # every shot: axes v, shot
+
+To reproduce 0.x's ``average`` exactly, fold every enclosing loop. Usually you want to fold only
+the shots. ``"count"`` works the same way.
+
+A stored array variable needs named axes, which come after the loop axes:
+``var_decl("iq", "complex", shape=(4,), axes=("qubit",))``.
+
+Traces
+------
+
+A trace no longer goes through a variable and a ``store`` with ``mode="trace"``: that mode is gone.
+It writes its result key directly, with its own axis, ``sample``.
+
+.. code-block:: text
+
+    0.x:  var_decl("raw", "complex", shape=(1000,))
+          trace("ro", "raw", duration="1us", integration=full_integration())
+          store("adc", "raw", mode="trace")
+
+.. code-block:: python
+
+    from eq1_pulse.builder import *
+
+    with build_document():
+        with repeat(1000, var="shot"):
+            trace("ro", "adc", duration="1us", time_of_flight="200ns", mode="average", fold=["shot"])
+
+``dtype`` is ``"float"`` (the default, one input) or ``"complex"`` (two inputs, I + jQ), and
+``unit`` is ``"V"`` (the default) or ``"mV"``. On the wire, ``trace`` takes ``"key"``, ``"dtype"``,
+``"unit"``, ``"mode"`` and ``"fold"`` instead of ``"var"`` and ``"integration"``.
+
+Conditionals
+------------
+
+``if_``'s argument is renamed from ``var`` to ``cond``, and on the wire ``{"if": {"var": ...}}``
+becomes ``{"if": {"cond": ...}}``. A call that passes the condition positionally is unchanged.
+``elif_`` and ``else_`` are new.
+
+DC compensation
+---------------
+
+``duration=None`` meant "reset", and is replaced by ``"reset"``. ``compensate_dc`` takes one or more
+channels, and the wire field ``"channel"`` becomes the list ``"channels"``.
+
+.. code-block:: text
+
+    0.x:  compensate_dc("g1", duration=None)
+          {"dc_comp": {"channel": "g1", "duration": null}}
+
+.. code-block:: python
+
+    from eq1_pulse.builder import *
+
+    with build_document():
+        compensate_dc("g1", duration="reset")
+        play("g1", square_pulse(duration="1us", amplitude="20mV"))
+        compensate_dc("g1", "g2", duration="auto", max_amp="100mV")
+
+The wire form is ``{"dc_comp": {"channels": ["g1"], "duration": "reset"}}``. ``"auto"`` needs
+``max_amp``: the compiler picks the shortest duration whose compensating amplitude stays within it.
+
+The published schema
+--------------------
+
+The JSON Schema and OpenAPI files are committed under ``schema/``, replacing the untracked
+``output/``, and are regenerated with ``python -m eq1_pulse.schema``. Fields carry ``x-eq1-*``
+marks (resource, dimension, stage) for code generators and compilers.
+
+Wire changes at a glance
+------------------------
+
+=============================  ==========================================================
+0.x                            1.0
+=============================  ==========================================================
+a list of operations           ``{"eq1_pulse": "1.0", "channels": {...}, "body": [...]}``
+``repeat`` without ``var``     ``"var"`` required
+``store`` ``"mode"``           given exactly when ``"fold"`` names an enclosing loop
+store mode ``"trace"``         removed: ``trace`` writes ``"key"`` directly
+``trace`` ``"var"``            ``"key"``, ``"dtype"``, ``"unit"``, ``"mode"``, ``"fold"``
+``trace`` ``"integration"``    removed
+``if`` ``"var"``               ``"cond"``, with an optional ``"else"``
+``dc_comp`` ``"channel"``      ``"channels"``, a list
+``dc_comp`` ``null`` duration  ``"reset"``
+=============================  ==========================================================
+
+New in 1.0, nothing to migrate: ``while``, ``break`` and ``continue``; strict blocks; ramps on
+``step_pulse``; ``unrolled`` loops; ``time_of_flight`` on ``record``, ``measure`` and ``trace``;
+``real``, ``imag`` and ``conj``; ``discriminate`` over a linear combination of records.
