@@ -1,7 +1,7 @@
 Builder Interface Guide
 =======================
 
-The builder interface provides a high-level, Pythonic API for constructing pulse sequences. It uses Python context managers and provides functions that closely mirror the underlying model structure while offering a more intuitive programming experience.
+The builder interface provides a high-level, Pythonic API for constructing pulse programs. It uses Python context managers and provides functions that closely mirror the underlying model structure while offering a more intuitive programming experience.
 
 .. note::
 
@@ -32,20 +32,20 @@ into the canonical unit objects (``{"us": 10}``, ``{"mV": 100}``) before constru
 
 .. code-block:: python
 
-    from eq1_pulse.builder import build_sequence, play, square_pulse
-    from eq1_pulse.models.sequence import OpSequence
+    from eq1_pulse.builder import build_program, play, square_pulse
+    from eq1_pulse.models import PulseProgram
 
-    with build_sequence() as seq:
+    with build_program() as program:
         play("qubit", square_pulse(duration="10us", amplitude="100mV"))
 
-    # The builder produced this canonical JSON document -- durations and amplitudes as unit
-    # objects, the channel as its bare name -- not the "10us" / "100mV" strings that were written:
-    document = seq.model_dump_json(indent=2)
-    print(document)
+    # The builder produced this JSON document -- durations and amplitudes as unit objects, the
+    # channel as its bare name -- not the "10us" / "100mV" strings that were written:
+    wire = program.model_dump_json(indent=2)
+    print(wire)
 
     # Anything that produces this same document, from any source, re-reads into an identical
-    # sequence: model_validate() never sees or accepts the authoring strings, only the wire form.
-    assert OpSequence.model_validate_json(document) == seq
+    # program: model_validate() never sees or accepts the authoring strings, only the wire form.
+    assert PulseProgram.model_validate_json(wire) == program
 
 This is why a model's `*Like` type aliases (:data:`~eq1_pulse.models.basic_types.DurationLike`,
 :data:`~eq1_pulse.models.reference_types.ChannelRefLike`, ...) exist only in the builder's function
@@ -55,8 +55,9 @@ signatures, under ``TYPE_CHECKING``: they describe what a *constructor call* acc
 Wire format
 -----------
 
-Two conventions coexist in the wire form, and code that builds or reads a document by hand needs to
-know which one applies where.
+A program's JSON document is an object with the format version, the channels and the body (see
+`Building Programs`_). Inside the body, two conventions coexist, and code that builds or reads a JSON
+program by hand needs to know which one applies where.
 
 **Operations nest.** Every operation serializes as a single-key object whose sole key names the
 operation, e.g. :class:`~eq1_pulse.models.channel_ops.Play`:
@@ -139,15 +140,41 @@ Total time on the ``"qubit"`` channel: 250ns
 Building Programs
 -----------------
 
-A **document** is what is stored and compiled: the format version, the channels the program uses,
-and the program. ``build_program()`` builds the body as ``build_sequence()`` does, then fills in
-the channels and checks the whole:
+A **pulse program** (:class:`~eq1_pulse.models.PulseProgram`) is what is stored and compiled: the
+format version, the channels the program uses, and its operations. ``build_program()`` builds the
+body as ``build_sequence()`` does, then fills in the channels and checks the whole:
 
 .. code-block:: python
 
-    with build_program(durations="exact") as doc:
+    with build_program(durations="exact") as program:
         play("qubit", square_pulse(duration="100ns", amplitude="50mV"))
         wait("qubit", duration="40ns")
+
+Its JSON document reads:
+
+.. code-block:: json
+
+    {
+      "eq1_pulse": "1.0",
+      "channels": {"qubit": {"direction": "out"}},
+      "durations": "exact",
+      "body": [
+        {"play": {"channel": "qubit",
+                  "pulse": {"pulse_type": "square", "duration": {"ns": 100}, "amplitude": {"mV": 50}}}},
+        {"wait": {"channels": ["qubit"], "duration": {"ns": 40}}}
+      ]
+    }
+
+* ``eq1_pulse`` is the format's version, ``"MAJOR.MINOR"``. A consumer refuses a major version it
+  doesn't know and a minor version newer than its own; a minor version only adds.
+* ``channels`` names each configured channel the program uses, with the direction it needs: ``out``,
+  ``in`` or ``inout``. ``build_program()`` infers them: ``out`` for a channel only played on, ``in``
+  for one only recorded from, ``inout`` for both. ``channels={"q1_flux": "out"}`` adds a channel no
+  operation names (one only an external block uses) or widens an inferred direction. Validation
+  refuses an operation naming an undeclared channel, and one whose direction the declaration doesn't
+  allow, such as a ``play`` on an ``in`` channel.
+* ``body`` is the operation sequence. A bare sequence, the top level of a 0.x JSON document, is
+  refused, with a message saying how to wrap it.
 
 Durations keep their units, and a compiler puts each on its target's *timing grid*: the resolution
 at which operations start, 1 ns on Qblox and 4 ns on QUA.
@@ -167,7 +194,7 @@ at which operations start, 1 ns on Qblox and 4 ns on QUA.
 * A duration known only when the program runs is rounded the same way by the compiled program;
   under ``exact`` the compiler warns that it can't check it.
 
-The setting covers the whole document, strict blocks included. On the wire it is
+The setting covers the whole program, strict blocks included. On the wire it is
 ``"durations": "exact"``, left out when it is ``round``.
 
 A duration below a nanosecond is written in picoseconds, ``"20500ps"`` or ``{"ps": 20500}``: like
@@ -293,7 +320,7 @@ Strict Blocks
 
 ``strict()`` opens a gapless block. The block's channels -- every channel an operation inside it
 uses -- start together, as after a barrier on all of them, and each channel's operations then run
-back to back. A consumer inserts no time inside the block, and refuses the document rather than add
+back to back. A consumer inserts no time inside the block, and refuses the program rather than add
 a gap:
 
 .. code-block:: python
@@ -303,16 +330,16 @@ a gap:
         wait("q1_readout_in", duration="200ns")
         record("q1_readout_in", "iq", duration="1.6us", integration=full_integration())
 
-Strict is about gaps, not rounding: durations inside the block are rounded as the document's
+Strict is about gaps, not rounding: durations inside the block are rounded as the program's
 ``durations`` setting says (see `Building Programs`_), so a strict block doesn't make them exact.
 But rounding inside it must keep every coincidence: were it to separate two points that coincide
 as written -- the end of a play on one channel and the start of a record on another, say -- the
-compiler refuses the document rather than realign them.
+compiler refuses the program rather than realign them.
 
 Anything may go inside. A consumer refuses what it cannot keep gapless: a branch whose paths differ
 in length; an operation shorter than the target's minimum that it can't merge into a neighbour; a
 ``barrier``, or a ``reset_phase`` or ``dc_comp`` over several channels, unless the channels have
-already reached the same point; and an operation that needs time the document doesn't give it, such
+already reached the same point; and an operation that needs time the program doesn't give it, such
 as a ``reset_phase`` without a ``duration`` that the target can't fold into a play. Strict blocks
 nest, and an inner one adds nothing to the outer. A strict block is neither a loop nor a branch:
 results stored inside it keep their axes.
@@ -506,7 +533,7 @@ Reference a pulse shape defined in an external library or function:
     external_pulse(function, *, duration, amplitude, params=None)
 
 The ``function`` parameter should be a fully qualified name (e.g., ``"my_lib.gaussian"``).
-The external function is expected to generate the pulse waveform.
+The function generates the pulse's envelope, which is played over the channel's carrier.
 
 Example:
 
@@ -536,13 +563,14 @@ sample period a target asks for: every sample's magnitude is at most 1, and the 
 scales it. A ``params`` value is passed as written: ``"40ns"`` is a string, ``{"ns": 40}`` a time.
 
 Registering a function is optional. One registered with its parameters has them checked whenever
-a document is validated; one registered with a sampler can be sampled, for a target that needs
+a program is validated; one registered with a sampler can be sampled, for a target that needs
 samples, while a target that maps the name to an operation of its own needs none. A name not
 registered is accepted, for the target to resolve:
 
 .. code-block:: python
 
     import numpy as np
+    from eq1_pulse.builder import external_pulse
     from eq1_pulse.pulse_functions import ParamSpec, register_pulse_function, sample, sample_count
 
     def gaussian(params, duration, period):  # SI units: seconds
@@ -671,7 +699,25 @@ Measurements
 Basic Measurement
 ~~~~~~~~~~~~~~~~~
 
-The ``measure()`` function performs a measurement operation (simultaneous play + record):
+``record()`` acquires from a channel for a duration and integrates what it receives into a variable:
+
+.. code-block:: python
+
+    record(
+        channel,
+        var,
+        *,
+        duration,
+        integration,
+        time_of_flight=None
+    )
+
+The result is the mean of the (demodulated) samples over the window, not their sum: a voltage, in the
+variable's declared unit. A discrimination threshold is therefore a voltage too. ``time_of_flight``
+is the delay from the start of the operation to the start of the acquisition window; left out, the
+target uses the time of flight it is configured with.
+
+The ``measure()`` function plays a square pulse and records at the same time:
 
 .. code-block:: python
 
@@ -681,10 +727,12 @@ The ``measure()`` function performs a measurement operation (simultaneous play +
         result_var,
         duration,
         amplitude,
-        integration
+        integration,
+        time_of_flight=None
     )
 
-The ``integration`` parameter must be created using ``full_integration()`` or ``demod_integration()``.
+``channel`` is one channel, used for both, or a ``(drive, readout)`` pair. The ``integration``
+parameter must be created using ``full_integration()`` or ``demod_integration()``.
 
 Example:
 
@@ -767,7 +815,7 @@ combination into each record's integration weights. Build it with :func:`~eq1_pu
     # Differential readout
     discriminate("state", expr(var("a")) - var("b"), threshold="0.5mV")
 
-Any other source is refused when the document is checked: a product of two records, a function of
+Any other source is refused when the program is checked: a product of two records, a function of
 one, or a coefficient that reads a variable.
 
 Trace Acquisition
@@ -823,7 +871,7 @@ Use ``var_decl()`` to declare a variable before using it:
 
 .. code-block:: python
 
-    var_decl(name, dtype, *, shape=None, unit=None)
+    var_decl(name, dtype, *, shape=None, unit=None, axes=None)
 
 Data types (``dtype``) can be:
 
@@ -839,7 +887,14 @@ Example:
     var_decl("result", "complex", unit="mV")
     var_decl("state", "bool")
     var_decl("amplitude", "float", unit="mV")
-    var_decl("iq_data", "complex", shape=(100,))  # Array variable
+    var_decl("iq_data", "complex", unit="mV", shape=(100,), axes=("bin",))  # Array variable
+
+An array variable that is stored needs ``axes``: one name for each of its dimensions, which become
+the result's own axes after the loop axes (see `Storing Results`_).
+
+A declaration holds from where it is written to the end of the sequence it is in, including the
+nested sequences, branches and loop bodies inside it. One written in a nested body ends with that
+body, and may shadow an outer declaration of the same name while it lasts.
 
 Using Variables
 ~~~~~~~~~~~~~~~
@@ -1035,18 +1090,20 @@ Example:
 
 Expressions are **recorded, never evaluated** by eq1_pulse:
 
-* Only complex values are type-checked. When a document is checked, an expression's type follows
+* Only complex values are type-checked. When a program is checked, an expression's type follows
   the declarations of what it reads. An ordering comparison (``<``, ``<=``, ``>``, ``>=``), ``min``
   or ``max`` on a complex value is refused, and so is a complex condition: compare its ``.real``,
   its ``.imag`` or its ``abs()`` instead.
-* No unit checking — an expression like ``ext("q0.f01") + var("state")`` (adding a frequency and a
-  boolean) is valid and serializes normally
+* Dimensions are checked leniently (below): ``ext("q0.f01") + var("v")``, a frequency plus a
+  variable declared in ``mV``, is refused, but a bare number, or a value declared without a unit,
+  combines with anything
 * No simplification — ``x + 0`` serializes as a full binary expression, not as ``x``
 * No evaluation — the result of ``expr(var("a")) + 1`` is never computed by the builder
 
-These are the responsibility of the backend that executes the program. The builder's job is to
-record what the user wrote, in a form the backend can consume and evaluate as it chooses
-(eagerly, lazily, symbolically, etc.).
+Evaluating them is the job of the consumer that runs the program, eagerly, lazily or symbolically
+as it chooses; the builder records what the user wrote. When a value may be known is stated per
+field: the schema marks each field ``x-eq1-stage`` ``compile``, ``bind`` (before the run, from the
+program's arguments and external constants) or ``run``.
 
 **Authoring forms in expressions**
 
@@ -1240,26 +1297,30 @@ Every sweep read in one expression must be the same sweep or a member of one ``S
     with for_("v", sweep("x") + sweep("y")):  # OK
         play("qubit", square_pulse(duration="50ns", amplitude=var("v")))
 
-Sweep Dimensions
-~~~~~~~~~~~~~~~~
+Sweeps and the Shape of Results
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The result shape depends on how many sweeps are consumed by loops:
+A sweep declaration is a contract: it states a list the caller supplies, and only a ``for_``
+consumes it. A declared sweep that no ``for_`` iterates is refused, naming it ("sweep(s) ['outer']
+declared but never read"); a sweep may be iterated by several ``for_`` loops, each its own axis.
+A program describes one run. Looping over runs, for example over a value the program doesn't
+iterate, is the calling code's business, and so is the axis that loop gives the data.
 
-* **Undeclared or unconsumed** → outer dimension (host-driven)
-* **Consumed by a loop** → that loop's dimension
-
-Example:
+The shape of a stored result comes from the loops around the store, not from the sweeps: each loop
+the store doesn't fold is an axis of the result (see `Storing Results`_):
 
 .. code-block:: python
 
-    sweep_decl("outer", "float")  # No for_ consumes it
-    sweep_decl("inner", "float")
+    sweep_decl("amps", "float", unit="mV")
+    var_decl("amp", "float", unit="mV")
+    var_decl("iq", "complex", unit="mV")
 
-    with for_("i", sweep("inner")):
-        play("qubit", square_pulse(duration="50ns", amplitude="100mV"))
-
-Result shape: ``(len(outer), len(inner))``. The ``outer`` sweep is the responsibility of the
-calling code; ``inner`` is produced by the loop.
+    with repeat(100, var="shot"):
+        with for_("amp", sweep("amps")):
+            play("qubit", square_pulse(duration="50ns", amplitude=var("amp")))
+            measure("readout", result_var="iq", duration="1us", amplitude="30mV",
+                    integration=full_integration())
+            store("iq", "iq", mode="average", fold=["shot"])  # shape: (len(amps),)
 
 Affine Transforms and Materialisation
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -1386,7 +1447,7 @@ outermost first.
 
 Each element of ``sweeps`` is a *level*. A level with one entry supplies a single sweep; a level
 with several supplies a :class:`~eq1_pulse.models.sweeps.SweepGroup`. The nesting the caller
-believes in is therefore visible in the shape of the document.
+believes in is therefore visible in the shape of the arguments.
 
 A supplied sweep value is either a bare :data:`~eq1_pulse.models.sweeps.SweepValue`, taken to be in
 the declared unit, or a :class:`~eq1_pulse.models.arguments.QualifiedSweepValue` that states its
@@ -1411,7 +1472,7 @@ being in the declared one.
     from eq1_pulse.models.arguments import ProgramArguments
     from eq1_pulse.utilities.check_arguments import check_arguments
 
-    with build_sequence() as program:
+    with build_program() as program:
         sweep_decl("detuning", "float", unit="mV")
         var_decl("v", "float", unit="mV")
         with for_("v", sweep("detuning")):
@@ -1421,7 +1482,7 @@ being in the declared one.
         "sweeps": [{"detuning": {"mV": {"start": -20, "stop": 20, "num": 81}}}]
     })
 
-    findings = check_arguments(program, arguments)
+    findings = check_arguments(program.body, arguments)
     # [] when the payload fits; one Finding per problem otherwise.
 
 Control Flow
@@ -1453,7 +1514,7 @@ Loop over a sequence of values:
 
 .. code-block:: python
 
-    with for_(variable_name, values):
+    with for_(variable_name, values, *, axis=None, order="linear", unroll=False):
         # operations
 
 Values can be:
@@ -1461,6 +1522,11 @@ Values can be:
 * Python ``range()`` objects
 * Lists of numbers
 * ``LinSpace`` objects for linear sweeps
+* A declared sweep, ``sweep("vg")``, or a transform of one (``sweep("vg") * ext("gain")``)
+* ``indices(n)``, the positions ``0`` to ``n - 1``
+
+The loop is one loop in the program, compiled to one loop on the target, and an axis of each result
+stored inside it, named by ``axis`` or the loop variable, unless the store folds it.
 
 Example:
 
@@ -1468,12 +1534,13 @@ Example:
 
     from eq1_pulse.models.basic_types import LinSpace
 
-    with build_sequence() as seq:
+    with build_program() as program:
         var_decl("freq", "float", unit="MHz")
+        var_decl("result", "complex", unit="mV")
 
-        # Frequency sweep
-        sweep = LinSpace(start=4000.0, stop=6000.0, num=100)
-        with for_("freq", sweep):
+        # Frequency sweep: absolute frequencies, 5.0 to 5.2 GHz
+        freqs = LinSpace(start=5000.0, stop=5200.0, num=101)
+        with for_("freq", freqs):
             set_frequency("qubit", var("freq"))
             play("qubit", pulse)
             measure(
@@ -1483,6 +1550,55 @@ Example:
                 amplitude="30mV",
                 integration=demod_integration(),
             )
+            store("spectrum", "result")  # shape: (101,)
+
+**Several variables in lock-step.** A list of variables and a list of iterables advance together,
+like Python's ``zip()``. Such a loop has no single variable to name its axis, so ``axis`` is
+required:
+
+.. code-block:: python
+
+    with for_(["vg", "amp"], [range(0, 100, 10), LinSpace(start=10, stop=100, num=10)], axis="point"):
+        play("p1", step_pulse(duration="1us", amplitude=var("vg")))
+        play("qubit", square_pulse(duration="100ns", amplitude=var("amp")))
+
+**Order.** ``order="zigzag"`` visits the values from both ends, ``0, N-1, 1, N-2, ...``, so each pair
+of passes averages to the middle of the range, and a bias-T or DC block droops less. The results are
+stored in grid order either way:
+
+.. code-block:: python
+
+    with for_("vg", range(-400, 401, 8), order="zigzag"):
+        play("p1", step_pulse(duration="1us", amplitude=var("vg")))
+
+**Unrolled loops.** ``unroll=True`` has the compiler write one copy of the body per value, each
+seeing its value as a constant: for bodies that need a constant, such as a repetition count or a
+waveform computed per value. The values are then fixed when the program is compiled, and changing
+them recompiles it:
+
+.. code-block:: python
+
+    var_decl("n", "int")
+    with for_("n", [1, 2, 4, 8], unroll=True):
+        with repeat(var("n"), var="k"):
+            play("qubit", pulse)
+
+**Python loops as one axis** (``unrolled``). A Python loop runs when the program is built, so it
+writes its body once per value. ``unrolled()`` keeps those copies together as one ``unrolled``
+operation, an axis with the values as its coordinates, so a key stored in every copy gets that axis.
+Use it when the body differs per value in ways one loop body can't express, such as channel names:
+
+.. code-block:: python
+
+    var_decl("iq", "complex", unit="mV")
+    for q in unrolled("qubit", ["q1", "q2"]):
+        play(f"{q}_drive", pulse)
+        measure(f"{q}_readout", result_var="iq", duration="1us", amplitude="30mV",
+                integration=full_integration())
+        store("iq", "iq")  # shape: (2,), its axis "qubit"
+
+A key stored in exactly one copy has no such axis, and one stored in some copies but not all is
+refused.
 
 Conditionals (``if_``, ``elif_``, ``else_``)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -1652,8 +1768,8 @@ A ``mode`` without a ``fold``, or a ``fold`` without a ``mode``, is refused. A
 rules (see `Trace Acquisition`_). A loop whose length is known only at run time must be folded, and so must a ``while`` loop and a loop a ``break_`` or ``continue_`` may
 leave early. A folded mean is over the passes that actually stored, not over the nominal count.
 
-One key may be stored on both paths of an ``if_``/``else_``: under a loop that is an axis, a key
-must be stored on every path, since a pass that doesn't store it would leave its slot unfilled.
+One key may be stored on mutually exclusive paths, the branches of an ``if_``/``else_`` or the
+cases of a ``switch_``: under a loop that is an axis, a key must be stored on every path, since a pass that doesn't store it would leave its slot unfilled.
 Every store of one key has the same mode, folds, loops and source: a source of the same type and
 shape. A ``bool`` stored on one path and a ``float`` on the other is refused.
 
@@ -1697,18 +1813,20 @@ Advanced Patterns
 Nested Subsequences
 ~~~~~~~~~~~~~~~~~~~
 
-Create reusable subsequences:
+Group operations into a nested sequence with ``sub_sequence()``; declarations made inside it end
+with it:
 
 .. code-block:: python
 
-    with build_sequence() as x_gate:
-        play("qubit", square_pulse(duration="100ns", amplitude="50mV"))
-
-    with build_sequence() as main_seq:
-        # Use subsequence multiple times
-        subsequence(x_gate)
+    with build_program() as program:
+        with sub_sequence():
+            play("qubit", square_pulse(duration="100ns", amplitude="50mV"))
         wait("qubit", duration="100ns")
-        subsequence(x_gate)
+        with sub_sequence():
+            play("qubit", square_pulse(duration="100ns", amplitude="50mV"))
+
+To reuse a block, write it once as a function decorated with ``@nested_sequence``: each call adds
+it as a nested sequence (see `Creating Reusable Building Blocks`_).
 
 Multi-Channel Synchronization
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -1717,7 +1835,10 @@ Coordinate operations across channels:
 
 .. code-block:: python
 
-    with build_sequence() as seq:
+    with build_program() as program:
+        var_decl("result1", "complex", unit="mV")
+        var_decl("result2", "complex", unit="mV")
+
         # Prepare both qubits
         play("qubit1", prep_pulse)
         play("qubit2", prep_pulse)
@@ -1758,8 +1879,8 @@ Here's a complete Rabi oscillation experiment:
     from eq1_pulse.builder import *
     from eq1_pulse.models.basic_types import LinSpace
 
-    # Build amplitude Rabi sequence
-    with build_sequence() as rabi_seq:
+    # Build an amplitude Rabi program
+    with build_program() as rabi:
         # Declare variables
         var_decl("amp", "float", unit="mV")
         var_decl("raw", "complex", unit="mV")
@@ -1768,156 +1889,118 @@ Here's a complete Rabi oscillation experiment:
         # Sweep amplitude from 0 to 100 mV
         amplitude_sweep = LinSpace(start=0.0, stop=100.0, num=50)
 
-        with for_("amp", amplitude_sweep):
-            # Apply variable-amplitude pulse
-            play("qubit", square_pulse(duration="100ns", amplitude=var("amp")))
+        with repeat(1000, var="shot"):
+            with for_("amp", amplitude_sweep):
+                # Apply variable-amplitude pulse
+                play("qubit", square_pulse(duration="100ns", amplitude=var("amp")))
 
-            # Measure
-            measure(
-                "readout",
-                result_var="raw",
-                duration="1us",
-                amplitude="30mV",
-                integration=demod_integration(),
-            )
+                # Measure
+                measure(
+                    "readout",
+                    result_var="raw",
+                    duration="1us",
+                    amplitude="30mV",
+                    integration=demod_integration(),
+                )
 
-            # Discriminate
-            discriminate(
-                target="state",
-                source="raw",
-                threshold="0.5mV"
-            )
+                # Discriminate
+                discriminate(
+                    target="state",
+                    source="raw",
+                    threshold="0.5mV"
+                )
 
-            # Store result: one value per amplitude (the loop is an axis of the result)
-            store("rabi_amplitude", "state")
+                # The excited-state population at each amplitude: the mean over the shots.
+                # "shot" is folded; "amp" stays an axis, so the result has shape (50,)
+                store("population", "state", mode="average", fold=["shot"])
 
-            # Wait for qubit to relax
-            wait("qubit", duration="10us")
+                # Wait for qubit to relax
+                wait("qubit", duration="10us")
 
-    # Export to JSON
-    print(rabi_seq.model_dump_json(indent=2))
+    # Store it: the program's JSON document
+    print(rabi.model_dump_json(indent=2))
 
-This creates a complete experiment that sweeps the drive amplitude and measures the excited state population at each amplitude value.
+This sweeps the drive amplitude, 1000 shots at each value, and stores the excited-state population
+at each amplitude.
 
 JSON Output
 ~~~~~~~~~~~
 
+The program's JSON document, with short objects kept on one line:
+
 .. code-block:: json
 
-    [
-      {
-        "var_decl": {
-          "dtype": "float",
-          "unit": "mV",
-          "name": "amp"
+    {
+      "eq1_pulse": "1.0",
+      "channels": {"qubit": {"direction": "out"}, "readout": {"direction": "inout"}},
+      "body": [
+        {"var_decl": {"dtype": "float", "unit": "mV", "name": "amp"}},
+        {"var_decl": {"dtype": "complex", "unit": "mV", "name": "raw"}},
+        {"var_decl": {"dtype": "bool", "name": "state"}},
+        {
+          "repeat": {
+            "count": 1000,
+            "var": "shot",
+            "body": [
+              {
+                "for": {
+                  "var": "amp",
+                  "items": {"start": 0.0, "stop": 100.0, "num": 50},
+                  "body": [
+                    {
+                      "play": {
+                        "channel": "qubit",
+                        "pulse": {
+                          "pulse_type": "square",
+                          "duration": {"ns": 100},
+                          "amplitude": {"var": "amp"}
+                        }
+                      }
+                    },
+                    {
+                      "play": {
+                        "channel": "readout",
+                        "pulse": {"pulse_type": "square", "duration": {"us": 1}, "amplitude": {"mV": 30}}
+                      }
+                    },
+                    {
+                      "record": {
+                        "channel": "readout",
+                        "var": "raw",
+                        "duration": {"us": 1},
+                        "integration": {"integration_type": "demod"}
+                      }
+                    },
+                    {"discriminate": {"target": "state", "source": "raw", "threshold": {"mV": 0.5}}},
+                    {
+                      "store": {"key": "population", "source": "state", "mode": "average", "fold": ["shot"]}
+                    },
+                    {"wait": {"channels": ["qubit"], "duration": {"us": 10}}}
+                  ]
+                }
+              }
+            ]
+          }
         }
-      },
-      {
-        "var_decl": {
-          "dtype": "complex",
-          "unit": "mV",
-          "name": "raw"
-        }
-      },
-      {
-        "var_decl": {
-          "dtype": "bool",
-          "name": "state"
-        }
-      },
-      {
-        "for": {
-          "var": "amp",
-          "items": {
-            "start": 0.0,
-            "stop": 100.0,
-            "num": 50
-          },
-          "body": [
-            {
-              "play": {
-                "channel": "qubit",
-                "pulse": {
-                  "pulse_type": "square",
-                  "duration": {
-                    "ns": 100
-                  },
-                  "amplitude": {
-                    "var": "amp"
-                  }
-                }
-              }
-            },
-            {
-              "play": {
-                "channel": "readout",
-                "pulse": {
-                  "pulse_type": "square",
-                  "duration": {
-                    "us": 1
-                  },
-                  "amplitude": {
-                    "mV": 30
-                  }
-                }
-              }
-            },
-            {
-              "record": {
-                "channel": "readout",
-                "var": "raw",
-                "duration": {
-                  "us": 1
-                },
-                "integration": {
-                  "integration_type": "demod"
-                }
-              }
-            },
-            {
-              "discriminate": {
-                "target": "state",
-                "source": "raw",
-                "threshold": {
-                  "mV": 0.5
-                }
-              }
-            },
-            {
-              "store": {
-                "key": "rabi_amplitude",
-                "source": "state",
-                "mode": "average"
-              }
-            },
-            {
-              "wait": {
-                "channels": [
-                  "qubit"
-                ],
-                "duration": {
-                  "us": 10
-                }
-              }
-            }
-          ]
-        }
-      }
-    ]
+      ]
+    }
 
 The JSON structure shows:
 
-1. **Variable declarations** (lines 2-14): Three variables for amplitude sweep, raw measurement, and discriminated state
-2. **For loop** (lines 15-93): Sweeps amplitude from 0 to 100 mV in 50 steps
-3. **Loop body** contains:
+1. **The root object**: the format version, and the channels the program uses with the direction
+   each needs (``readout`` is played on and recorded from, so it is ``inout``)
+2. **Variable declarations**: the amplitude, the raw measurement and the discriminated state
+3. **The shot loop**, ``repeat`` with its counter ``shot``, around **the amplitude loop**, ``for``
+   over 50 values from 0 to 100 mV
+4. **The loop body**:
 
-   - **Play operation** (lines 19-29): Variable-amplitude square pulse on qubit channel
-   - **Measurement** (lines 30-50): Readout pulse and recording with integration
-   - **Discrimination** (lines 51-57): Threshold comparison to classify qubit state
-   - **Data storage** (lines 58-63): Store averaged results
-   - **Wait operation** (lines 64-70): Allow qubit to relax between measurements
+   - **Play operation**: the variable-amplitude square pulse on the qubit channel
+   - **Measurement**: ``measure`` writes a readout pulse and a record on the readout channel
+   - **Discrimination**: a threshold comparison classifying the qubit's state
+   - **Data storage**: the state averaged over the folded ``shot`` loop
+   - **Wait operation**: the qubit relaxing between measurements
 
-This JSON can be exported to control hardware or used for simulation and analysis.
+This JSON can be passed to a compiler for control hardware, or used for simulation and analysis.
 
 Pulse Sequence Visualization
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -2100,7 +2183,7 @@ Best Practices
 Complete Example
 ~~~~~~~~~~~~~~~~
 
-Here's a complete example combining both decorators for a multi-qubit experiment:
+Here's a complete example combining these building blocks for a multi-qubit experiment:
 
 .. code-block:: python
 

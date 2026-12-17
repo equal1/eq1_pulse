@@ -37,22 +37,23 @@ def example_raw_adc_trace_for_time_of_flight():
     print("Example 1: Raw ADC Trace for time_of_flight Calibration")
     print("=" * 70)
 
-    with build_program() as doc:
+    with build_program() as program:
         with repeat(500, var="shot"):
             # Averaging raw samples needs the readout carrier at the same phase on every shot, or
-            # the shots cancel out. The format has no operation for that reset yet: until it
-            # does, the target resets the carrier itself.
+            # the shots cancel out: restart the carriers of both channels at the top of each shot.
+            # Nothing is reset between shots unless the program says so.
+            reset_phase("readout_drive", "readout")
             play("readout_drive", square_pulse(duration="1us", amplitude="50mV"))
             # The result "adc" has one axis, "sample": the shot loop is folded into the mean.
             trace("readout", "adc", duration="1us", time_of_flight="0ns", mode="average", fold=["shot"])
             wait("readout_drive", duration="1us")  # let the resonator empty before the next shot
 
-    print(doc.model_dump_json(indent=2))
+    print(program.model_dump_json(indent=2))
     print()
     print("Find the edge in 'adc' offline: its sample coordinate is the time of flight,")
     print("which you then pass as time_of_flight= to record() and trace().")
     print()
-    return doc
+    return program
 
 
 def example_single_shot_trace_with_time_of_flight():
@@ -61,7 +62,7 @@ def example_single_shot_trace_with_time_of_flight():
     print("Example 2: A Single Raw Shot With time_of_flight")
     print("=" * 70)
 
-    with build_program() as doc:
+    with build_program() as program:
         with repeat(100, var="shot"):
             play("readout_drive", square_pulse(duration="1us", amplitude="50mV"))
             # mode="last" keeps the last shot rather than the mean: the noise is still in it.
@@ -75,9 +76,9 @@ def example_single_shot_trace_with_time_of_flight():
             )
             wait("readout_drive", duration="1us")
 
-    print(doc.model_dump_json(indent=2))
+    print(program.model_dump_json(indent=2))
     print()
-    return doc
+    return program
 
 
 def example_dc_compensation():

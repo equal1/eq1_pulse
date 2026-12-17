@@ -1,7 +1,7 @@
 """Check a :class:`~eq1_pulse.models.arguments.ProgramArguments` against the program it invokes.
 
-§0 of the parameter sweeps plan makes a promise the IR cannot keep on its own: a stored program
-invoked with *the wrong* ranges is still a valid program. Two failures matter enough to catch, and
+A stored program invoked with *the wrong* ranges is still a valid program: the IR cannot tell on
+its own. Two failures matter enough to catch, and
 neither is visible to a model validator, because an invocation is not part of the program being
 validated:
 
@@ -10,13 +10,13 @@ validated:
 * arguments that do not match the program's declared nesting -- a missing sweep, a group supplied
   with unequal lengths, a name that is not swept, or a level in the wrong place.
 
-:func:`check_arguments` walks a program's declarations and its loop nesting, derives the sweep
-structure plan §7 defines -- unconsumed sweeps in declaration order, then consumed sweeps in
+:func:`check_arguments` walks a program's declarations and its loop nesting, derives its sweep
+structure -- unconsumed sweeps in declaration order, then consumed sweeps in
 ``for_`` nesting order -- and reports every disagreement it finds rather than raising on the first.
 A user with three mistakes learns all three in one run.
 
 **Advisory, and in** :mod:`~eq1_pulse.utilities` **rather than** :mod:`~eq1_pulse.models`. The
-payload is data the IR owns (:class:`~eq1_pulse.models.arguments.ProgramArguments`, task T7), but
+payload is data the IR owns (:class:`~eq1_pulse.models.arguments.ProgramArguments`), but
 matching one against a particular program is analysis no field validator can perform -- it needs
 both the program and the arguments in scope at once. Nothing calls this automatically, and it
 imports nothing from :mod:`~eq1_pulse.builder`.
@@ -151,7 +151,7 @@ def _gather(sequence: OpSequence, found: _Declarations) -> None:
 
 
 def _program_structure(found: _Declarations) -> list[frozenset[str]]:
-    """Derive the program's sweep nesting per plan §7.
+    """Derive the program's sweep nesting.
 
     Unconsumed sweeps first, in declaration order and one level each (a group is one level); then
     the consumed sweeps, in ``for_`` nesting order.
@@ -446,11 +446,11 @@ def _limit_findings(name: str, spec: SweepSpec, value: SweepArgument) -> list[Fi
 def check_arguments(program: OpSequence, arguments: ProgramArguments) -> list[Finding]:
     """Check that *arguments* fit *program*, returning every disagreement found.
 
-    Runs the five checks of plan §16 -- name coverage, unit agreement, nesting agreement, group
+    Runs five checks -- name coverage, unit agreement, nesting agreement, group
     agreement, shape and limits -- and collects their findings rather than raising on the first. An
     empty list means the arguments fit.
 
-    Nesting is derived per plan §7: the program's sweep levels are its unconsumed sweeps in
+    Nesting is derived from the program: its sweep levels are its unconsumed sweeps in
     declaration order followed by its consumed sweeps in ``for_`` nesting order, and the payload's
     ``sweeps`` list is an assertion about that, checked position by position. A disagreement names
     both sides, which is how a stored invocation catches a program that has drifted since it was
@@ -459,7 +459,8 @@ def check_arguments(program: OpSequence, arguments: ProgramArguments) -> list[Fi
     Units are compared as strings and never converted: ``"mV"`` supplied for a ``"V"`` declaration
     is a finding. A value that states no unit is taken to be in the declared one.
 
-    :param program: The pulse program, as built by :func:`~eq1_pulse.builder.build_sequence`
+    :param program: The program's operations: a :class:`~eq1_pulse.models.PulseProgram`'s ``body``,
+        or a sequence built by :func:`~eq1_pulse.builder.build_sequence`
     :param arguments: The invocation payload to check against it
     :return: The findings, most-fundamental first (coverage, then units, nesting, groups, shape and
         limits); empty when the arguments fit

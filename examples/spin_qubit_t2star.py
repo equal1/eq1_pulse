@@ -31,6 +31,8 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 from eq1_pulse.builder import *
 from eq1_pulse.models.basic_types import LinSpace
 
+SHOTS = 1000  # shots averaged at each sweep point
+
 
 def example_basic_t2star():
     """Example 1: Basic T2* (Ramsey) measurement.
@@ -44,7 +46,7 @@ def example_basic_t2star():
     print("π/2 - wait(τ) - π/2 sequence to measure dephasing")
     print()
 
-    with build_sequence() as seq:
+    with build_program() as program:
         var_decl("raw_result", "complex", unit="mV")
         var_decl("qubit_state", "bool")
         # Declare tau variable with unit
@@ -53,56 +55,57 @@ def example_basic_t2star():
         # Sweep free evolution time from 0 to 10 μs in 100 steps
         delay_sweep = LinSpace(start=0.0, stop=10.0, num=100)
 
-        with for_("tau", delay_sweep):
-            # First π/2 pulse (superposition)
-            play(
-                "qubit",
-                square_pulse(
-                    duration="25ns",  # π/2 pulse duration
-                    amplitude="80mV",  # Calibrated amplitude
-                ),
-            )
+        with repeat(SHOTS, var="shot"):
+            with for_("tau", delay_sweep):
+                # First π/2 pulse (superposition)
+                play(
+                    "qubit",
+                    square_pulse(
+                        duration="25ns",  # π/2 pulse duration
+                        amplitude="80mV",  # Calibrated amplitude
+                    ),
+                )
 
-            # Free evolution time (variable)
-            wait("qubit", duration=var("tau"))  # tau in μs
+                # Free evolution time (variable)
+                wait("qubit", duration=var("tau"))  # tau in μs
 
-            # Second π/2 pulse (projection)
-            play(
-                "qubit",
-                square_pulse(
-                    duration="25ns",
-                    amplitude="80mV",
-                ),
-            )
+                # Second π/2 pulse (projection)
+                play(
+                    "qubit",
+                    square_pulse(
+                        duration="25ns",
+                        amplitude="80mV",
+                    ),
+                )
 
-            # Measurement via sensor (complex variable with demod)
-            measure(
-                "readout",
-                result_var="raw_result",
-                duration="1us",
-                amplitude="50mV",
-                integration=demod_integration(),
-            )
-            discriminate(
-                target="qubit_state",
-                source="raw_result",
-                threshold="0.5mV",
-            )
+                # Measurement via sensor (complex variable with demod)
+                measure(
+                    "readout",
+                    result_var="raw_result",
+                    duration="1us",
+                    amplitude="50mV",
+                    integration=demod_integration(),
+                )
+                discriminate(
+                    target="qubit_state",
+                    source="raw_result",
+                    threshold="0.5mV",
+                )
 
-            # Store result
-            store("ramsey", "qubit_state")  # one value per sweep point
+                # Store result
+                store("ramsey", "qubit_state", mode="average", fold=["shot"])  # population per point
 
-            # Wait for qubit to relax
-            wait("qubit", duration="20us")
+                # Wait for qubit to relax
+                wait("qubit", duration="20us")
 
-    print(f"Created sequence with {len(seq.items)} operations")
-    print(seq.model_dump_json(indent=2))
+    print(f"Created program with {len(program.body.items)} operations")
+    print(program.model_dump_json(indent=2))
     print()
     print("Expected result: Damped oscillation")
     print("T2*: Extract from exponential decay envelope")
     print("Detuning: Extract from oscillation frequency")
     print()
-    return seq
+    return program
 
 
 def example_t2star_with_detuning():
@@ -117,7 +120,7 @@ def example_t2star_with_detuning():
     print("Add detuning to observe oscillations more clearly")
     print()
 
-    with build_sequence() as seq:
+    with build_program() as program:
         var_decl("raw_result", "complex", unit="mV")
         var_decl("qubit_state", "bool")
         # Declare tau variable with unit
@@ -129,55 +132,56 @@ def example_t2star_with_detuning():
         # Sweep delay time
         delay_sweep = LinSpace(start=0.0, stop=5.0, num=150)
 
-        with for_("tau", delay_sweep):
-            # Apply detuning
-            shift_frequency("qubit", detuning)
+        with repeat(SHOTS, var="shot"):
+            with for_("tau", delay_sweep):
+                # Apply detuning
+                shift_frequency("qubit", detuning)
 
-            # π/2 pulse
-            play(
-                "qubit",
-                square_pulse(duration="25ns", amplitude="80mV"),
-            )
+                # π/2 pulse
+                play(
+                    "qubit",
+                    square_pulse(duration="25ns", amplitude="80mV"),
+                )
 
-            # Free evolution
-            wait("qubit", duration=var("tau"))  # tau in μs
+                # Free evolution
+                wait("qubit", duration=var("tau"))  # tau in μs
 
-            # π/2 pulse
-            play(
-                "qubit",
-                square_pulse(duration="25ns", amplitude="80mV"),
-            )
+                # π/2 pulse
+                play(
+                    "qubit",
+                    square_pulse(duration="25ns", amplitude="80mV"),
+                )
 
-            # Reset frequency
-            shift_frequency("qubit", "-5MHz")
+                # Reset frequency
+                shift_frequency("qubit", "-5MHz")
 
-            # Measure via sensor (complex variable with demod)
-            measure(
-                "readout",
-                result_var="raw_result",
-                duration="1us",
-                amplitude="50mV",
-                integration=demod_integration(),
-            )
-            discriminate(
-                target="qubit_state",
-                source="raw_result",
-                threshold="0.5mV",
-            )
+                # Measure via sensor (complex variable with demod)
+                measure(
+                    "readout",
+                    result_var="raw_result",
+                    duration="1us",
+                    amplitude="50mV",
+                    integration=demod_integration(),
+                )
+                discriminate(
+                    target="qubit_state",
+                    source="raw_result",
+                    threshold="0.5mV",
+                )
 
-            # Store
-            store("ramsey_detuned", "qubit_state")  # one value per sweep point
+                # Store
+                store("ramsey_detuned", "qubit_state", mode="average", fold=["shot"])  # population per point
 
-            # Wait
-            wait("qubit", duration="20us")
+                # Wait
+                wait("qubit", duration="20us")
 
-    print(f"Created sequence with {len(seq.items)} operations")
-    print(seq.model_dump_json(indent=2))
+    print(f"Created program with {len(program.body.items)} operations")
+    print(program.model_dump_json(indent=2))
     print()
     print("Expected result: Oscillating signal with exponential decay")
     print("Oscillation frequency = detuning frequency")
     print()
-    return seq
+    return program
 
 
 def example_t2star_echo():
@@ -192,7 +196,7 @@ def example_t2star_echo():
     print("π/2 - τ/2 - π - τ/2 - π/2 to refocus slow noise")
     print()
 
-    with build_sequence() as seq:
+    with build_program() as program:
         var_decl("raw_result", "complex", unit="mV")
         var_decl("qubit_state", "bool")
         # Declare tau variable with unit
@@ -201,111 +205,29 @@ def example_t2star_echo():
         # Sweep total evolution time
         delay_sweep = LinSpace(start=0.0, stop=20.0, num=100)
 
-        with for_("tau", delay_sweep):
-            # First π/2 pulse
-            play(
-                "qubit",
-                square_pulse(duration="25ns", amplitude="80mV"),
-            )
-
-            # Wait τ/2
-            # Note: Would need tau/2 calculation in real implementation
-            wait("qubit", duration=var("tau"))  # tau/2 in μs
-
-            # π pulse (refocusing)
-            play(
-                "qubit",
-                square_pulse(
-                    duration="50ns",  # Twice the π/2 duration
-                    amplitude="80mV",
-                ),
-            )
-
-            # Wait τ/2
-            wait("qubit", duration=var("tau"))  # tau/2 in μs
-
-            # Final π/2 pulse
-            play(
-                "qubit",
-                square_pulse(duration="25ns", amplitude="80mV"),
-            )
-
-            # Measure via sensor (complex variable with demod)
-            measure(
-                "readout",
-                result_var="raw_result",
-                duration="1us",
-                amplitude="50mV",
-                integration=demod_integration(),
-            )
-            discriminate(
-                target="qubit_state",
-                source="raw_result",
-                threshold="0.5mV",
-            )
-
-            # Store
-            store("echo", "qubit_state")  # one value per sweep point
-
-            # Wait
-            wait("qubit", duration="30us")
-
-    print(f"Created sequence with {len(seq.items)} operations")
-    print(seq.model_dump_json(indent=2))
-    print()
-    print("Expected result: Slower decay than T2* (T2 > T2*)")
-    print("T2: Intrinsic decoherence time without low-frequency noise")
-    print()
-    return seq
-
-
-def example_cpmg_sequence():
-    """Example 4: CPMG (Carr-Purcell-Meiboom-Gill) for enhanced T2.
-
-    Multiple π pulses to further suppress noise and measure T2.
-    Sequence: π/2 - [τ/2 - π - τ/2]_n - π/2
-    """
-    print("=" * 70)
-    print("Example 4: CPMG Sequence (Dynamical Decoupling)")
-    print("=" * 70)
-    print("Multiple refocusing pulses for noise suppression")
-    print()
-
-    with build_sequence() as seq:
-        var_decl("raw_result", "complex", unit="mV")
-        var_decl("qubit_state", "bool")
-        # Declare tau variable with unit
-        var_decl("tau", "float", unit="us")
-
-        # Number of refocusing pulses
-        n_pulses = [1, 2, 4, 8, 16]
-        var_decl("n", "int")
-
-        # Sweep evolution time
-        delay_sweep = LinSpace(start=0.0, stop=50.0, num=50)
-
-        with for_("n", n_pulses):
+        with repeat(SHOTS, var="shot"):
             with for_("tau", delay_sweep):
-                # Initial π/2 pulse
+                # First π/2 pulse
                 play(
                     "qubit",
                     square_pulse(duration="25ns", amplitude="80mV"),
                 )
 
-                # Apply n refocusing pulses
-                # Note: In real implementation, would repeat based on n
-                with repeat(16, var="pulse"):  # Max number
-                    # Wait τ/(2n)
-                    wait("qubit", duration="100ns")  # Simplified
+                # Wait τ/2
+                # Note: Would need tau/2 calculation in real implementation
+                wait("qubit", duration=var("tau"))  # tau/2 in μs
 
-                    # π pulse
-                    play(
-                        "qubit",
-                        square_pulse(duration="50ns", amplitude="80mV"),
-                    )
+                # π pulse (refocusing)
+                play(
+                    "qubit",
+                    square_pulse(
+                        duration="50ns",  # Twice the π/2 duration
+                        amplitude="80mV",
+                    ),
+                )
 
-                    # Wait τ/(2n)
-                    wait("qubit", duration="100ns")
+                # Wait τ/2
+                wait("qubit", duration=var("tau"))  # tau/2 in μs
 
                 # Final π/2 pulse
                 play(
@@ -328,50 +250,132 @@ def example_cpmg_sequence():
                 )
 
                 # Store
-                store("cpmg", "qubit_state")  # one value per sweep point
+                store("echo", "qubit_state", mode="average", fold=["shot"])  # population per point
 
                 # Wait
-                wait("qubit", duration="50us")
+                wait("qubit", duration="30us")
 
-    print(f"Created sequence with {len(seq.items)} operations")
-    print(seq.model_dump_json(indent=2))
+    print(f"Created program with {len(program.body.items)} operations")
+    print(program.model_dump_json(indent=2))
+    print()
+    print("Expected result: Slower decay than T2* (T2 > T2*)")
+    print("T2: Intrinsic decoherence time without low-frequency noise")
+    print()
+    return program
+
+
+def example_cpmg_sequence():
+    """Example 4: CPMG (Carr-Purcell-Meiboom-Gill) for enhanced T2.
+
+    Multiple π pulses to further suppress noise and measure T2.
+    Sequence: π/2 - [τ/2 - π - τ/2]_n - π/2
+    """
+    print("=" * 70)
+    print("Example 4: CPMG Sequence (Dynamical Decoupling)")
+    print("=" * 70)
+    print("Multiple refocusing pulses for noise suppression")
+    print()
+
+    with build_program() as program:
+        var_decl("raw_result", "complex", unit="mV")
+        var_decl("qubit_state", "bool")
+        # Declare tau variable with unit
+        var_decl("tau", "float", unit="us")
+
+        # Number of refocusing pulses
+        n_pulses = [1, 2, 4, 8, 16]
+        var_decl("n", "int")
+
+        # Sweep evolution time
+        delay_sweep = LinSpace(start=0.0, stop=50.0, num=50)
+
+        with repeat(SHOTS, var="shot"):
+            with for_("n", n_pulses):
+                with for_("tau", delay_sweep):
+                    # Initial π/2 pulse
+                    play(
+                        "qubit",
+                        square_pulse(duration="25ns", amplitude="80mV"),
+                    )
+
+                    # Apply n refocusing pulses
+                    # Note: In real implementation, would repeat based on n
+                    with repeat(16, var="pulse"):  # Max number
+                        # Wait τ/(2n)
+                        wait("qubit", duration="100ns")  # Simplified
+
+                        # π pulse
+                        play(
+                            "qubit",
+                            square_pulse(duration="50ns", amplitude="80mV"),
+                        )
+
+                        # Wait τ/(2n)
+                        wait("qubit", duration="100ns")
+
+                    # Final π/2 pulse
+                    play(
+                        "qubit",
+                        square_pulse(duration="25ns", amplitude="80mV"),
+                    )
+
+                    # Measure via sensor (complex variable with demod)
+                    measure(
+                        "readout",
+                        result_var="raw_result",
+                        duration="1us",
+                        amplitude="50mV",
+                        integration=demod_integration(),
+                    )
+                    discriminate(
+                        target="qubit_state",
+                        source="raw_result",
+                        threshold="0.5mV",
+                    )
+
+                    # Store
+                    store("cpmg", "qubit_state", mode="average", fold=["shot"])  # population per point
+
+                    # Wait
+                    wait("qubit", duration="50us")
+
+    print(f"Created program with {len(program.body.items)} operations")
+    print(program.model_dump_json(indent=2))
     print()
     print("Expected result: Extended coherence time with more pulses")
     print("Useful for identifying noise spectrum")
     print()
-    return seq
+    return program
 
 
 def example_t2star_vs_magnetic_field():
     """Example 5: T2* as a function of magnetic field.
 
-    Sweep both delay time and magnetic field to map out
-    the dephasing landscape and find optimal operating points.
+    The magnet is set outside the program, between runs: a program describes one run, and looping
+    over runs is the caller's job. Each run is a Ramsey measurement at one field, with the qubit's
+    Larmor frequency at that field given as a parameter. Running it once per field maps out the
+    dephasing landscape and finds the best operating points.
     """
     print("=" * 70)
     print("Example 5: T2* vs Magnetic Field")
     print("=" * 70)
-    print("2D map to find optimal operating point (sweet spot)")
+    print("One run per field value, to find the optimal operating point (sweet spot)")
     print()
 
-    with build_sequence() as seq:
+    with build_program() as program:
         var_decl("raw_result", "complex", unit="mV")
         var_decl("qubit_state", "bool")
-        # Declare variables with units
-        var_decl("field", "float", unit="mT")
+        # The Larmor frequency at the field the caller has set, bound for each run
+        param_decl("f_larmor", "float", unit="GHz")
         var_decl("tau", "float", unit="us")
-
-        # Magnetic field sweep (arbitrary units or field values)
-        field_sweep = LinSpace(start=-10.0, stop=10.0, num=20)
 
         # Delay sweep
         delay_sweep = LinSpace(start=0.0, stop=10.0, num=80)
 
-        with for_("field", field_sweep):
-            # Set magnetic field via some control channel
-            # (implementation-specific)
-            set_frequency("qubit", var("field"))  # Proxy for B-field
+        # Drive at the Larmor frequency for this run's field
+        set_frequency("qubit", var("f_larmor"))
 
+        with repeat(SHOTS, var="shot"):
             with for_("tau", delay_sweep):
                 # Ramsey sequence
                 # π/2 pulse
@@ -404,18 +408,18 @@ def example_t2star_vs_magnetic_field():
                 )
 
                 # Store
-                store("t2_vs_field", "qubit_state")  # one value per sweep point
+                store("ramsey", "qubit_state", mode="average", fold=["shot"])  # population per point
 
                 # Wait
                 wait("qubit", duration="20us")
 
-    print(f"Created sequence with {len(seq.items)} operations")
-    print(seq.model_dump_json(indent=2))
+    print(f"Created program with {len(program.body.items)} operations")
+    print(program.model_dump_json(indent=2))
     print()
-    print("Expected result: 2D map showing T2* variation with field")
-    print("Sweet spots: Local maxima in T2* where noise is minimized")
+    print("Run it once per field B, binding f_larmor to about 28 MHz/mT x B (g = 2)")
+    print("Expected result: T2* at each field; sweet spots where it peaks")
     print()
-    return seq
+    return program
 
 
 def example_phase_tomography():
@@ -430,7 +434,7 @@ def example_phase_tomography():
     print("Measure qubit state in different bases")
     print()
 
-    with build_sequence() as seq:
+    with build_program() as program:
         var_decl("raw_result", "complex", unit="mV")
         var_decl("qubit_state", "bool")
         # Declare variables with units
@@ -443,56 +447,57 @@ def example_phase_tomography():
         # Phase sweep for tomography
         phase_sweep = LinSpace(start=0.0, stop=360.0, num=8)
 
-        with for_("tau", delay_sweep):
-            with for_("phi", phase_sweep):
-                # First π/2 pulse
-                play(
-                    "qubit",
-                    square_pulse(duration="25ns", amplitude="80mV"),
-                )
+        with repeat(SHOTS, var="shot"):
+            with for_("tau", delay_sweep):
+                with for_("phi", phase_sweep):
+                    # First π/2 pulse
+                    play(
+                        "qubit",
+                        square_pulse(duration="25ns", amplitude="80mV"),
+                    )
 
-                # Free evolution
-                wait("qubit", duration=var("tau"))  # tau in μs
+                    # Free evolution
+                    wait("qubit", duration=var("tau"))  # tau in μs
 
-                # Set phase for second pulse
-                set_phase("qubit", var("phi"))  # phi in degrees
+                    # Set phase for second pulse
+                    set_phase("qubit", var("phi"))  # phi in degrees
 
-                # Second π/2 pulse with phase
-                play(
-                    "qubit",
-                    square_pulse(duration="25ns", amplitude="80mV"),
-                )
+                    # Second π/2 pulse with phase
+                    play(
+                        "qubit",
+                        square_pulse(duration="25ns", amplitude="80mV"),
+                    )
 
-                # Reset phase
-                set_phase("qubit", "0deg")
+                    # Reset phase
+                    set_phase("qubit", "0deg")
 
-                # Measure via sensor (complex variable with demod)
-                measure(
-                    "readout",
-                    result_var="raw_result",
-                    duration="1us",
-                    amplitude="50mV",
-                    integration=demod_integration(),
-                )
-                discriminate(
-                    target="qubit_state",
-                    source="raw_result",
-                    threshold="0.5mV",
-                )
+                    # Measure via sensor (complex variable with demod)
+                    measure(
+                        "readout",
+                        result_var="raw_result",
+                        duration="1us",
+                        amplitude="50mV",
+                        integration=demod_integration(),
+                    )
+                    discriminate(
+                        target="qubit_state",
+                        source="raw_result",
+                        threshold="0.5mV",
+                    )
 
-                # Store
-                store("tomography", "qubit_state")  # one value per sweep point
+                    # Store
+                    store("tomography", "qubit_state", mode="average", fold=["shot"])  # population per point
 
-                # Wait
-                wait("qubit", duration="20us")
+                    # Wait
+                    wait("qubit", duration="20us")
 
-    print(f"Created sequence with {len(seq.items)} operations")
-    print(seq.model_dump_json(indent=2))
+    print(f"Created program with {len(program.body.items)} operations")
+    print(program.model_dump_json(indent=2))
     print()
     print("Expected result: Complete qubit state evolution on Bloch sphere")
     print("Extract both amplitude and phase of coherences")
     print()
-    return seq
+    return program
 
 
 def main():

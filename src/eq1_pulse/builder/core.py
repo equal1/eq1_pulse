@@ -29,9 +29,9 @@ Examples
             measure("qubit", result_var="readout", duration="1us", amplitude="50mV",
                     integration=full_integration())
 
-        var_decl("i", "int", unit="MHz")
-        with for_("i", range(0, 100, 10)):
-            set_frequency("qubit", var("i"))
+        var_decl("f", "int", unit="MHz")
+        with for_("f", range(5100, 5200, 10)):  # absolute frequencies, 5.10 to 5.19 GHz
+            set_frequency("qubit", var("f"))
             play("qubit", square_pulse(duration="100ns", amplitude="50mV"))
 """
 
@@ -290,10 +290,10 @@ def build_program(
 
         from eq1_pulse.builder import *
 
-        with build_program() as doc:
+        with build_program() as program:
             play("q1_drive", square_pulse(duration="20ns", amplitude="100mV"))
 
-        doc.channels["q1_drive"].direction  # "out"
+        program.channels["q1_drive"].direction  # "out"
     """
     with build_sequence() as body:
         program = PulseProgram.model_construct(
@@ -619,9 +619,9 @@ def for_(
 
         # Single iteration in sequence context
         with build_sequence():
-            var_decl("i", "int", unit="MHz")
-            with for_("i", range(0, 100, 10)):
-                set_frequency("qubit", var("i"))
+            var_decl("f", "int", unit="MHz")
+            with for_("f", range(5100, 5200, 10)):  # absolute frequencies
+                set_frequency("qubit", var("f"))
 
         # Zipped iteration over multiple variables
         with build_sequence():
@@ -629,7 +629,7 @@ def for_(
             var_decl("amp", "float", unit="mV")
             with for_(
                 ["freq", "amp"],
-                [range(4000, 6000, 100), LinSpace(start=10, stop=100, num=100)], axis="freq_amp"
+                [range(4000, 6000, 100), LinSpace(start=10, stop=100, num=20)], axis="freq_amp"
             ):
                 set_frequency("qubit", var("freq"))
                 play("qubit", square_pulse(

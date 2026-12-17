@@ -7,17 +7,17 @@ Basic Usage Examples
 
 This page demonstrates basic usage of the eq1_pulse builder interface with simple, focused examples.
 
-Creating a Simple Sequence
----------------------------
+Creating a Simple Program
+-------------------------
 
-The most basic pulse sequence applies operations sequentially:
+The most basic pulse program applies operations sequentially:
 
 .. code-block:: python
 
     from eq1_pulse.builder import *
 
-    # Create a sequence context
-    with build_sequence() as seq:
+    # Build a program; its channels are filled in from the operations
+    with build_program() as program:
         # Play a square pulse on the drive channel
         play("drive", square_pulse(duration="10us", amplitude="100mV"))
 
@@ -28,8 +28,8 @@ The most basic pulse sequence applies operations sequentially:
             frequency="50MHz"
         ))
 
-    # The sequence is now built and available in 'seq'
-    print(seq.model_dump_json(indent=2))
+    # Store it: the program's JSON document
+    print(program.model_dump_json(indent=2))
 
 Pulse Sequence Diagram
 ~~~~~~~~~~~~~~~~~~~~~~~
@@ -46,39 +46,29 @@ JSON Output
 
 .. code-block:: json
 
-    [
-      {
-        "play": {
-          "channel": "drive",
-          "pulse": {
-            "pulse_type": "square",
-            "duration": {
-              "us": 10
-            },
-            "amplitude": {
-              "mV": 100
+    {
+      "eq1_pulse": "1.0",
+      "channels": {"drive": {"direction": "out"}, "readout": {"direction": "out"}},
+      "body": [
+        {
+          "play": {
+            "channel": "drive",
+            "pulse": {"pulse_type": "square", "duration": {"us": 10}, "amplitude": {"mV": 100}}
+          }
+        },
+        {
+          "play": {
+            "channel": "readout",
+            "pulse": {
+              "pulse_type": "sine",
+              "duration": {"us": 5},
+              "amplitude": {"mV": 50},
+              "frequency": {"MHz": 50}
             }
           }
         }
-      },
-      {
-        "play": {
-          "channel": "readout",
-          "pulse": {
-            "pulse_type": "sine",
-            "duration": {
-              "us": 5
-            },
-            "amplitude": {
-              "mV": 50
-            },
-            "frequency": {
-              "GHz": 5
-            }
-          }
-        }
-      }
-    ]
+      ]
+    }
 
 Synchronizing Channels with Barriers
 -------------------------------------
@@ -87,7 +77,7 @@ Use ``barrier()`` to synchronize multiple channels:
 
 .. code-block:: python
 
-    with build_sequence() as seq:
+    with build_program() as program:
         # First set of pulses (can execute in parallel)
         play("drive", square_pulse(duration="10us", amplitude="100mV"))
         play("readout", square_pulse(duration="5us", amplitude="50mV"))
@@ -114,73 +104,37 @@ JSON Output
 
 .. code-block:: json
 
-    [
-      {
-        "play": {
-          "channel": "drive",
-          "pulse": {
-            "pulse_type": "square",
-            "duration": {
-              "us": 10
-            },
-            "amplitude": {
-              "mV": 100
-            }
+    {
+      "eq1_pulse": "1.0",
+      "channels": {"drive": {"direction": "out"}, "readout": {"direction": "out"}},
+      "body": [
+        {
+          "play": {
+            "channel": "drive",
+            "pulse": {"pulse_type": "square", "duration": {"us": 10}, "amplitude": {"mV": 100}}
+          }
+        },
+        {
+          "play": {
+            "channel": "readout",
+            "pulse": {"pulse_type": "square", "duration": {"us": 5}, "amplitude": {"mV": 50}}
+          }
+        },
+        {"barrier": {"channels": ["drive", "readout"]}},
+        {
+          "play": {
+            "channel": "drive",
+            "pulse": {"pulse_type": "square", "duration": {"us": 20}, "amplitude": {"mV": 80}}
+          }
+        },
+        {
+          "play": {
+            "channel": "readout",
+            "pulse": {"pulse_type": "square", "duration": {"us": 20}, "amplitude": {"mV": 40}}
           }
         }
-      },
-      {
-        "play": {
-          "channel": "readout",
-          "pulse": {
-            "pulse_type": "square",
-            "duration": {
-              "us": 5
-            },
-            "amplitude": {
-              "mV": 50
-            }
-          }
-        }
-      },
-      {
-        "barrier": {
-          "channels": [
-            "drive",
-            "readout"
-          ]
-        }
-      },
-      {
-        "play": {
-          "channel": "drive",
-          "pulse": {
-            "pulse_type": "square",
-            "duration": {
-              "us": 20
-            },
-            "amplitude": {
-              "mV": 80
-            }
-          }
-        }
-      },
-      {
-        "play": {
-          "channel": "readout",
-          "pulse": {
-            "pulse_type": "square",
-            "duration": {
-              "us": 20
-            },
-            "amplitude": {
-              "mV": 40
-            }
-          }
-        }
-      }
-    ]
-
+      ]
+    }
 
 Using Repetition
 ----------------
@@ -189,7 +143,7 @@ Repeat a block of operations a fixed number of times:
 
 .. code-block:: python
 
-    with build_sequence() as seq:
+    with build_program() as program:
         # Repeat 10 times
         with repeat(10, var="shot"):
             play("qubit", square_pulse(duration="50ns", amplitude="100mV"))
@@ -202,39 +156,27 @@ JSON Output
 
 .. code-block:: json
 
-    [
-      {
-        "repeat": {
-          "count": 10,
-          "body": [
-            {
-              "play": {
-                "channel": "qubit",
-                "pulse": {
-                  "pulse_type": "square",
-                  "duration": {
-                    "ns": 50
-                  },
-                  "amplitude": {
-                    "mV": 100
-                  }
+    {
+      "eq1_pulse": "1.0",
+      "channels": {"qubit": {"direction": "out"}},
+      "body": [
+        {
+          "repeat": {
+            "count": 10,
+            "var": "shot",
+            "body": [
+              {
+                "play": {
+                  "channel": "qubit",
+                  "pulse": {"pulse_type": "square", "duration": {"ns": 50}, "amplitude": {"mV": 100}}
                 }
-              }
-            },
-            {
-              "wait": {
-                "channels": [
-                  "qubit"
-                ],
-                "duration": {
-                  "ns": 50
-                }
-              }
-            }
-          ]
+              },
+              {"wait": {"channels": ["qubit"], "duration": {"ns": 50}}}
+            ]
+          }
         }
-      }
-    ]
+      ]
+    }
 
 Iterating with ``for_`` Loops
 ------------------------------
@@ -243,7 +185,7 @@ Loop over a range of values:
 
 .. code-block:: python
 
-    with build_sequence() as seq:
+    with build_program() as program:
         # Declare loop variable
         var_decl("freq", "float", unit="MHz")
 
@@ -267,7 +209,7 @@ For precise linear sweeps, use ``LinSpace``:
 
     from eq1_pulse.models.basic_types import LinSpace
 
-    with build_sequence() as seq:
+    with build_program() as program:
         var_decl("amplitude", "float", unit="mV")
 
         # 50 evenly-spaced points from 0 to 100 mV
@@ -287,7 +229,7 @@ Perform a measurement and store the result:
 
 .. code-block:: python
 
-    with build_sequence() as seq:
+    with build_program() as program:
         # Declare variable to store result
         var_decl("result", "complex", unit="mV")
 
@@ -310,56 +252,33 @@ JSON Output
 
 .. code-block:: json
 
-    [
-      {
-        "var_decl": {
-          "dtype": "complex",
-          "unit": "mV",
-          "name": "result"
-        }
-      },
-      {
-        "play": {
-          "channel": "qubit",
-          "pulse": {
-            "pulse_type": "square",
-            "duration": {
-              "ns": 100
-            },
-            "amplitude": {
-              "mV": 50
-            }
+    {
+      "eq1_pulse": "1.0",
+      "channels": {"qubit": {"direction": "inout"}},
+      "body": [
+        {"var_decl": {"dtype": "complex", "unit": "mV", "name": "result"}},
+        {
+          "play": {
+            "channel": "qubit",
+            "pulse": {"pulse_type": "square", "duration": {"ns": 100}, "amplitude": {"mV": 50}}
+          }
+        },
+        {
+          "play": {
+            "channel": "qubit",
+            "pulse": {"pulse_type": "square", "duration": {"us": 1}, "amplitude": {"mV": 30}}
+          }
+        },
+        {
+          "record": {
+            "channel": "qubit",
+            "var": "result",
+            "duration": {"us": 1},
+            "integration": {"integration_type": "demod"}
           }
         }
-      },
-      {
-        "play": {
-          "channel": "qubit",
-          "pulse": {
-            "pulse_type": "square",
-            "duration": {
-              "us": 1
-            },
-            "amplitude": {
-              "mV": 30
-            }
-          }
-        }
-      },
-      {
-        "record": {
-          "channel": "qubit",
-          "var": "result",
-          "duration": {
-            "us": 1
-          },
-          "integration": {
-            "integration_type": "demod"
-          }
-        }
-      }
-    ]
-
+      ]
+    }
 
 Measurement with Discrimination
 --------------------------------
@@ -368,7 +287,7 @@ Measure and classify the result into a binary state:
 
 .. code-block:: python
 
-    with build_sequence() as seq:
+    with build_program() as program:
         # Declare variables
         var_decl("raw_result", "complex", unit="mV")
         var_decl("qubit_state", "bool")
@@ -401,22 +320,25 @@ Execute operations based on a measurement outcome:
 
 .. code-block:: python
 
-    with build_sequence() as seq:
+    with build_program() as program:
         var_decl("result", "complex", unit="mV")
 
-        # Measure
+        var_decl("excited", "bool")
+
+        # Measure, and discriminate the result to a bool
         measure("qubit", result_var="result", duration="1us", amplitude="50mV",
                 integration=demod_integration())
+        discriminate("excited", "result", threshold="0.5mV")
 
-        # Apply correction if result indicates excited state
-        with if_("result"):
+        # Apply correction if the qubit was found excited: a complex value is not a condition
+        with if_("excited"):
             play("qubit", square_pulse(duration="50ns", amplitude="100mV"))
 
 With else clause:
 
 .. code-block:: python
 
-    with build_sequence() as seq:
+    with build_program() as program:
         var_decl("raw", "complex", unit="mV")
         var_decl("state", "bool")
 
@@ -448,14 +370,16 @@ Store measurement results to a named stream:
 
 .. code-block:: python
 
-    with build_sequence() as seq:
+    from eq1_pulse.models.basic_types import LinSpace
+
+    with build_program() as program:
         var_decl("result", "complex", unit="mV")
         var_decl("i", "float", unit="mV")
 
         # Sweep and store
-        sweep = LinSpace(start=0.0, stop=100.0, num=50)
+        amps = LinSpace(start=0.0, stop=100.0, num=50)
 
-        with for_("i", sweep):
+        with for_("i", amps):
             play("qubit", square_pulse(duration="100ns", amplitude=var("i")))
             measure("qubit", result_var="result", duration="1us", amplitude="30mV",
                     integration=demod_integration())
@@ -474,49 +398,12 @@ how the folded loops are folded, and it is given only then:
 A ``repeat`` loop is named by its counter, ``repeat(1000, var="shot")``, so that it can be folded or
 kept as an axis of single-shot results.
 
-Using Schedules
----------------
+Explicitly Timed Schedules
+--------------------------
 
-For explicit timing control, schedules provide reference-point positioning instead of
-implicit sequential ordering. Schedules are an unused, experimental API pending removal —
-see :mod:`eq1_pulse.builder.experimental`. New code should express timing with sequences.
-
-.. code-block:: python
-
-    from eq1_pulse.builder import experimental
-
-    with experimental.build_schedule() as sched:
-        # First operation (starts at default time)
-        op1 = experimental.play("qubit", square_pulse(duration="100ns", amplitude="50mV"))
-
-        # Second operation starts 500ns after first one ends
-        op2 = experimental.play(
-            "qubit",
-            square_pulse(duration="100ns", amplitude="30mV"),
-            ref_op=op1,
-            ref_pt="end",
-            rel_time="500ns"
-        )
-
-        # Readout starts when second pulse starts
-        experimental.play(
-            "readout",
-            square_pulse(duration="1us", amplitude="20mV"),
-            ref_op=op2,
-            ref_pt="start",
-            ref_pt_new="start",
-            rel_time="0ns"
-        )
-
-Schedule Diagram
-~~~~~~~~~~~~~~~~
-
-.. plot::
-   :align: center
-   :caption: Schedule showing ref_op timing relationships between operations.
-
-   from experimental.schedule_refop_diagram import create_schedule_refop_diagram
-   create_schedule_refop_diagram()
+Programs express timing with sequences: each operation follows the previous one on its channel, and
+``barrier()`` lines channels up. An explicitly timed **schedule** builder also exists, but it is an
+unused, experimental API pending removal: see :doc:`/experimental/schedule`.
 
 Working with Different Pulse Shapes
 ------------------------------------
@@ -546,8 +433,7 @@ For pulse shapes not defined internally (e.g., Gaussian envelopes or DRAG pulses
         duration="200ns",
         amplitude="50mV",
         params={
-            "sigma": "40ns",      # Width parameter
-            "frequency": "5.2GHz",
+            "sigma": {"ns": 40},  # Width parameter: a time, written as one
         },
     )
 
@@ -559,9 +445,8 @@ For pulse shapes not defined internally (e.g., Gaussian envelopes or DRAG pulses
         duration="200ns",
         amplitude="50mV",
         params={
-            "sigma": "40ns",
+            "sigma": {"ns": 40},
             "beta": 0.5,          # DRAG parameter
-            "frequency": "5.2GHz",
         },
     )
 
@@ -569,36 +454,46 @@ For pulse shapes not defined internally (e.g., Gaussian envelopes or DRAG pulses
 
    The ``external_pulse()`` function references external pulse generation code. The function names (e.g., ``"pulse_library.gaussian"``) are illustrative examples. Actual implementations depend on your target platform.
 
+   The function gives the envelope, which is played over the channel's carrier: the carrier's
+   frequency comes from ``set_frequency``, not from the pulse's parameters. A parameter is passed as
+   written, so a time is written as one, ``{"ns": 40}``; ``"40ns"`` would be a string.
+
 Setting Phase and Frequency
 ----------------------------
 
-Absolute Settings
-~~~~~~~~~~~~~~~~~
+Each channel has a frame: a carrier at the frame's frequency, which keeps running, and a phase
+offset over it. A frame change takes effect at the next play or record on the frame.
+
+Setting
+~~~~~~~
 
 .. code-block:: python
 
-    with build_sequence() as seq:
-        # Set absolute frequency
+    with build_program() as program:
+        # Set the carrier's frequency: an absolute frequency, such as the qubit's
         set_frequency("qubit", frequency="5.2GHz")
 
-        # Set absolute phase
+        # Set the phase offset over the running carrier (not the carrier's total phase)
         set_phase("qubit", phase="90deg")
 
         play("qubit", pulse)
 
-Relative Shifts
-~~~~~~~~~~~~~~~
+Shifting
+~~~~~~~~
 
 .. code-block:: python
 
-    with build_sequence() as seq:
-        # Shift frequency by offset
+    with build_program() as program:
+        # Shift the frequency by a difference
         shift_frequency("qubit", "100MHz")
 
-        # Shift phase by offset
+        # Add to the phase offset
         shift_phase("qubit", "45deg")
 
         play("qubit", pulse)
+
+To restart the carriers themselves, so that several channels are in phase with each other, use
+``reset_phase("qubit", "readout")``; with no channels it restarts every channel the program uses.
 
 Complete Example: Simple Experiment
 ------------------------------------
@@ -611,7 +506,7 @@ Here's a complete example combining multiple concepts:
     from eq1_pulse.models.basic_types import LinSpace
 
     # Build a frequency sweep experiment
-    with build_sequence() as seq:
+    with build_program() as program:
         # Declare variables
         var_decl("freq", "float", unit="GHz")
         var_decl("result", "complex", unit="mV")
@@ -651,8 +546,8 @@ Here's a complete example combining multiple concepts:
                 # Wait for qubit to relax
                 wait("qubit", duration="10us")
 
-    # Export the sequence
-    json_output = seq.model_dump_json(indent=2)
+    # Store it: the program's JSON document
+    json_output = program.model_dump_json(indent=2)
     print(json_output)
 
 This creates a complete spectroscopy experiment that:

@@ -25,7 +25,7 @@ Basic Usage
 
 Simple examples demonstrating core concepts:
 
-* Creating sequences and schedules
+* Creating programs and sequences
 * Playing pulses
 * Using control flow (loops, conditionals)
 * Performing measurements
@@ -38,7 +38,7 @@ Builder Interface Examples
 Complete examples of builder patterns and features:
 
 **Core Builder Examples** (:doc:`builder_examples`)
-    Sequences, schedules, control flow, measurements, and complex programs.
+    Programs and sequences, control flow, measurements, and a complete program.
 
 **Sub-Sequence Examples** (:doc:`sub_sequence_examples`)
     Modular composition with implicit timing using sub-sequences.
@@ -83,9 +83,9 @@ All example scripts are located in the ``examples/`` directory of the repository
 
 Each script will:
 
-1. Build pulse sequences using the builder interface
+1. Build pulse programs using the builder interface
 2. Print progress and descriptions
-3. Output JSON representations of the sequences
+3. Output the programs' JSON documents
 4. Display expected experimental results
 
 Example Output
@@ -100,31 +100,35 @@ When you run an example, you'll see output like:
     ======================================================================
     Sweep drive amplitude to calibrate π pulse
 
-    Created sequence with 1 operations
-    [
-      {
-        "for": {
-          "var": "amp",
-          ...
-        }
-      }
-    ]
+    Created program with 4 operations
+    {
+      "eq1_pulse": "1.0",
+      "channels": {
+        ...
+      },
+      "body": [
+        ...
+      ]
+    }
 
 
 Understanding the JSON Output
 ------------------------------
 
-The JSON output represents the complete pulse sequence in a portable format. Key sections:
+The JSON output is the program's JSON document, its portable form. Key sections:
 
-**Sequence Structure**:
+**Program Structure**:
 
 .. code-block:: json
 
-    [
-      /* ... */
-    ]
+    {
+      "eq1_pulse": "1.0",
+      "channels": {"qubit": {"direction": "out"}, "readout": {"direction": "inout"}},
+      "body": [ /* ... */ ]
+    }
 
-A sequence contains an ordered list of operations.
+A program names the format version and the channels it uses, each with the direction it needs, and
+holds an ordered list of operations.
 
 **Control Flow**:
 
@@ -204,11 +208,12 @@ Extend sequences with additional measurements:
 
 .. code-block:: python
 
-    # Add intermediate measurement
+    # Add intermediate measurement, and discriminate it to a bool
     measure("qubit", result_var="mid_result", ...)
+    discriminate("mid_state", "mid_result", threshold="0.5mV")
 
-    # Conditional on result
-    with if_("mid_result"):
+    # Conditional on the discriminated result: a complex value is not a condition
+    with if_("mid_state"):
         play("qubit", correction_pulse)
 
 Next Steps

@@ -2,14 +2,14 @@ Migrating from 0.x to 1.0
 =========================
 
 1.0 changes the builder API and the wire format. This page lists each change that breaks a 0.x
-program or document, and what to write instead. The :doc:`builder_guide` covers each feature in
+program or its JSON, and what to write instead. The :doc:`builder_guide` covers each feature in
 full.
 
 Programs
 --------
 
-A 1.0 document has a root object: the format version, the channels it uses, and the body. In 0.x,
-a sequence's operations were written out as they were.
+A 1.0 program's JSON document has a root object: the format version, the channels the program uses,
+and the body. In 0.x, a sequence's operations were written out as they were.
 
 .. code-block:: text
 
@@ -23,13 +23,13 @@ the operations that use it, and checks the whole program when the block closes:
 
     from eq1_pulse.builder import *
 
-    with build_program() as doc:
+    with build_program() as program:
         play("q1_drive", square_pulse(duration="20ns", amplitude="100mV"))
 
-    wire = doc.model_dump(mode="json")
+    wire = program.model_dump(mode="json")
 
-:func:`~eq1_pulse.builder.build_sequence` still builds a bare sequence, but only a document is
-checked as a whole program.
+:func:`~eq1_pulse.builder.build_sequence` still builds a bare sequence, but only a
+:class:`~eq1_pulse.models.PulseProgram` is checked as a whole program.
 
 Loops
 -----
@@ -138,7 +138,7 @@ what they mean, and two meanings may differ from what a 0.x program assumed:
 * **A sine pulse's frequency is relative to the carrier.** ``sine_pulse`` is a complex envelope,
   ``A·exp(i·2π·((f₁ − f₀)/(2T)·t + f₀)·t)``, played on top of the frame's carrier: its
   ``frequency`` and ``to_frequency`` are sidebands, at most half the target's sample rate either way.
-  A 0.x document that gave a carrier frequency there (``"5GHz"``) needs the sideband instead, with
+  A 0.x program that gave a carrier frequency there (``"5GHz"``) needs the sideband instead, with
   the carrier set by ``set_frequency``.
 * **``set_frequency`` takes an absolute frequency**, such as a qubit's; the compiler subtracts the
   local oscillator. A 0.x program that gave an intermediate frequency needs the absolute one.
@@ -151,7 +151,7 @@ names, every declared channel when it names none, at one instant.
 Durations
 ---------
 
-Nothing to migrate in a document. A document may now say ``"durations": "exact"`` to have a
+Nothing to migrate in a program. A program may now say ``"durations": "exact"`` to have a
 compiler refuse a duration off its target's grid instead of rounding it, and a duration may be
 written in ``ps``.
 
@@ -185,8 +185,10 @@ store mode ``"trace"``         removed: ``trace`` writes ``"key"`` directly
 ``set_frequency``              an absolute frequency, not one relative to the oscillator
 =============================  ==========================================================
 
-New in 1.0, nothing to migrate: ``while``, ``break`` and ``continue``; strict blocks; ramps on
-``step_pulse``; ``unrolled`` loops; ``time_of_flight`` on ``record``, ``measure`` and ``trace``;
-``real``, ``imag`` and ``conj``; ``discriminate`` over a linear combination of records;
-``switch``; ``reset_phase``; ``"durations"``; the ``ps`` unit; dimension checks on expressions;
-the pulse-function registry (``eq1_pulse.pulse_functions``).
+New in 1.0, nothing to migrate: ``elif``; ``while``, ``break`` and ``continue``; ``switch``;
+strict blocks; unrolled loops, as ``for_(..., unroll=True)`` or the builder's ``unrolled()``;
+``for_(..., order="zigzag")``; ramps on ``step_pulse``; ``time_of_flight`` on ``record``,
+``measure`` and ``trace``; ``real``, ``imag`` and ``conj``; ``discriminate`` over a linear
+combination of records; ``reset_phase``; a ``duration`` on ``set_frequency`` and
+``shift_frequency``; ``"durations"``; the ``ps`` unit; dimension checks on expressions; the
+pulse-function registry (``eq1_pulse.pulse_functions``).

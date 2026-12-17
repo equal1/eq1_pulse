@@ -2201,7 +2201,7 @@
       },
       "ProgramArguments": {
         "additionalProperties": false,
-        "description": "What a caller supplies to invoke a stored program.\n\n``parameters`` is a scalar per declared parameter; ``sweeps`` is a list of nesting levels,\noutermost first, in which a one-entry level supplies a single sweep and a multi-entry level\nsupplies a group. The two are separate fields on purpose (see the module docstring).\n\nOnly the payload's own shape is validated here: every level is non-empty and no sweep name is\nsupplied in two levels. Matching a payload against a particular program -- name coverage, unit\nagreement, nesting agreement -- is ``check_arguments()`` in :mod:`~.utilities`, which is where\na program is in scope (plan §16, §9 Q16).",
+        "description": "What a caller supplies to invoke a stored program.\n\n``parameters`` is a scalar per declared parameter; ``sweeps`` is a list of nesting levels,\noutermost first, in which a one-entry level supplies a single sweep and a multi-entry level\nsupplies a group. The two are separate fields on purpose (see the module docstring).\n\nOnly the payload's own shape is validated here: every level is non-empty and no sweep name is\nsupplied in two levels. Matching a payload against a particular program -- name coverage, unit\nagreement, nesting agreement -- is ``check_arguments()`` in :mod:`~.utilities`, which is where\na program is in scope.",
         "properties": {
           "parameters": {
             "additionalProperties": {

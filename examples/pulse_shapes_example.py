@@ -48,7 +48,7 @@ def example_gaussian_pulse():
                 "pulses.gaussian",
                 duration="50ns",
                 amplitude="100mV",
-                params={"sigma": "10"},  # Width parameter
+                params={"sigma": {"ns": 10}},  # Gaussian width
             ),
         )
 
@@ -86,8 +86,8 @@ def example_drag_pulse():
                 amplitude="120mV",
                 params={
                     "beta": 0.5,  # DRAG coefficient
-                    "sigma": "10ns",  # Gaussian width
-                    "delta": "200MHz",  # Anharmonicity
+                    "sigma": {"ns": 10},  # Gaussian width
+                    "delta": {"MHz": 200},  # Anharmonicity
                 },
             ),
         )
@@ -197,7 +197,7 @@ def example_shaped_readout():
         # π pulse
         play(
             "qubit",
-            external_pulse("pulses.gaussian", duration="50ns", amplitude="100mV", params={"sigma": "10ns"}),
+            external_pulse("pulses.gaussian", duration="50ns", amplitude="100mV", params={"sigma": {"ns": 10}}),
         )
 
         # Shaped readout pulse
@@ -208,7 +208,7 @@ def example_shaped_readout():
                 "pulses.exp_rise",
                 duration="2us",
                 amplitude="50mV",
-                params={"tau": "200ns"},  # Cavity time constant
+                params={"tau": {"ns": 200}},  # Cavity time constant
             ),
         )
 
@@ -241,21 +241,21 @@ def example_composite_pulse():
         set_phase("qubit", "0deg")
         play(
             "qubit",
-            external_pulse("pulses.gaussian", duration="50ns", amplitude="100mV", params={"sigma": "10ns"}),
+            external_pulse("pulses.gaussian", duration="50ns", amplitude="100mV", params={"sigma": {"ns": 10}}),
         )
 
         # Second pulse: X(3φ) with 3x longer duration
         set_phase("qubit", "180deg")
         play(
             "qubit",
-            external_pulse("pulses.gaussian", duration="150ns", amplitude="100mV", params={"sigma": "30ns"}),
+            external_pulse("pulses.gaussian", duration="150ns", amplitude="100mV", params={"sigma": {"ns": 30}}),
         )
 
         # Third pulse: X(φ)
         set_phase("qubit", "0deg")
         play(
             "qubit",
-            external_pulse("pulses.gaussian", duration="50ns", amplitude="100mV", params={"sigma": "10ns"}),
+            external_pulse("pulses.gaussian", duration="50ns", amplitude="100mV", params={"sigma": {"ns": 10}}),
         )
 
         # Reset phase

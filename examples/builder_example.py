@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Example demonstrating the builder interface for pulse sequences and schedules.
+"""Example demonstrating the builder interface for pulse programs.
 
 This script shows how to use the builder API to create pulse programs with:
 - Simple sequences
-- Schedules with relative positioning
 - Control flow (loops, conditionals)
 - Measurement operations
 
@@ -24,7 +23,6 @@ from eq1_pulse.models import LinSpace
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
 from eq1_pulse.builder import *
-from eq1_pulse.builder import experimental
 
 
 def example_simple_sequence():
@@ -36,7 +34,7 @@ def example_simple_sequence():
     with build_sequence() as seq:
         # Play pulses on different channels
         play("drive", square_pulse(duration="10us", amplitude="100mV"))
-        play("readout", sine_pulse(duration="5us", amplitude="50mV", frequency="5GHz"))
+        play("readout", sine_pulse(duration="5us", amplitude="50mV", frequency="50MHz"))
 
         # Barrier synchronizes channels - both must reach this point before continuing
         barrier("drive", "readout")
@@ -51,39 +49,10 @@ def example_simple_sequence():
     return seq
 
 
-def example_schedule_with_positioning():
-    """Example 2: Creating a schedule with relative positioning."""
-    print("=" * 70)
-    print("Example 2: Schedule with Relative Positioning")
-    print("=" * 70)
-
-    with experimental.build_schedule() as sched:
-        # First operation starts at default time
-        op1 = experimental.play("qubit", square_pulse(duration="10us", amplitude="100mV"), op_name="drive_pulse")
-
-        # Second operation starts 5us after the first one ends
-        op2 = experimental.play(
-            "qubit",
-            square_pulse(duration="10us", amplitude="50mV"),
-            ref_op=op1,
-            ref_pt="end",
-            rel_time="5us",
-            op_name="second_pulse",
-        )
-
-        # Readout happens at the same time as second pulse
-        experimental.wait("readout", duration="10us", ref_op=op2, ref_pt="start", ref_pt_new="start", rel_time=0)
-
-    print(f"Created schedule with {len(sched.items)} operations")
-    print(sched.model_dump_json(indent=2))
-    print()
-    return sched
-
-
 def example_with_repetition():
-    """Example 3: Using repetition (loop)."""
+    """Example 2: Using repetition (loop)."""
     print("=" * 70)
-    print("Example 3: Repetition (Loop)")
+    print("Example 2: Repetition (Loop)")
     print("=" * 70)
 
     with build_sequence() as seq:
@@ -99,9 +68,9 @@ def example_with_repetition():
 
 
 def example_with_iteration():
-    """Example 4: Using iteration (for loop)."""
+    """Example 3: Using iteration (for loop)."""
     print("=" * 70)
-    print("Example 4: Iteration (For Loop)")
+    print("Example 3: Iteration (For Loop)")
     print("=" * 70)
 
     with build_sequence() as seq:
@@ -119,18 +88,20 @@ def example_with_iteration():
 
 
 def example_with_conditional():
-    """Example 5: Using conditional."""
+    """Example 4: Using conditional."""
     print("=" * 70)
-    print("Example 5: Conditional")
+    print("Example 4: Conditional")
     print("=" * 70)
 
     with build_sequence() as seq:
         var_decl("result", "complex", unit="mV")
+        var_decl("excited", "bool")
         # Measure first
         measure("readout", result_var="result", duration="1us", amplitude="50mV", integration=demod_integration())
+        discriminate("excited", "result", threshold="0.5mV")
 
-        # Conditionally apply correction based on result
-        with if_("result"):
+        # Conditionally apply correction based on the discriminated result
+        with if_("excited"):
             play("qubit", square_pulse(duration="50ns", amplitude="100mV"))
 
     print(f"Created sequence with {len(seq.items)} operation(s)")
@@ -140,9 +111,9 @@ def example_with_conditional():
 
 
 def example_measurement():
-    """Example 6: Measurement (simultaneous play + record)."""
+    """Example 5: Measurement (simultaneous play + record)."""
     print("=" * 70)
-    print("Example 6: Measurement Operation")
+    print("Example 5: Measurement Operation")
     print("=" * 70)
 
     with build_sequence() as seq:
@@ -168,9 +139,9 @@ def example_measurement():
 
 
 def example_complex_program():
-    """Example 7: Complex program combining multiple features."""
+    """Example 6: Complex program combining multiple features."""
     print("=" * 70)
-    print("Example 7: Complex Program")
+    print("Example 6: Complex Program")
     print("=" * 70)
 
     with build_sequence() as seq:
@@ -178,15 +149,15 @@ def example_complex_program():
         set_frequency("qubit", "5GHz")
         set_phase("qubit", "0deg")
 
-        var_decl("amp", "int", unit="mV")
+        var_decl("scale", "float")  # a plain factor, no unit
         var_decl("measurement", "complex", unit="mV")
+        var_decl("excited", "bool")
         # Repeated Rabi experiment
         with repeat(100, var="shot"):
-            # Sweep pulse amplitude
-            with for_("amp", LinSpace(start=0, stop=200, num=10)):
+            # Sweep pulse amplitude, 0 to 200 mV, by scaling a 100 mV pulse
+            with for_("scale", LinSpace(start=0, stop=2, num=10)):
                 # Apply pulse with variable amplitude
-                amp_ref = var("amp")
-                play("qubit", square_pulse(duration="100ns", amplitude="1mV"), scale_amp=amp_ref)
+                play("qubit", square_pulse(duration="100ns", amplitude="100mV"), scale_amp=var("scale"))
 
                 # Measure
                 measure(
@@ -198,7 +169,8 @@ def example_complex_program():
                 )
 
                 # Reset if needed
-                with if_("measurement"):
+                discriminate("excited", "measurement", threshold="0.5mV")
+                with if_("excited"):
                     play("qubit", square_pulse(duration="1us", amplitude="200mV"))
 
                 # Wait between experiments
@@ -211,7 +183,7 @@ def example_complex_program():
 
 
 def example_builder_vs_model():
-    """Example 8: the builder takes what you mean; the model takes what the wire says.
+    """Example 7: the builder takes what you mean; the model takes what the wire says.
 
     ``play()`` here accepts a channel as a bare string and a duration/amplitude as unit-suffixed
     strings -- authoring conveniences the builder resolves into canonical model values. The model
@@ -220,27 +192,27 @@ def example_builder_vs_model():
     with ``model_validate_json`` proves the two agree on what the wire form actually is.
     """
     print("=" * 70)
-    print("Example 8: The Builder vs. the Model")
+    print("Example 7: The Builder vs. the Model")
     print("=" * 70)
 
-    with build_sequence() as seq:
+    with build_program() as program:
         play("qubit", square_pulse(duration="10us", amplitude="100mV"))
 
-    # The builder produced this canonical JSON document -- durations and amplitudes as unit
-    # objects, the channel as its bare name -- not the "10us" / "100mV" strings that were written.
-    document = seq.model_dump_json(indent=2)
-    print("Canonical JSON produced by the builder:")
-    print(document)
+    # The builder produced this JSON document -- durations and amplitudes as unit objects, the
+    # channel as its bare name -- not the "10us" / "100mV" strings that were written.
+    wire = program.model_dump_json(indent=2)
+    print("The program's JSON document, as the builder produced it:")
+    print(wire)
 
     # Anything that produces this same document, from any source, re-reads into an identical
-    # sequence: model_validate() never sees or accepts the authoring strings, only the wire form.
-    from eq1_pulse.models.sequence import OpSequence
+    # program: model_validate() never sees or accepts the authoring strings, only the wire form.
+    from eq1_pulse.models import PulseProgram
 
-    round_tripped = OpSequence.model_validate_json(document)
-    assert round_tripped == seq
-    print("Re-read with OpSequence.model_validate_json(): matches the original sequence")
+    round_tripped = PulseProgram.model_validate_json(wire)
+    assert round_tripped == program
+    print("Re-read with PulseProgram.model_validate_json(): matches the original program")
     print()
-    return seq
+    return program
 
 
 def main():
@@ -253,7 +225,6 @@ def main():
 
     # Run all examples
     example_simple_sequence()
-    example_schedule_with_positioning()
     example_with_repetition()
     example_with_iteration()
     example_with_conditional()

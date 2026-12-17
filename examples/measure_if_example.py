@@ -16,7 +16,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
 from eq1_pulse.builder import *
-from eq1_pulse.builder import experimental
 
 
 def example_basic_measure_if():
@@ -185,8 +184,8 @@ def example_active_reset():
     with build_sequence() as seq:
         var_decl("raw_state", "complex", unit="mV")
         var_decl("is_excited", "bool")
-        # Repeat measurement and reset until ground state
-        with repeat(3, var="attempt"):  # Max 3 attempts
+        # Measure, and flip back, until the qubit is found in the ground state: at most 3 attempts
+        with while_(True, axis="attempt", max_passes=3):
             measure(
                 "readout",
                 result_var="raw_state",
@@ -202,6 +201,9 @@ def example_active_reset():
             with if_("is_excited"):
                 # Apply pi pulse to flip back to ground state
                 play("qubit", square_pulse(duration="50ns", amplitude="100mV"))
+            with else_():
+                # Found in the ground state: done
+                break_()
 
             # Wait between attempts
             wait("qubit", duration="1us")
@@ -210,44 +212,6 @@ def example_active_reset():
     print(seq.model_dump_json(indent=2))
     print()
     return seq
-
-
-def example_measure_if_in_schedule():
-    """Example 6: Using measure, discriminate, and if_ in a schedule context."""
-    print("=" * 70)
-    print("Example 6: Measure, Discriminate, If in Schedule")
-    print("=" * 70)
-
-    with experimental.build_schedule() as sched:
-        experimental.var_decl("raw", "complex", unit="mV")
-        experimental.var_decl("state", "bool")
-        # In schedules, measure, discriminate, and if_ work with relative timing
-        experimental.measure(
-            "readout",
-            result_var="raw",
-            duration="1us",
-            amplitude="50mV",
-            integration=demod_integration(),
-            op_name="measure_op",
-        )
-        experimental.discriminate(
-            target="state",
-            source="raw",
-            threshold="0.5mV",
-            op_name="discriminate_op",
-        )
-        with experimental.if_("state", op_name="conditional_measure"):
-            # Conditional operations in schedule
-            experimental.play(
-                "qubit",
-                square_pulse(duration="50ns", amplitude="100mV"),
-                op_name="correction",
-            )
-
-    print(f"Created schedule with {len(sched.items)} operations")
-    print(sched.model_dump_json(indent=2))
-    print()
-    return sched
 
 
 def main():
@@ -263,7 +227,6 @@ def main():
     example_nested_measure_if()
     example_measure_and_discriminate_separate()
     example_active_reset()
-    example_measure_if_in_schedule()
 
     print("*" * 70)
     print("All examples completed successfully!")
