@@ -21,6 +21,11 @@ across them.
   is still running.
 - Frequencies are absolute: a compiler subtracts the line's local oscillator, read from the channel
   map. A frequency change is continuous: the carrier's phase carries over.
+- A frequency change counts from its own point in time, though it is held: a compiler that applies
+  it later, at the next play, corrects the carrier's phase as if it had been applied where it is
+  written, or refuses -- unless a :class:`SetPhase` on the frame follows it before that play, which
+  sets the phase the play starts from. With a ``duration`` the change is applied at its own point
+  in time and occupies that time on the channel.
 """
 
 from __future__ import annotations
@@ -250,8 +255,12 @@ class SetFrequency(ChannelOpBase):
 
     A compiler subtracts the line's local oscillator, read from the channel map, so a swept
     frequency still binds without recompiling. The change is continuous -- the carrier's phase
-    carries over -- and, like every frame change, held until the next play or record on the frame.
-    A compiler refuses it while a play or record on the frame is still running.
+    carries over -- and counts from where it is written. Without :attr:`duration` it takes no time
+    and is held until the next play or record on the frame: a compiler applying it there corrects
+    the carrier's phase as if it had been applied where it is written, or refuses, unless a
+    :class:`SetPhase` on the frame follows before that play. With :attr:`duration` it is applied
+    where it is written and occupies that time on the channel. A compiler refuses it while a play or
+    record on the frame is still running.
     """
 
     op_type: Literal["set_frequency"] = "set_frequency"
@@ -259,6 +268,8 @@ class SetFrequency(ChannelOpBase):
 
     frequency: Frequency | ValueRef
     """The frequency to set, absolute: the carrier's frequency, not an offset from the local oscillator."""
+    duration: Duration | ValueRef | None = None
+    """The time the change occupies, applied where it is written; none in the document when not given."""
 
     def __init__(self, channel: ChannelRefLike, frequency: FrequencyLike | ValueRefLike, **data):  # noqa: D107
         super().__init__(channel=channel, frequency=frequency, **data)
@@ -267,14 +278,16 @@ class SetFrequency(ChannelOpBase):
 class ShiftFrequency(ChannelOpBase):
     """Add a frequency shift to the frequency of a channel's frame.
 
-    A difference, so the same whatever the local oscillator. Continuous and held as
-    :class:`SetFrequency` is.
+    A difference, so the same whatever the local oscillator. Continuous, counted from where it is
+    written, and held or given a :attr:`duration` as :class:`SetFrequency` is.
     """
 
     op_type: Literal["shift_frequency"] = "shift_frequency"
     """The operation type discriminator, always set to "shift_frequency"."""
     frequency: Frequency | ValueRef
     """The frequency shift to apply."""
+    duration: Duration | ValueRef | None = None
+    """The time the change occupies, applied where it is written; none in the document when not given."""
 
     def __init__(self, /, channel: ChannelRefLike, frequency: FrequencyLike | ValueRefLike, **data):  # noqa: D107
         super().__init__(channel=channel, frequency=frequency, **data)

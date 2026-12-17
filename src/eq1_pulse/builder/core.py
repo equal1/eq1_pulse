@@ -1534,14 +1534,21 @@ def wait_for_trigger(
 def set_frequency(
     channel: ChannelRefLike,
     frequency: FrequencyLike | SymbolRefLike | ExprLike,
+    *,
+    duration: DurationLike | SymbolRefLike | ExprLike | None = None,
 ) -> None:
     """Set the frequency of a channel's frame: an absolute frequency, applied continuously.
 
-    The compiler subtracts the line's local oscillator. The change is held until the next play or
-    record on the frame, and is refused while one is still running there.
+    The compiler subtracts the line's local oscillator. The change counts from where it is written.
+    Without *duration* it is held until the next play or record on the frame, and the compiler
+    corrects the carrier's phase for the delay unless a :func:`set_phase` follows before that play;
+    with *duration* it is applied where it is written. It is refused while a play or record on the
+    frame is still running.
 
     :param channel: Channel to set frequency on
     :param frequency: The absolute frequency to set
+    :param duration: The time the change occupies, applied where it is written; without it the
+        change takes no time and is held until the next play or record
 
     Examples
 
@@ -1554,7 +1561,9 @@ def set_frequency(
     channel = as_channel_ref(channel)
     frequency = _coerce_or_ref(frequency, coerce=as_frequency, param_name="frequency", context="set_frequency()")  # type: ignore[assignment]
 
-    op = SetFrequency(channel=channel, frequency=frequency)  # type: ignore[arg-type]
+    if duration is not None:
+        duration = _coerce_or_ref(duration, coerce=as_duration, param_name="duration", context="set_frequency()")  # type: ignore[assignment]
+    op = SetFrequency(channel=channel, frequency=frequency, duration=duration)  # type: ignore[arg-type]
 
     context = _current_context("set_frequency()")
     if not _in_sequence(context):
@@ -1565,11 +1574,15 @@ def set_frequency(
 def shift_frequency(
     channel: ChannelRefLike,
     frequency: FrequencyLike | SymbolRefLike | ExprLike,
+    *,
+    duration: DurationLike | SymbolRefLike | ExprLike | None = None,
 ) -> None:
     """Shift channel frequency.
 
     :param channel: Channel to shift frequency on
     :param frequency: Frequency shift amount
+    :param duration: The time the change occupies, applied where it is written; without it the
+        change takes no time and is held until the next play or record
 
     Examples
 
@@ -1582,7 +1595,9 @@ def shift_frequency(
     channel = as_channel_ref(channel)
     frequency = _coerce_or_ref(frequency, coerce=as_frequency, param_name="frequency", context="shift_frequency()")  # type: ignore[assignment]
 
-    op = ShiftFrequency(channel=channel, frequency=frequency)  # type: ignore[arg-type]
+    if duration is not None:
+        duration = _coerce_or_ref(duration, coerce=as_duration, param_name="duration", context="shift_frequency()")  # type: ignore[assignment]
+    op = ShiftFrequency(channel=channel, frequency=frequency, duration=duration)  # type: ignore[arg-type]
 
     context = _current_context("shift_frequency()")
     if not _in_sequence(context):

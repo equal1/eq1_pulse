@@ -2925,7 +2925,7 @@
       },
       "SetFrequency": {
         "additionalProperties": false,
-        "description": "Set the frequency of a channel's frame, an absolute frequency.\n\nA compiler subtracts the line's local oscillator, read from the channel map, so a swept\nfrequency still binds without recompiling. The change is continuous -- the carrier's phase\ncarries over -- and, like every frame change, held until the next play or record on the frame.\nA compiler refuses it while a play or record on the frame is still running.",
+        "description": "Set the frequency of a channel's frame, an absolute frequency.\n\nA compiler subtracts the line's local oscillator, read from the channel map, so a swept\nfrequency still binds without recompiling. The change is continuous -- the carrier's phase\ncarries over -- and counts from where it is written. Without :attr:`duration` it takes no time\nand is held until the next play or record on the frame: a compiler applying it there corrects\nthe carrier's phase as if it had been applied where it is written, or refuses, unless a\n:class:`SetPhase` on the frame follows before that play. With :attr:`duration` it is applied\nwhere it is written and occupies that time on the channel. A compiler refuses it while a play or\nrecord on the frame is still running.",
         "properties": {
           "set_frequency": {
             "additionalProperties": false,
@@ -2934,6 +2934,23 @@
                 "$ref": "#/components/schemas/ChannelTarget",
                 "x-eq1-resource": "channel",
                 "x-eq1-stage": "bind"
+              },
+              "duration": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Duration"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ValueRef"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Duration",
+                "x-eq1-dimension": "time",
+                "x-eq1-stage": "run"
               },
               "frequency": {
                 "anyOf": [
@@ -3003,7 +3020,7 @@
       },
       "ShiftFrequency": {
         "additionalProperties": false,
-        "description": "Add a frequency shift to the frequency of a channel's frame.\n\nA difference, so the same whatever the local oscillator. Continuous and held as\n:class:`SetFrequency` is.",
+        "description": "Add a frequency shift to the frequency of a channel's frame.\n\nA difference, so the same whatever the local oscillator. Continuous, counted from where it is\nwritten, and held or given a :attr:`duration` as :class:`SetFrequency` is.",
         "properties": {
           "shift_frequency": {
             "additionalProperties": false,
@@ -3012,6 +3029,23 @@
                 "$ref": "#/components/schemas/ChannelTarget",
                 "x-eq1-resource": "channel",
                 "x-eq1-stage": "bind"
+              },
+              "duration": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Duration"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ValueRef"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Duration",
+                "x-eq1-dimension": "time",
+                "x-eq1-stage": "run"
               },
               "frequency": {
                 "anyOf": [

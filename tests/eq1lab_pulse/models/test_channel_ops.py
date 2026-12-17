@@ -472,3 +472,21 @@ class TestResetPhase:
     def test_a_negative_duration_is_refused(self):
         with pytest.raises(ValidationError):
             ResetPhase("q1", duration={"ns": -8})
+
+
+class TestFrequencyDuration:
+    ADAPTER: TypeAdapter[Any] = TypeAdapter(ChannelOp)
+
+    @pytest.mark.parametrize("tag", ["set_frequency", "shift_frequency"])
+    def test_without_duration_writes_none(self, tag: str):
+        wire = {tag: {"channel": "q", "frequency": {"MHz": 1}}}
+        op = self.ADAPTER.validate_python(wire)
+        assert op.duration is None
+        assert self.ADAPTER.dump_python(op, mode="json") == wire
+
+    @pytest.mark.parametrize("tag", ["set_frequency", "shift_frequency"])
+    def test_with_duration_round_trips(self, tag: str):
+        wire = {tag: {"channel": "q", "frequency": {"GHz": 5.1}, "duration": {"ns": 4}}}
+        op = self.ADAPTER.validate_python(wire)
+        assert op.duration == Duration(ns=4)
+        assert self.ADAPTER.dump_python(op, mode="json") == wire

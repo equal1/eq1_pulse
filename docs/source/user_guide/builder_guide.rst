@@ -211,8 +211,8 @@ channel that shares it.
 
 .. code-block:: python
 
-    set_frequency(channel, frequency)  # the frame's frequency, absolute
-    shift_frequency(channel, frequency)  # add to it
+    set_frequency(channel, frequency, duration=None)  # the frame's frequency, absolute
+    shift_frequency(channel, frequency, duration=None)  # add to it
     set_phase(channel, phase)  # the phase offset over the running carrier
     shift_phase(channel, phase)  # add to the offset: a virtual Z
     reset_phase(*channels, duration=None)  # restart the carriers, coherent with each other
@@ -239,6 +239,10 @@ Example:
   ``record`` on a channel of the frame, and applied there. A ``wait`` applies nothing, while a play of
   a zero-amplitude pulse is a play, and does. ``set_frequency`` and ``reset_phase`` need the frame
   idle: a compiler refuses one while a play or record on the frame is still running.
+* **A frequency change counts from where it is written.** Held to the next play, the carrier would
+  have run at the old frequency meanwhile, so the compiler corrects its phase -- unless a
+  ``set_phase`` follows before that play, which sets the phase the play starts from. Give
+  ``duration`` to have the change applied where it is written, taking that time.
 * **In a run-time branch.** A ``set_phase`` or ``set_frequency`` in a branch with no play after it in
   that branch is carried to the next play in a run-time variable, which a compiler may warn about.
   A ``shift_phase`` costs nothing there.
