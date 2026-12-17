@@ -78,6 +78,7 @@ from ..models.document import (
     ChannelDecl,
     ChannelDirection,
     Document,
+    DurationPolicy,
     infer_channel_directions,
 )
 from ..models.expressions import ExprBase
@@ -155,7 +156,7 @@ if TYPE_CHECKING:
     from ..models.basic_types import AmplitudeLike, DurationLike, FrequencyLike, MagnitudeLike, PhaseLike, ThresholdLike
     from ..models.control_flow import LoopOrderLike
     from ..models.data_ops import ComparisonModeLike, ComplexToRealProjectionModeLike, SymbolValueLike
-    from ..models.document import ChannelDirectionLike
+    from ..models.document import ChannelDirectionLike, DurationPolicyLike
     from ..models.reference_types import ChannelRefLike, PulseRefLike, SymbolRefLike, VariableRefLike
     from ._expressions import ExprLike
     from ._factories import IterableLike
@@ -262,6 +263,7 @@ def build_sequence() -> Iterator[OpSequence]:
 def build_document(
     *,
     channels: Mapping[str, ChannelDirectionLike] | None = None,
+    durations: DurationPolicyLike = "round",
 ) -> Iterator[Document]:
     """Context manager for building a :class:`~eq1_pulse.models.Document`: a program ready to store.
 
@@ -273,6 +275,8 @@ def build_document(
     document is checked as validation would check it.
 
     :param channels: Channel declarations to add or override, as ``{name: direction}``
+    :param durations: ``"round"`` (the default) to have a consumer round a duration off its
+        target's grid, ``"exact"`` to have it refuse one
     :yield: The document being built; its ``channels`` are filled in when the block ends
 
     :raises RuntimeError: If a build_schedule() context is already active
@@ -290,7 +294,9 @@ def build_document(
         doc.channels["q1_drive"].direction  # "out"
     """
     with build_sequence() as body:
-        document = Document.model_construct(eq1_pulse=FORMAT_VERSION, channels={}, body=body)
+        document = Document.model_construct(
+            eq1_pulse=FORMAT_VERSION, channels={}, durations=DurationPolicy(durations), body=body
+        )
         yield document
 
     declared = infer_channel_directions(body)

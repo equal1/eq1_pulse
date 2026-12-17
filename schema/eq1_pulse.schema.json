@@ -899,9 +899,21 @@
         },
         {
           "$ref": "#/$defs/Nanoseconds"
+        },
+        {
+          "$ref": "#/$defs/Picoseconds"
         }
       ],
       "title": "Duration"
+    },
+    "DurationPolicy": {
+      "description": "What a consumer does with a duration off its target's time grid.",
+      "enum": [
+        "round",
+        "exact"
+      ],
+      "title": "DurationPolicy",
+      "type": "string"
     },
     "Expression": {
       "oneOf": [
@@ -1949,6 +1961,21 @@
         }
       ],
       "title": "Phase"
+    },
+    "Picoseconds": {
+      "additionalProperties": false,
+      "description": "Picoseconds as a unit of time, for durations below a nanosecond without floats.",
+      "properties": {
+        "ps": {
+          "title": "Ps",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "ps"
+      ],
+      "title": "Picoseconds",
+      "type": "object"
     },
     "Play": {
       "additionalProperties": false,
@@ -3103,7 +3130,7 @@
       "title": "Threshold"
     },
     "Time": {
-      "description": "A model representing time (instant or difference).\n\nThe model can represent time in seconds, milliseconds, microseconds, or nanoseconds,\nwith automatic conversion between the units.\n\nThe storage type for milliseconds is integer, while for other units it is float.\nConversion to nanoseconds is rounded to the nearest integer.",
+      "description": "A model representing time (instant or difference).\n\nThe model can represent time in seconds, milliseconds, microseconds, nanoseconds or\npicoseconds, with automatic conversion between the units.\n\nNanoseconds and picoseconds are stored as integers, the other units as floats. Conversion to\nnanoseconds or picoseconds is rounded to the nearest integer.",
       "oneOf": [
         {
           "$ref": "#/$defs/Seconds"
@@ -3116,6 +3143,9 @@
         },
         {
           "$ref": "#/$defs/Nanoseconds"
+        },
+        {
+          "$ref": "#/$defs/Picoseconds"
         }
       ],
       "title": "Time"
@@ -3674,6 +3704,10 @@
       },
       "title": "Channels",
       "type": "object"
+    },
+    "durations": {
+      "$ref": "#/$defs/DurationPolicy",
+      "default": "round"
     },
     "eq1_pulse": {
       "$ref": "#/$defs/FormatVersionStr",

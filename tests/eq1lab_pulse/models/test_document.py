@@ -15,7 +15,7 @@ from eq1_pulse.builder import (
     var_decl,
     wait,
 )
-from eq1_pulse.models import FORMAT_VERSION, ChannelDirection, Document
+from eq1_pulse.models import FORMAT_VERSION, ChannelDirection, Document, DurationPolicy
 from eq1_pulse.models.basic_types import op_tag_of
 from eq1_pulse.utilities.openapi_generator import get_all_pydantic_models
 
@@ -76,6 +76,26 @@ class TestDocumentValidation:
         assert list(wire) == ["eq1_pulse", "channels", "body"]
         assert wire["channels"]["q1_drive"] == {"direction": "out"}
         assert Document.model_validate(wire) == doc
+
+    def test_durations_default_to_round_and_are_not_written(self):
+        doc = Document.model_validate({"eq1_pulse": "1.0", "channels": {}, "body": []})
+        assert doc.durations is DurationPolicy.ROUND
+        assert "durations" not in doc.model_dump(mode="json")
+
+    def test_exact_durations_round_trip(self):
+        wire = {"eq1_pulse": "1.0", "channels": {}, "durations": "exact", "body": []}
+        doc = Document.model_validate(wire)
+        assert doc.durations is DurationPolicy.EXACT
+        assert doc.model_dump(mode="json") == wire
+
+    def test_unknown_durations_policy_is_refused(self):
+        with pytest.raises(ValidationError, match="'round' or 'exact'"):
+            Document.model_validate({"eq1_pulse": "1.0", "durations": "nearest", "body": []})
+
+    def test_builder_writes_exact_durations(self):
+        with build_document(durations="exact") as doc:
+            wait("q1_drive", duration="20500ps")
+        assert doc.model_dump(mode="json")["durations"] == "exact"
 
     def test_bare_sequence_is_refused(self):
         with pytest.raises(ValidationError, match="a bare operation sequence is not a document; wrap it"):

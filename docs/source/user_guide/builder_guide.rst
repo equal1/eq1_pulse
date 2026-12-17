@@ -136,6 +136,28 @@ In this sequence:
 
 Total time on the ``"qubit"`` channel: 250ns
 
+Building Documents
+------------------
+
+A **document** is what is stored and compiled: the format version, the channels the program uses,
+and the program. ``build_document()`` builds the body as ``build_sequence()`` does, then fills in
+the channels and checks the whole:
+
+.. code-block:: python
+
+    with build_document(durations="exact") as doc:
+        play("qubit", square_pulse(duration="100ns", amplitude="50mV"))
+        wait("qubit", duration="20500ps")
+
+Durations keep their units, and a compiler puts each on its target's time grid. With
+``durations="round"``, the default, a duration off the grid is rounded to the nearest grid point
+and the compiler reports how far it rounded; with ``durations="exact"`` it is refused. The setting
+covers the whole document. On the wire it is ``"durations": "exact"``, left out when it is
+``round``.
+
+A duration below a nanosecond is written in picoseconds, ``"20500ps"`` or ``{"ps": 20500}``: like
+``ns``, ``ps`` takes integers only.
+
 Core Operations
 ---------------
 

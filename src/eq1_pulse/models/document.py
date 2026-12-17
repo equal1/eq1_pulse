@@ -22,6 +22,12 @@ no operation uses is allowed: an external block may reserve it. A channel given 
 reference (``{"ext": "q1.drive"}``) is only known once it is resolved, so a consumer checks it
 against the declarations then.
 
+**Durations.** Durations keep their units; a consumer puts each on its target's time grid. With
+``"durations": "round"``, the default and left out of the wire form, a duration off the grid is
+rounded to the nearest grid point, ties away from zero, and the consumer reports how far it
+rounded. With ``"durations": "exact"`` a duration off the grid is refused. The setting covers the
+whole document, strict blocks included.
+
 **Results.** The rules a store must satisfy in its program -- every loop is an axis unless folded,
 one key stored on several paths must agree, no buffered slot left unfilled, every sweep iterated --
 are checked here too; see :mod:`~.results`.
@@ -54,6 +60,7 @@ __all__ = (
     "ChannelDecl",
     "ChannelDirection",
     "Document",
+    "DurationPolicy",
     "channel_uses",
     "infer_channel_directions",
 )
@@ -147,6 +154,19 @@ def infer_channel_directions(body: Any) -> dict[str, ChannelDirection]:
     }
 
 
+class DurationPolicy(StrEnum):
+    """What a consumer does with a duration off its target's time grid."""
+
+    ROUND = "round"
+    """Round it to the nearest grid point, ties away from zero, and report how far it rounded."""
+    EXACT = "exact"
+    """Refuse it."""
+
+
+type DurationPolicyLike = DurationPolicy | Literal["round", "exact"]
+"""A :class:`DurationPolicy` or its value."""
+
+
 class Document(NoExtrasModel):
     """A stored eq1_pulse program: format version, the channels it uses, and its body.
 
@@ -161,6 +181,11 @@ class Document(NoExtrasModel):
     channels: dict[IdentifierStr, ChannelDecl] = Field(default_factory=dict)
     """The configured channels the document uses, by name."""
 
+    durations: DurationPolicy = Field(
+        default=DurationPolicy.ROUND, exclude_if=lambda policy: policy == DurationPolicy.ROUND
+    )
+    """What a consumer does with a duration off its target's grid; ``round`` when not written."""
+
     body: OpSequence
     """The program."""
 
@@ -171,6 +196,7 @@ class Document(NoExtrasModel):
             *,
             eq1_pulse: str = FORMAT_VERSION,
             channels: Mapping[str, ChannelDecl | Mapping[str, Any]] | None = None,
+            durations: DurationPolicyLike = DurationPolicy.ROUND,
             body: OpSequence | list[Any],
         ) -> None: ...
 

@@ -350,7 +350,17 @@ def test_generated_schema_agrees_with_the_direct_call():
     def ref_names(schema):
         return [branch["$ref"].rsplit("/", 1)[-1] for branch in schema["oneOf"] if "$ref" in branch]
 
-    assert ref_names(direct) == ref_names(generated) == ["Seconds", "Milliseconds", "Microseconds", "Nanoseconds"]
+    assert (
+        ref_names(direct)
+        == ref_names(generated)
+        == [
+            "Seconds",
+            "Milliseconds",
+            "Microseconds",
+            "Nanoseconds",
+            "Picoseconds",
+        ]
+    )
 
 
 def test_serialization_mode_schema_is_no_longer_empty():

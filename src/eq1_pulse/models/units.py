@@ -40,6 +40,7 @@ __all__ = (
     "Milliseconds",
     "Millivolts",
     "Nanoseconds",
+    "Picoseconds",
     "Radians",
     "Seconds",
     "Turns",
@@ -52,7 +53,7 @@ class UnitDiscriminator:
 
     Written once and applied to every quantity's unit union::
 
-        root: Annotated[Seconds | Milliseconds | Microseconds | Nanoseconds, UnitDiscriminator()]
+        root: Annotated[Seconds | Milliseconds | Microseconds | Nanoseconds | Picoseconds, UnitDiscriminator()]
 
     The tags come from :func:`~.arithmetic.register_unit_value_field`'s registry -- the same one
     the operator mixins and the ``"<number><unit>"`` parser read -- so a new unit is tagged by
@@ -224,6 +225,11 @@ class Seconds(BaseUnit, SupportUnitArithmeticOperations[int | float]):
         return round(self.s * 1.0e9)
 
     @property
+    def ps(self) -> int:
+        """The time in picoseconds. Computed on the fly."""
+        return round(self.s * 1.0e12)
+
+    @property
     def _raw(self):
         """The raw stored value."""
         return self.s
@@ -250,6 +256,11 @@ class Milliseconds(BaseUnit, SupportUnitArithmeticOperations[int | float]):
     def ns(self) -> int:
         """The time in nanoseconds. Computed on the fly."""
         return round(self.ms * 1e6)
+
+    @property
+    def ps(self) -> int:
+        """The time in picoseconds. Computed on the fly."""
+        return round(self.ms * 1e9)
 
     @property
     def _raw(self):
@@ -280,6 +291,11 @@ class Microseconds(BaseUnit, SupportUnitArithmeticOperations[int | float]):
         return round(self.us * 1000)
 
     @property
+    def ps(self) -> int:
+        """The time in picoseconds. Computed on the fly."""
+        return round(self.us * 1e6)
+
+    @property
     def _raw(self):
         """The raw stored value."""
         return self.us
@@ -308,9 +324,47 @@ class Nanoseconds(BaseUnit, SupportUnitArithmeticOperations[int | float]):
         return collapse_float(self.ns / 1000)
 
     @property
+    def ps(self) -> int:
+        """The time in picoseconds. Computed on the fly."""
+        return self.ns * 1000
+
+    @property
     def _raw(self):
         """The raw stored value."""
         return self.ns
+
+
+@register_unit_value_field("ps")
+class Picoseconds(BaseUnit, SupportUnitArithmeticOperations[int | float]):
+    """Picoseconds as a unit of time, for durations below a nanosecond without floats."""
+
+    ps: int
+    """The time in picoseconds. This is the value stored."""
+
+    @property
+    def s(self) -> float:
+        """The time in seconds. Computed on the fly."""
+        return self.ps / 1e12
+
+    @property
+    def ms(self) -> int | float:
+        """The time in milliseconds. Computed on the fly."""
+        return collapse_float(self.ps / 1e9)
+
+    @property
+    def us(self) -> int | float:
+        """The time in microseconds. Computed on the fly."""
+        return collapse_float(self.ps / 1e6)
+
+    @property
+    def ns(self) -> int:
+        """The time in nanoseconds, rounded to the nearest. Computed on the fly."""
+        return round(self.ps / 1000)
+
+    @property
+    def _raw(self):
+        """The raw stored value."""
+        return self.ps
 
 
 #
