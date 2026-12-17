@@ -404,7 +404,7 @@
         "type": "object"
       },
       "ComparisonMode": {
-        "description": "Comparison modes for discrimination operations.",
+        "description": "Comparison modes for discrimination: the outcome is true when ``value <mode> threshold`` holds.",
         "enum": [
           ">=",
           ">",

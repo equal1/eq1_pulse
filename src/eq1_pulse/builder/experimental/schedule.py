@@ -1093,8 +1093,8 @@ def discriminate(
 
         from eq1_pulse.builder.experimental import discriminate
 
-        discriminate("bit", "measurement", threshold=0.5,
-                         rotation="45deg", compare=">", project="abs")
+        discriminate("bit", "measurement", threshold="0.5mV",
+                     rotation="45deg", compare=">")
     """
     # Validate variable references
     validated_target = _validate_variable_ref(target)

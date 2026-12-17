@@ -1923,11 +1923,12 @@ def discriminate(
     :param source: The record to discriminate -- a complex variable a :func:`record` or
         :func:`measure` wrote -- or a linear combination of records with coefficients known before
         the run, built with :func:`expr`: ``expr(var("a")) - var("b")``
-    :param threshold: Threshold value for comparison, or a variable/external reference
+    :param threshold: The threshold, a voltage such as ``"0.5mV"``, or a variable/external reference
     :param rotation: Rotation applied before projection, or a variable/external reference (default: 0).
         The source is multiplied by e^(iθ): with ``project="real"`` the value compared is
         I·cos θ - Q·sin θ, the direction Qblox's thresholding rotation turns
-    :param compare: Comparison operator (default: ">=")
+    :param compare: Comparison operator (default: ">="): the outcome is true when
+        ``value <compare> threshold`` holds for the projected value
     :param project: Complex-to-real projection mode (default: "real")
 
     Examples
@@ -1937,14 +1938,14 @@ def discriminate(
         from eq1_pulse.builder import discriminate
 
         # Simple discrimination with default parameters
-        discriminate("bit", "measurement", threshold=0.5)
+        discriminate("bit", "measurement", threshold="0.5mV")
 
         # With rotation and a strict comparison
-        discriminate("bit", "measurement", threshold=0.5,
+        discriminate("bit", "measurement", threshold="0.5mV",
                      rotation="45deg", compare=">")
 
         # On the magnitude, where a rotation would change nothing
-        discriminate("bit", "measurement", threshold=0.5, project="abs")
+        discriminate("bit", "measurement", threshold="0.5mV", project="abs")
     """
     # Validate variable references
     validated_target = _validate_variable_ref(target)

@@ -311,7 +311,7 @@ class PulseDecl(DataOpBase):
 
 
 class ComparisonMode(StrEnum):
-    """Comparison modes for discrimination operations."""
+    """Comparison modes for discrimination: the outcome is true when ``value <mode> threshold`` holds."""
 
     GreaterEqual = ">="
     Greater = ">"
@@ -353,17 +353,17 @@ class Discriminate(DataOpBase):
     op_type: Literal["discriminate"] = "discriminate"
     """The type discriminator, always "discriminate"."""
     target: VarName
-    """The target variable to store the discrimination result."""
+    """The ``bool`` variable the outcome is written to."""
     source: VarName | ScalarExpression
     """The record to discriminate, or a linear combination of records."""
     threshold: Threshold | ValueRef
-    """The threshold value for discrimination."""
+    """The threshold: a voltage, compared with the projected value."""
     rotation: Phase | ValueRef = Phase(0)
     """Rotation before projection: the source is multiplied by e^(i*rotation); ``real`` compares I*cos - Q*sin."""
     compare: ComparisonMode = ComparisonMode.GreaterEqual
-    """The comparison mode to use."""
+    """How the projected value is compared with the threshold: true when ``value <compare> threshold`` holds."""
     project: ComplexToRealProjectionMode = ComplexToRealProjectionMode.RealPart
-    """The projection mode for complex to real conversion."""
+    """How the turned value is made real: ``real``, ``imag``, ``abs`` or ``phase``."""
 
     if TYPE_CHECKING:
 

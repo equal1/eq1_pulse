@@ -814,7 +814,8 @@ Example:
         rotation="0deg"
     )
 
-The ``state`` variable will be :obj:`True` if the measurement exceeds the threshold.
+``state`` is :obj:`True` when the projected value -- here the real part, after the rotation -- is
+at least the threshold: ``compare`` defaults to ``>=``.
 
 The ``rotation`` turns the record by :math:`+\theta` before it is projected: with ``project="real"``
 the value compared is :math:`I\cos\theta - Q\sin\theta`, the direction Qblox's thresholding
