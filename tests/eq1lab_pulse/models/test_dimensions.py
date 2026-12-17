@@ -134,3 +134,8 @@ class TestRefused:
         }
         with pytest.raises(ValidationError, match="combines a voltage with a time"):
             _doc(_SWEEP, loop)
+
+
+def test_a_time_as_a_count() -> None:
+    with pytest.raises(ValidationError, match=r"Repetition\.count is a plain number, but its value is a time"):
+        _doc({"repeat": {"count": {"symbol": {"var": "t"}}, "var": "i", "body": []}})

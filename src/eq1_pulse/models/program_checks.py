@@ -513,7 +513,8 @@ def _check_fields(model: BaseModel, dims: _Dimensions) -> None:
             expected = _field_dimension(model, name)
             found = dims.of(value)
             if expected is not None and found is not None and found != expected:
-                raise ValueError(f"{type(model).__name__}.{name} is a {expected}, but its value is a {found}")
+                wanted = "plain number" if expected == "none" else expected
+                raise ValueError(f"{type(model).__name__}.{name} is a {wanted}, but its value is a {found}")
         elif isinstance(value, OpSequence):
             continue
         elif isinstance(value, BaseModel) and not isinstance(value, RootModel):
