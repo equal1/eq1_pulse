@@ -1018,7 +1018,7 @@ means you can write:
     # String forms work in expressions
     set_frequency("drive", expr(var("f")) + expr("100MHz"))
 
-    # Amplitude as a literal (enabled by the SymbolValue fix in task 1)
+    # Amplitude as a literal
     play("drive", square_pulse(
         duration="25ns",
         amplitude=expr(var("scale")) * Amplitude("80mV")
@@ -1028,6 +1028,19 @@ However, bare strings and identifiers like ``"10us"`` and ``"my_var"`` are not w
 are rejected by models if they escape the builder. They survive as builder conveniences only.
 Expressions route them through the same ``_coerce.py`` grammar the builder does, so ``expr("10us")``
 works, but a deserialized expression will not contain a string — it contains the resolved quantity.
+
+**Dimensions are checked, leniently.** An expression's dimension follows its quantity literals and
+the units its symbols are declared with. Adding, subtracting or comparing a voltage and a time is
+refused, and so are ``min`` and ``max`` across them; so is a time-valued expression where a voltage
+belongs, or an ``assign`` to a variable declared in another dimension. A bare number has no
+dimension and combines with anything, and ``*`` and ``/`` are not followed:
+
+.. code-block:: python
+
+    var_decl("v", "float", unit="mV")
+    var_decl("t", "float", unit="ns")
+    wait("q", duration=expr(var("t")) + "4ns")  # a time: accepted
+    wait("q", duration=var("v"))  # refused: a duration is a time, v is a voltage
 
 See :doc:`/examples/expression_examples` for worked examples of every operator and function, the
 full wire-format reference, and ``examples/expression_ramsey.py``, a complete Ramsey experiment

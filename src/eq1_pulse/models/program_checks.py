@@ -12,6 +12,13 @@
   refused, and so is a complex value used as a condition or in a boolean connective. Expressions
   are checked wherever they sit, an external pulse's ``params`` included.
 - **A switch's value** is an integer: one known to be a boolean, a float or complex is refused.
+- **Dimensions** (lenient). An expression's dimension follows its quantity literals and the units
+  its symbols are declared with (a variable, parameter, external constant or sweep; an item of a
+  sweep, or a loop variable iterating one, has the sweep's). ``+``, ``-``, ``%``, a comparison,
+  ``min`` and ``max`` are refused only where both operands have known dimensions that differ; a bare
+  number has none and combines with anything, and ``*`` and ``/`` are not followed. A value whose
+  known dimension differs from its field's (the field's ``x-eq1-dimension`` mark), or from the
+  declared unit of the variable an ``assign`` writes, is refused.
 - **Discriminating a combination.** A ``discriminate`` source is a record or a linear combination
   of records: sums and differences of terms, each a variable times (or divided by) a coefficient
   that reads no variable.
@@ -27,9 +34,9 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, RootModel
 
-from .basic_types import ComplexVoltage
+from .basic_types import ComplexVoltage, dimension_tag_of, dimension_unit_tag_map
 from .control_flow import Break, Continue
-from .data_ops import Discriminate, ExternalDecl, ParameterDecl, VariableDecl
+from .data_ops import Assign, Discriminate, ExternalDecl, ParameterDecl, VariableDecl
 from .expressions import (
     BinaryExpr,
     CallExpr,
@@ -45,10 +52,11 @@ from .expressions import (
     UnaryExpr,
 )
 from .reference_types import ExternalRef, VariableRef
+from .schema_marks import DIMENSION_KEY, field_marks
 from .sequence import Conditional, Iteration, OpSequence, Repetition, Strict, Switch, Unrolled, While
 from .sweeps import SweepDecl, SweepGroup
 
-__all__ = ("check_control_flow", "check_types", "leaves_early")
+__all__ = ("check_control_flow", "check_dimensions", "check_types", "leaves_early")
 
 type _Kind = Literal["bool", "real", "complex"] | None
 """An expression's type, as far as these checks need it; :obj:`None` when it is not known."""
@@ -363,3 +371,150 @@ def _is_linear(node: Any, types: _Types) -> bool:
         if node.binary_op == "/":
             return _is_linear(node.lhs, types) and not _reads_variable(node.rhs, types)
     return False
+
+
+_UNIT_DIMENSIONS: dict[str, str] = {
+    unit: "voltage" if tag == "complex_voltage" else tag for unit, tag in dimension_unit_tag_map().items()
+}
+"""Unit key -> dimension, a complex voltage counted as a voltage."""
+
+_SAME_DIMENSION = frozenset({"+", "-", "%"})
+"""The arithmetic operators whose operands must agree in dimension."""
+
+_FIELD_DIMENSIONS: dict[tuple[type, str], str | None] = {}
+"""Each model field's ``x-eq1-dimension`` mark, by class and field name, computed once."""
+
+
+def _field_dimension(model: BaseModel, name: str) -> str | None:
+    key = (type(model), name)
+    if key not in _FIELD_DIMENSIONS:
+        field = type(model).model_fields[name]
+        _FIELD_DIMENSIONS[key] = field_marks(field.annotation).get(DIMENSION_KEY)
+    return _FIELD_DIMENSIONS[key]
+
+
+def _unit_dimension(unit: str | None) -> str | None:
+    return None if unit is None else _UNIT_DIMENSIONS.get(unit)
+
+
+class _Dimensions:
+    """The dimensions of the program's symbols, from their declared units, collected in program order."""
+
+    def __init__(self) -> None:
+        self.symbols: dict[str, str | None] = {}
+        self.externals: dict[str, str | None] = {}
+        self.sweeps: dict[str, str | None] = {}
+
+    def collect(self, value: Any) -> None:
+        if isinstance(value, VariableDecl | ParameterDecl):
+            self.symbols[value.name] = _unit_dimension(value.unit)
+        elif isinstance(value, ExternalDecl):
+            self.externals[str(value.name)] = _unit_dimension(value.unit)
+        elif isinstance(value, SweepDecl):
+            self.sweeps[value.name] = _unit_dimension(value.unit)
+        elif isinstance(value, SweepGroup):
+            for spec in value.sweeps:
+                self.sweeps[spec.name] = _unit_dimension(spec.unit)
+        elif isinstance(value, Iteration):
+            refs = value.var if isinstance(value.var, list) else [value.var]
+            iterables = value.items if isinstance(value.items, list) else [value.items]
+            for ref, iterable in zip(refs, iterables, strict=False):
+                # An item of a sweep has the sweep's unit; ranges, linspaces and indices are not followed.
+                found = self.of(iterable) if isinstance(iterable, ExprBase) else None
+                self.symbols.setdefault(ref.var, found)
+
+    def of(self, node: Any) -> str | None:
+        """The dimension of *node*, after checking its operands; :obj:`None` when not known."""
+        if isinstance(node, VariableRef):
+            return self.symbols.get(node.var)
+        if isinstance(node, ExternalRef):
+            return self.externals.get(node.ext)
+        if isinstance(node, SymbolExpr):
+            return self.of(node.symbol)
+        if isinstance(node, LiteralExpr):
+            tag = dimension_tag_of(node.value)
+            return "voltage" if tag == "complex_voltage" else tag
+        if isinstance(node, IndexExpr):
+            for index in node.indices:
+                self.of(index)
+            return self.of(node.operand)
+        if isinstance(node, SweepExpr):
+            return self.sweeps.get(node.sweep)
+        if isinstance(node, LenExpr):
+            self.of(node.operand)
+            return None
+        if isinstance(node, UnaryExpr):
+            return self.of(node.rhs)
+        if isinstance(node, BinaryExpr):
+            lhs, rhs = self.of(node.lhs), self.of(node.rhs)
+            if node.binary_op not in _SAME_DIMENSION:
+                return None
+            self.agree(lhs, rhs, repr(node.binary_op))
+            return lhs or rhs
+        if isinstance(node, CompareExpr):
+            self.agree(self.of(node.lhs), self.of(node.rhs), repr(node.compare_op))
+            return None
+        if isinstance(node, NotExpr):
+            self.of(node.rhs)
+            return None
+        if isinstance(node, LogicalExpr):
+            self.of(node.lhs)
+            self.of(node.rhs)
+            return None
+        if isinstance(node, CallExpr):
+            args = [self.of(arg) for arg in node.args]
+            if node.function in ("min", "max"):
+                known = [arg for arg in args if arg is not None]
+                for other in known[1:]:
+                    self.agree(known[0], other, repr(node.function))
+                return known[0] if known else None
+            if node.function in ("abs", "real", "imag", "conj"):
+                return args[0] if args else None
+            return None
+        tag = dimension_tag_of(node)  # a quantity written as a value, as an assign may hold
+        return "voltage" if tag == "complex_voltage" else tag
+
+    @staticmethod
+    def agree(lhs: str | None, rhs: str | None, where: str) -> None:
+        if lhs is not None and rhs is not None and lhs != rhs:
+            raise ValueError(f"{where} combines a {lhs} with a {rhs}")
+
+
+def check_dimensions(body: OpSequence) -> None:
+    """Check expression dimensions against the declared units and the fields; see the module docstring.
+
+    :param body: The program.
+    :raises ValueError: At the first value of a dimension its place does not allow.
+    """
+    _check_dimensions(body, _Dimensions())
+
+
+def _check_dimensions(sequence: OpSequence, dims: _Dimensions) -> None:
+    for item in sequence.items:
+        if isinstance(item, OpSequence):
+            _check_dimensions(item, dims)
+            continue
+        dims.collect(item)
+        for node in _expressions(item):
+            dims.of(node)
+        _check_fields(item, dims)
+        if isinstance(item, Assign):
+            dims.agree(dims.of(item.target), dims.of(item.value), f"assign to {item.target.var!r}")
+        for child in _bodies(item):
+            _check_dimensions(child, dims)
+
+
+def _check_fields(model: BaseModel, dims: _Dimensions) -> None:
+    """Refuse a reference or expression whose known dimension differs from its field's mark."""
+    for name, value in model.__dict__.items():
+        if name not in type(model).model_fields:
+            continue
+        if isinstance(value, ExprBase | VariableRef | ExternalRef):
+            expected = _field_dimension(model, name)
+            found = dims.of(value)
+            if expected is not None and found is not None and found != expected:
+                raise ValueError(f"{type(model).__name__}.{name} is a {expected}, but its value is a {found}")
+        elif isinstance(value, OpSequence):
+            continue
+        elif isinstance(value, BaseModel) and not isinstance(value, RootModel):
+            _check_fields(value, dims)
