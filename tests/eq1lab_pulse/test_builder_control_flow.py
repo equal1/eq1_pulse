@@ -12,9 +12,9 @@ from eq1_pulse.builder import (
     break_,
     build_document,
     build_sequence,
-    case,
+    case_,
     continue_,
-    default,
+    default_,
     discriminate,
     elif_,
     else_,
@@ -118,11 +118,11 @@ class TestSwitch:
         with build_sequence() as seq:
             var_decl("outcome", "int")
             with switch_("outcome"):
-                with case(1):
+                with case_(1):
                     play("q1_drive", _pulse())
-                with case(2, 3):
+                with case_(2, 3):
                     play("q2_drive", _pulse())
-                with default():
+                with default_():
                     wait("q1_drive", duration="20ns")
         switch = seq.items[-1]
         assert isinstance(switch, Switch)
@@ -135,7 +135,7 @@ class TestSwitch:
         with build_sequence() as seq:
             var_decl("n", "int")
             with switch_(expr(var("n")) + 1):
-                with case(0):
+                with case_(0):
                     play("q1_drive", _pulse())
         switch = seq.items[-1]
         assert isinstance(switch, Switch)
@@ -144,7 +144,7 @@ class TestSwitch:
     def test_nested_in_a_case(self) -> None:
         with build_sequence() as seq:
             var_decl("n", "int")
-            with switch_("n"), case(0), switch_("n"), case(1):
+            with switch_("n"), case_(0), switch_("n"), case_(1):
                 play("q1_drive", _pulse())
         outer = seq.items[-1]
         assert isinstance(outer, Switch)
@@ -153,7 +153,7 @@ class TestSwitch:
     def test_a_document_checks_the_value_type(self) -> None:
         with pytest.raises(ValueError, match="not an integer"), build_document():
             var_decl("x", "float")
-            with switch_("x"), case(0):
+            with switch_("x"), case_(0):
                 pass
 
     def test_an_operation_directly_inside(self) -> None:
@@ -172,31 +172,31 @@ class TestSwitch:
         with pytest.raises(ValueError, match="matched twice"), build_sequence():
             var_decl("n", "int")
             with switch_("n"):
-                with case(1):
+                with case_(1):
                     pass
-                with case(2, 1):
+                with case_(2, 1):
                     pass
 
     @pytest.mark.parametrize("value", [1.0, True, "1"])
     def test_a_case_value_not_an_integer(self, value: Any) -> None:
         with pytest.raises(TypeError, match="not an integer"), build_sequence():
             var_decl("n", "int")
-            with switch_("n"), case(value):
+            with switch_("n"), case_(value):
                 pass
 
     def test_a_case_after_default(self) -> None:
         with pytest.raises(RuntimeError, match="default"), build_sequence():
             var_decl("n", "int")
             with switch_("n"):
-                with case(1):
+                with case_(1):
                     pass
-                with default():
+                with default_():
                     pass
-                with case(2):
+                with case_(2):
                     pass
 
     def test_case_outside_a_switch(self) -> None:
-        with pytest.raises(RuntimeError, match="directly inside a switch_"), build_sequence(), case(1):
+        with pytest.raises(RuntimeError, match="directly inside a switch_"), build_sequence(), case_(1):
             pass
 
     def test_a_literal_boolean_value(self) -> None:
@@ -206,13 +206,13 @@ class TestSwitch:
     def test_a_condition_as_value(self) -> None:
         with pytest.raises(ValueError, match="is a condition"), build_sequence():
             var_decl("n", "int")
-            with switch_(expr(var("n")) > 1), case(0):
+            with switch_(expr(var("n")) > 1), case_(0):
                 pass
 
     def test_an_exception_inside_adds_nothing(self) -> None:
         with build_sequence() as seq:
             var_decl("n", "int")
-            with pytest.raises(KeyError), switch_("n"), case(0):
+            with pytest.raises(KeyError), switch_("n"), case_(0):
                 raise KeyError("boom")
         assert not any(isinstance(item, Switch) for item in seq.items)
 

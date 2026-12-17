@@ -39,7 +39,7 @@ class SwitchFrame:
 
     Operations are frozen and a switch needs at least one case, so the
     :class:`~eq1_pulse.models.sequence.Switch` is made when the block closes. Inside the block only
-    ``case()`` and ``default()`` may be written.
+    ``case_()`` and ``default_()`` may be written.
     """
 
     _context_kind: ClassVar[Literal["switch"]] = "switch"
@@ -224,10 +224,10 @@ def _current_context(operation_name: str = "") -> Any:
             msg = "No active building context. Use build_sequence() or build_schedule() context manager first."
         raise RuntimeError(msg)
     top = state.context_stack[-1]
-    if isinstance(top, SwitchFrame) and operation_name not in ("case()", "default()"):
+    if isinstance(top, SwitchFrame) and operation_name not in ("case_()", "default_()"):
         raise RuntimeError(
             f"{operation_name or 'an operation'} is directly inside switch_(): "
-            "write it inside a case() or default() block"
+            "write it inside a case_() or default_() block"
         )
     return top
 

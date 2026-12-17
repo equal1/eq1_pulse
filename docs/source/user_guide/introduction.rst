@@ -193,9 +193,9 @@ Control Flow
     .. code-block:: python
 
         with switch_("outcome"):
-            with case(1):
+            with case_(1):
                 play("q1", correction_pulse)
-            with case(2, 3):
+            with case_(2, 3):
                 play("q2", correction_pulse)
 
 Next Steps

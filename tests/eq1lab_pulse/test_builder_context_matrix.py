@@ -12,7 +12,7 @@ import pytest
 from eq1_pulse.builder import (
     barrier,
     build_sequence,
-    case,
+    case_,
     demod_integration,
     discriminate,
     for_,
@@ -97,7 +97,7 @@ def _sequence_context(kind: str):
                 with sub_sequence():
                     yield
             case "switch_":
-                with switch_("sweep"), case(0):
+                with switch_("sweep"), case_(0):
                     yield
             case _:  # pragma: no cover - guards the parametrization
                 raise AssertionError(kind)

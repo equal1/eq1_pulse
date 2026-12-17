@@ -170,11 +170,11 @@ __all__ = (
     "build_document",
     "build_sequence",
     "call_expr_",
-    "case",
+    "case_",
     "channel",
     "compensate_dc",
     "continue_",
-    "default",
+    "default_",
     "demod_integration",
     "discriminate",
     "elif_",
@@ -867,7 +867,7 @@ def else_() -> Iterator[OpSequence]:
 def switch_(value: int | str | SymbolRefLike | ExprLike) -> Iterator[SwitchFrame]:
     """Context manager for a ``switch``: the case whose literals match *value* runs.
 
-    Inside it write :func:`case` blocks, then at most one :func:`default` block, and nothing else.
+    Inside it write :func:`case_` blocks, then at most one :func:`default_` block, and nothing else.
     The switch is added when the block closes. It is timed as the ``if``/``elif`` chain it stands
     for: only the path taken takes time.
 
@@ -890,11 +890,11 @@ def switch_(value: int | str | SymbolRefLike | ExprLike) -> Iterator[SwitchFrame
             var_decl("outcome", "int")
             # ... measure two qubits and compute outcome, 0 to 3 ...
             with switch_("outcome"):
-                with case(1):
+                with case_(1):
                     play("q1_drive", square_pulse(duration="20ns", amplitude="100mV"))
-                with case(2, 3):
+                with case_(2, 3):
                     play("q2_drive", square_pulse(duration="20ns", amplitude="100mV"))
-                with default():
+                with default_():
                     wait("q1_drive", duration="20ns")
     """
     if isinstance(value, bool):
@@ -912,7 +912,7 @@ def switch_(value: int | str | SymbolRefLike | ExprLike) -> Iterator[SwitchFrame
     finally:
         _pop_context()
     if not frame.cases:
-        raise RuntimeError("switch_(): the block has no case(); write at least one")
+        raise RuntimeError("switch_(): the block has no case_(); write at least one")
     switch = Switch(value=validated, cases=frame.cases, default=frame.default)  # type: ignore[arg-type]
     _add_to_sequence(parent, switch)
 
@@ -922,31 +922,31 @@ def _switch_frame(context_name: str) -> SwitchFrame:
     if not isinstance(frame, SwitchFrame):
         raise RuntimeError(f"{context_name} must be directly inside a switch_() block")
     if frame.default is not None:
-        raise RuntimeError(f"{context_name}: the switch_() block already has its default(), which comes last")
+        raise RuntimeError(f"{context_name}: the switch_() block already has its default_(), which comes last")
     return frame
 
 
 @contextmanager
-def case(*values: int) -> Iterator[OpSequence]:
+def case_(*values: int) -> Iterator[OpSequence]:
     """Context manager for one case of the :func:`switch_` block it is directly inside.
 
     :param values: The integer literals the case matches, at least one; each belongs to one case
     :yield: The case's body being built
 
-    :raises RuntimeError: If not directly inside a ``switch_`` block, or after its :func:`default`
+    :raises RuntimeError: If not directly inside a ``switch_`` block, or after its :func:`default_`
     :raises TypeError: If no value is given, or one is not an integer
     :raises ValueError: If a value is already matched by an earlier case or listed twice
     """
-    frame = _switch_frame("case()")
+    frame = _switch_frame("case_()")
     if not values:
-        raise TypeError("case() needs at least one value")
+        raise TypeError("case_() needs at least one value")
     for value in values:
         if isinstance(value, bool) or not isinstance(value, int):
-            raise TypeError(f"case(): {value!r} is not an integer literal")
+            raise TypeError(f"case_(): {value!r} is not an integer literal")
     seen = {value for each in frame.cases for value in each.match}
     for index, value in enumerate(values):
         if value in seen or value in values[:index]:
-            raise ValueError(f"case(): {value} is matched twice; each literal belongs to one case")
+            raise ValueError(f"case_(): {value} is matched twice; each literal belongs to one case")
     body = OpSequence([])
     frame.cases.append(SwitchCase(match=list(values), body=body))
     _push_context(frame.cases[-1].body)
@@ -957,16 +957,16 @@ def case(*values: int) -> Iterator[OpSequence]:
 
 
 @contextmanager
-def default() -> Iterator[OpSequence]:
+def default_() -> Iterator[OpSequence]:
     """Context manager for the ``default`` of the :func:`switch_` block it is directly inside.
 
-    It runs when no case matches, and comes after every :func:`case`.
+    It runs when no case matches, and comes after every :func:`case_`.
 
     :yield: The ``default`` body being built
 
     :raises RuntimeError: If not directly inside a ``switch_`` block, or it already has a ``default``
     """
-    frame = _switch_frame("default()")
+    frame = _switch_frame("default_()")
     frame.default = OpSequence([])
     _push_context(frame.default)
     try:

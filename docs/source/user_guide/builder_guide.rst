@@ -1504,22 +1504,22 @@ Example, active reset:
         # Qubit was in |0>, wait as long
         wait("qubit", duration="100ns")
 
-Switch (``switch_``, ``case``, ``default``)
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Switch (``switch_``, ``case_``, ``default_``)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Run the case whose integer literals match a value. Inside a ``switch_`` block write ``case``
-blocks, then at most one ``default`` block, and nothing else:
+Run the case whose integer literals match a value. Inside a ``switch_`` block write ``case_``
+blocks, then at most one ``default_`` block, and nothing else:
 
 .. code-block:: python
 
     var_decl("outcome", "int")
     # ... measure two qubits and compute outcome, 0 to 3 ...
     with switch_("outcome"):
-        with case(1):
+        with case_(1):
             play("q1_drive", square_pulse(duration="20ns", amplitude="100mV"))
-        with case(2, 3):
+        with case_(2, 3):
             play("q2_drive", square_pulse(duration="20ns", amplitude="100mV"))
-        with default():
+        with default_():
             wait("q1_drive", duration="20ns")
 
 The value is an integer: a literal, a variable, a parameter or an external constant, or an
