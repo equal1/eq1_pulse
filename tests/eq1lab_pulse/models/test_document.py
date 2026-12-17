@@ -10,6 +10,7 @@ from eq1_pulse.builder import (
     measure,
     play,
     record,
+    reset_phase,
     set_frequency,
     square_pulse,
     var_decl,
@@ -96,6 +97,19 @@ class TestDocumentValidation:
         with build_document(durations="exact") as doc:
             wait("q1_drive", duration="20500ps")
         assert doc.model_dump(mode="json")["durations"] == "exact"
+
+    def test_reset_phase_needs_no_direction(self):
+        with build_document() as doc:
+            var_decl("iq", "complex", unit="mV")
+            reset_phase("q1_drive", "q1_readout")
+            play("q1_drive", square_pulse(duration="20ns", amplitude="100mV"))
+            record("q1_readout", "iq", duration="1us", integration=full_integration())
+        assert doc.channels["q1_drive"].direction is ChannelDirection.Out
+        assert doc.channels["q1_readout"].direction is ChannelDirection.In
+
+    def test_reset_phase_names_declared_channels(self):
+        with pytest.raises(ValidationError, match="not declared"):
+            Document.model_validate({"eq1_pulse": "1.0", "body": [{"reset_phase": {"channels": ["q9"]}}]})
 
     def test_bare_sequence_is_refused(self):
         with pytest.raises(ValidationError, match="a bare operation sequence is not a document; wrap it"):

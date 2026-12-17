@@ -20,7 +20,7 @@ Examples
     with build_sequence() as seq:
         play("ch1", square_pulse(duration="10us", amplitude="100mV"))
         wait("ch1", duration="5us")
-        play("ch1", sine_pulse(duration="20us", amplitude="50mV", frequency="5GHz"))
+        play("ch1", sine_pulse(duration="20us", amplitude="50mV", frequency="50MHz"))
 
     # Using control flow
     with build_sequence() as seq:
@@ -49,6 +49,7 @@ from ..models.channel_ops import (
     FullIntegration,
     Play,
     Record,
+    ResetPhase,
     SetFrequency,
     SetPhase,
     ShiftFrequency,
@@ -196,6 +197,7 @@ __all__ = (
     "pulse_ref",
     "record",
     "repeat",
+    "reset_phase",
     "set_frequency",
     "set_phase",
     "shift_frequency",
@@ -1476,7 +1478,7 @@ def barrier(
         with build_sequence():
             # Operations on different channels may have different durations
             play("drive", square_pulse(duration="10us", amplitude="100mV"))
-            play("readout", sine_pulse(duration="5us", amplitude="50mV", frequency="5GHz"))
+            play("readout", sine_pulse(duration="5us", amplitude="50mV", frequency="50MHz"))
 
             # Barrier ensures both channels are synchronized before continuing
             barrier("drive", "readout")
@@ -1533,10 +1535,13 @@ def set_frequency(
     channel: ChannelRefLike,
     frequency: FrequencyLike | SymbolRefLike | ExprLike,
 ) -> None:
-    """Set channel frequency.
+    """Set the frequency of a channel's frame: an absolute frequency, applied continuously.
+
+    The compiler subtracts the line's local oscillator. The change is held until the next play or
+    record on the frame, and is refused while one is still running there.
 
     :param channel: Channel to set frequency on
-    :param frequency: Frequency to set
+    :param frequency: The absolute frequency to set
 
     Examples
 
@@ -1589,10 +1594,13 @@ def set_phase(
     channel: ChannelRefLike,
     phase: PhaseLike | SymbolRefLike | ExprLike,
 ) -> None:
-    """Set channel phase.
+    """Set the phase offset of a channel's frame over its running carrier.
+
+    The carrier keeps running: ``set_phase(ch, 0)`` zeroes the offset, and :func:`reset_phase`
+    restarts the carrier. The change is held until the next play or record on the frame.
 
     :param channel: Channel to set phase on
-    :param phase: Phase to set
+    :param phase: The phase offset to set
 
     Examples
 
@@ -1617,7 +1625,7 @@ def shift_phase(
     channel: ChannelRefLike,
     phase: PhaseLike | SymbolRefLike | ExprLike,
 ) -> None:
-    """Shift channel phase.
+    """Add to the phase offset of a channel's frame: a virtual Z.
 
     :param channel: Channel to shift phase on
     :param phase: Phase shift amount
@@ -1638,6 +1646,40 @@ def shift_phase(
     context = _current_context("shift_phase()")
     if not _in_sequence(context):
         raise _not_a_sequence_context("shift_phase()")
+    _add_to_sequence(context, op)
+
+
+def reset_phase(
+    *channels: ChannelRefLike,
+    duration: DurationLike | SymbolRefLike | ExprLike | None = None,
+) -> None:
+    """Restart the carriers of *channels*, every channel the document declares when none is given.
+
+    The channels align, as at a barrier, and each carrier's phase is 0 at that instant, so they are
+    phase-coherent with each other. Phase offsets are left alone: ``set_phase(ch, 0)`` zeroes one.
+
+    :param channels: The channels whose carriers restart; none for every declared channel
+    :param duration: The time the reset occupies on every channel; without it the reset takes no
+        time in the document and the compiler realises it as its target allows
+
+    Examples
+
+    .. code-block:: python
+
+        from eq1_pulse.builder import *
+
+        with build_sequence():
+            with repeat(1000, var="shot"):
+                reset_phase()  # every channel, coherent at the top of each shot
+                play("q1_drive", square_pulse(duration="20ns", amplitude="100mV"))
+    """
+    if duration is not None:
+        duration = _coerce_or_ref(duration, coerce=as_duration, param_name="duration", context="reset_phase()")  # type: ignore[assignment]
+    op = ResetPhase(*(as_channel_ref(ch) for ch in channels), duration=duration)  # type: ignore[arg-type]
+
+    context = _current_context("reset_phase()")
+    if not _in_sequence(context):
+        raise _not_a_sequence_context("reset_phase()")
     _add_to_sequence(context, op)
 
 

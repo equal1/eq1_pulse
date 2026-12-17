@@ -202,53 +202,49 @@ Example:
 
     wait("qubit", duration="100ns")
 
-Setting Frequency
-~~~~~~~~~~~~~~~~~
+Frames: Frequency and Phase
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The ``set_frequency()`` function changes the oscillator frequency for a channel:
+Each channel has a frame: a carrier at the frame's frequency, and a phase offset over it. Channels
+share a frame only where the target's channel map says so, and a frame operation acts on every
+channel that shares it.
 
 .. code-block:: python
 
-    set_frequency(channel, frequency)
+    set_frequency(channel, frequency)  # the frame's frequency, absolute
+    shift_frequency(channel, frequency)  # add to it
+    set_phase(channel, phase)  # the phase offset over the running carrier
+    shift_phase(channel, phase)  # add to the offset: a virtual Z
+    reset_phase(*channels, duration=None)  # restart the carriers, coherent with each other
 
 Example:
 
 .. code-block:: python
 
-    set_frequency("qubit", frequency="5.2GHz")
+    set_frequency("qubit", "5.2GHz")
+    set_frequency("qubit", var("freq"))  # or a variable
+    set_phase("drive", "90deg")
+    shift_phase("drive", "45deg")
+    reset_phase("drive", "readout")
 
-    # Or with a variable
-    set_frequency("qubit", var("freq"))
-
-Setting Phase
-~~~~~~~~~~~~~
-
-The ``set_phase()`` function updates the phase of a channel:
-
-.. code-block:: python
-
-    set_phase(channel, phase)
-
-Example:
-
-.. code-block:: python
-
-    set_phase("drive", phase="90deg")
-
-Shifting Phase
-~~~~~~~~~~~~~~
-
-The ``shift_phase()`` function adds an offset to the current phase:
-
-.. code-block:: python
-
-    shift_phase(channel, phase)
-
-Example:
-
-.. code-block:: python
-
-    shift_phase("drive", phase="45deg")
+* **Absolute frequencies.** ``set_frequency`` takes the carrier's frequency, such as a qubit's; the
+  compiler subtracts the line's local oscillator, read from the channel map. A change is
+  continuous: the carrier's phase carries over.
+* **Offsets, not total phase.** ``set_phase`` sets the offset over the running carrier, so
+  ``set_phase(ch, 0)`` zeroes the offset and leaves the carrier running. ``reset_phase`` restarts
+  the carriers of the channels it names -- every declared channel when it names none -- at one
+  instant, as at a barrier, and leaves the offsets alone. ``reset_phase()`` at the top of a shot
+  loop makes every shot start with the same carrier phase.
+* **Held until the next play.** A frame change takes no time. It is held until the next ``play`` or
+  ``record`` on a channel of the frame, and applied there. A ``wait`` applies nothing, while a play of
+  a zero-amplitude pulse is a play, and does. ``set_frequency`` and ``reset_phase`` need the frame
+  idle: a compiler refuses one while a play or record on the frame is still running.
+* **In a run-time branch.** A ``set_phase`` or ``set_frequency`` in a branch with no play after it in
+  that branch is carried to the next play in a run-time variable, which a compiler may warn about.
+  A ``shift_phase`` costs nothing there.
+* **At the start.** A program starts with each frame at the channel map's frequency, an offset of 0
+  and its carrier reset. Nothing is reset implicitly between shots, and nothing carries over
+  between runs.
 
 Barriers
 ~~~~~~~~
@@ -423,14 +419,17 @@ Example:
 Sine Pulse
 ~~~~~~~~~~
 
-A sinusoidal waveform:
+A complex sinusoid, as an envelope over the frame's carrier:
 
 .. code-block:: python
 
     sine_pulse(*, duration, amplitude, frequency, to_frequency=None)
 
-The ``to_frequency`` parameter enables frequency-swept (chirp) pulses. When specified, the frequency
-linearly sweeps from ``frequency`` to ``to_frequency`` over the pulse duration.
+``frequency`` is relative to the carrier: a sideband, which may be negative, at most half the
+target's sample rate either way. The ``to_frequency`` parameter makes a chirp: the frequency sweeps
+linearly from ``frequency`` to ``to_frequency`` over the pulse. The samples are
+``A·exp(i·2π·((f₁ − f₀)/(2T)·t + f₀)·t)``, with ``A`` the amplitude, ``T`` the duration and the
+phase 0 at the start; see :class:`~eq1_pulse.models.pulse_types.SinePulse`.
 
 .. note::
     Phase is controlled through the **complex amplitude** parameter.
@@ -447,22 +446,22 @@ Example:
     pulse = sine_pulse(
         duration="1us",
         amplitude="30mV",
-        frequency="5GHz"
+        frequency="50MHz"
     )
 
     # Sine pulse with 45-degree phase shift
     pulse = sine_pulse(
         duration="1us",
         amplitude="30mV" @ phase("45deg"),
-        frequency="5GHz"
+        frequency="50MHz"
     )
 
     # Chirp pulse with frequency sweep and 90-degree initial phase shift
     chirp = sine_pulse(
         duration="1us",
         amplitude="30mV" @ phase(deg=90),
-        frequency="5GHz",
-        to_frequency="6GHz"
+        frequency="50MHz",
+        to_frequency="100MHz"
     )
 
 External Pulse
@@ -734,12 +733,13 @@ to the signal's edge off the mean trace:
 
     with build_document():
         with repeat(500, var="shot"):
+            reset_phase("readout_drive", "readout")
             play("readout_drive", square_pulse(duration="1us", amplitude="50mV"))
             trace("readout", "adc", duration="1us", time_of_flight="0ns", mode="average", fold=["shot"])
             wait("readout_drive", duration="1us")  # let the resonator empty
 
 Averaging raw samples needs the readout carrier at the same phase on every shot, or the shots cancel
-out. The format has no operation for that reset yet, so the target has to reset the carrier itself.
+out: ``reset_phase`` at the top of the shot restarts the carriers of both channels together.
 
 ``mode="last"`` keeps one shot instead, to see the noise. A target with one scope memory can keep
 only one trace key, and folds every loop around it.
@@ -2012,7 +2012,7 @@ Best Practices
                play(channel, sine_pulse(
                    duration=duration,
                    amplitude=amplitude,
-                   frequency="5GHz"
+                   frequency="50MHz"
                ))
 
 Complete Example

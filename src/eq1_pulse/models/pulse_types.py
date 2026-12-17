@@ -123,7 +123,20 @@ class SquarePulse(AnalogPulseBase):
 
 
 class SinePulse(AnalogPulseBase):
-    """Sine wave pulse with optional frequency sweep."""
+    r"""A complex sinusoid, or a linear chirp, as an envelope over the frame's carrier.
+
+    Its samples, as quantify-scheduler computes them, are
+
+    .. math::
+
+        s(t) = A \exp\left(i 2\pi \left(\frac{f_1 - f_0}{2T} t + f_0\right) t\right)
+
+    where :math:`A` is the (complex) :attr:`amplitude`, :math:`T` the :attr:`duration`, :math:`f_0`
+    the :attr:`frequency` and :math:`f_1` the :attr:`to_frequency` (:math:`f_0` without one), at
+    :math:`t_k = k / f_s` for :math:`k = 0, \ldots, N-1` with :math:`N = \operatorname{round}(T f_s)`
+    and :math:`f_s` the target's sample rate. The phase is 0 at :math:`t = 0`. Each frequency is
+    relative to the frame's carrier, may be negative, and must satisfy :math:`|f| \le f_s / 2`.
+    """
 
     pulse_type: Literal["sine"] = "sine"
     """The type discriminator, always "sine"."""

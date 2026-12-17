@@ -23,7 +23,7 @@ Examples
     with build_sequence() as seq:
         play("ch1", square_pulse(duration="10us", amplitude="100mV"))
         wait("ch1", duration="5us")
-        play("ch1", sine_pulse(duration="20us", amplitude="50mV", frequency="5GHz"))
+        play("ch1", sine_pulse(duration="20us", amplitude="50mV", frequency="50MHz"))
 
     # Using control flow in sequences
     with build_sequence() as seq:
@@ -90,6 +90,7 @@ from .core import (
     pulse_ref,
     record,
     repeat,
+    reset_phase,
     set_frequency,
     set_phase,
     shift_frequency,
@@ -150,6 +151,7 @@ __all__ = (
     "pulse_ref",
     "record",
     "repeat",
+    "reset_phase",
     "set_frequency",
     "set_phase",
     "shift_frequency",

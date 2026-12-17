@@ -3,6 +3,24 @@
 These models define various operations that can be performed on channels,
 including playing pulses, waiting, setting frequencies and phases,
 and recording data.
+
+**Frames.** Each channel has a frame: a carrier at the frame's frequency, and a phase offset over
+it. Channels share a frame only where the target's channel map says so; a frame operation acts on
+the frame of the channel it names, so on every channel sharing it, and is an implicit barrier
+across them.
+
+- A program starts with each frame at the frequency the channel map gives it, an offset of 0 and
+  its carrier reset. Within a run nothing is reset implicitly -- frames carry over between the
+  passes of a shot loop -- and nothing carries over between runs.
+- A frame change takes no time in the document. It is held until the next :class:`Play` or
+  :class:`Record` on a channel of its frame, and applied there; a record demodulates with the frame,
+  so it sees the change. A :class:`Wait` leaves a channel idle and applies no held change; a play
+  of a zero-amplitude pulse is a play, and applies them.
+- :class:`SetPhase` and :class:`ShiftPhase` may be written anywhere; :class:`SetFrequency` and
+  :class:`ResetPhase` are refused, by a compiler, while a play or record on a channel of the frame
+  is still running.
+- Frequencies are absolute: a compiler subtracts the line's local oscillator, read from the channel
+  map. A frequency change is continuous: the carrier's phase carries over.
 """
 
 from __future__ import annotations
@@ -34,6 +52,7 @@ __all__ = (
     "IntegrationType",
     "Play",
     "Record",
+    "ResetPhase",
     "SetFrequency",
     "SetPhase",
     "ShiftFrequency",
@@ -227,20 +246,30 @@ class WaitForTrigger(ChannelOpBase):
 
 
 class SetFrequency(ChannelOpBase):
-    """Set the frequency of a channel."""
+    """Set the frequency of a channel's frame, an absolute frequency.
+
+    A compiler subtracts the line's local oscillator, read from the channel map, so a swept
+    frequency still binds without recompiling. The change is continuous -- the carrier's phase
+    carries over -- and, like every frame change, held until the next play or record on the frame.
+    A compiler refuses it while a play or record on the frame is still running.
+    """
 
     op_type: Literal["set_frequency"] = "set_frequency"
     """The operation type discriminator, always set to "set_frequency"."""
 
     frequency: Frequency | ValueRef
-    """The frequency to set."""
+    """The frequency to set, absolute: the carrier's frequency, not an offset from the local oscillator."""
 
     def __init__(self, channel: ChannelRefLike, frequency: FrequencyLike | ValueRefLike, **data):  # noqa: D107
         super().__init__(channel=channel, frequency=frequency, **data)
 
 
 class ShiftFrequency(ChannelOpBase):
-    """Add a frequency shift to the channel frequency."""
+    """Add a frequency shift to the frequency of a channel's frame.
+
+    A difference, so the same whatever the local oscillator. Continuous and held as
+    :class:`SetFrequency` is.
+    """
 
     op_type: Literal["shift_frequency"] = "shift_frequency"
     """The operation type discriminator, always set to "shift_frequency"."""
@@ -252,19 +281,28 @@ class ShiftFrequency(ChannelOpBase):
 
 
 class SetPhase(ChannelOpBase):
-    """Set the phase of a channel."""
+    """Set the phase offset of a channel's frame over its running carrier.
+
+    Not the total phase: the carrier keeps running underneath, so ``set_phase(0)`` zeroes the offset
+    and leaves the carrier where it is. Restarting the carrier is :class:`ResetPhase`. The change is
+    held until the next play or record on the frame; it may be written anywhere.
+    """
 
     op_type: Literal["set_phase"] = "set_phase"
     """The type discriminator, always "set_phase"."""
     phase: Phase | ValueRef
-    """The phase to set."""
+    """The phase offset to set."""
 
     def __init__(self, /, channel: ChannelRefLike, phase: PhaseLike | ValueRefLike, **data):  # noqa: D107
         super().__init__(channel=channel, phase=phase, **data)
 
 
 class ShiftPhase(ChannelOpBase):
-    """Add a phase shift to the channel phase."""
+    """Add to the phase offset of a channel's frame: a virtual Z.
+
+    It may be written anywhere. Like every frame change it takes effect at the next play or record
+    on the frame; a compiler may apply it sooner, while nothing on the frame is running.
+    """
 
     op_type: Literal["shift_phase"] = "shift_phase"
     """The type discriminator, always "shift_phase"."""
@@ -273,6 +311,57 @@ class ShiftPhase(ChannelOpBase):
 
     def __init__(self, /, channel: ChannelRefLike, phase: PhaseLike | ValueRefLike, **data):  # noqa: D107
         super().__init__(channel=channel, phase=phase, **data)
+
+
+class ResetPhase(ChannelsOpBase):
+    """Restart the carriers of the listed channels, every channel the document declares when none is.
+
+    The channels align, as at a barrier, and each carrier's phase is 0 at that instant: the channels
+    are then phase-coherent with each other. The phase offsets are left alone (``set_phase(0)``
+    zeroes one). A per-shot reset is a ``reset_phase`` with no channels at the top of the shot loop.
+
+    Without :attr:`duration` it takes no time in the document, and a compiler realises it as its
+    target allows -- an update on its own, or a short waveform -- stating the cost, or refuses. With
+    :attr:`duration` it occupies that time on every listed channel, and a compiler that needs longer
+    refuses. Every listed frame must be idle at that instant: a compiler refuses a reset while a play
+    or record on one is still running.
+
+    Wire form: ``{"reset_phase": {"channels": [...], "duration": ...}}``, or the bare tag
+    ``"reset_phase"`` for every channel and no duration.
+    """
+
+    op_type: Literal["reset_phase"] = "reset_phase"
+    """The type discriminator, always "reset_phase"."""
+    channels: list[ChannelTarget] = Field(default_factory=list)
+    """The channels whose carriers restart; every channel the document declares when empty."""
+    duration: Duration | ValueRef | None = None
+    """The time the reset occupies on every listed channel; none in the document when not given."""
+
+    if TYPE_CHECKING:
+
+        @overload
+        def __init__(
+            self,
+            /,
+            *,
+            channels: list[ChannelRefLike] | None = None,
+            duration: DurationLike | ValueRefLike | None = None,
+            **data,
+        ): ...
+
+        @overload
+        def __init__(
+            self, /, *channels: ChannelRefLike, duration: DurationLike | ValueRefLike | None = None, **data
+        ): ...
+
+        def __init__(self, *args, **data): ...  # noqa: D107
+
+    @model_validator(mode="after")
+    def _validate_channels(self) -> Self:
+        names = [ch.root for ch in self.channels if isinstance(ch, ChannelRef)]
+        if len(names) != len(set(names)):
+            raise ValueError(f"reset_phase names a channel twice: {names}")
+        return self
 
 
 class Record(ChannelOpBase):
@@ -498,6 +587,7 @@ type ChannelOp = Annotated[
     | ShiftFrequency
     | SetPhase
     | ShiftPhase
+    | ResetPhase
     | Record
     | Trace
     | CompensateDC,
@@ -518,6 +608,7 @@ from .expressions import ValueRef  # noqa: E402
 DemodIntegration.model_rebuild()
 Play.model_rebuild()
 Wait.model_rebuild()
+ResetPhase.model_rebuild()
 SetFrequency.model_rebuild()
 ShiftFrequency.model_rebuild()
 SetPhase.model_rebuild()

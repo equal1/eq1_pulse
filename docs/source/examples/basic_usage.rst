@@ -25,7 +25,7 @@ The most basic pulse sequence applies operations sequentially:
         play("readout", sine_pulse(
             duration="5us",
             amplitude="50mV",
-            frequency="5GHz"
+            frequency="50MHz"
         ))
 
     # The sequence is now built and available in 'seq'
