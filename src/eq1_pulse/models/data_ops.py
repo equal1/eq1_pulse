@@ -320,18 +320,21 @@ class ComparisonMode(StrEnum):
 
 
 class ComplexToRealProjectionMode(StrEnum):
-    """Projection modes for converting complex values to real values."""
+    """Projection modes for converting complex values to real values.
+
+    There is no phase projection: an angle wraps around, so a single threshold on it doesn't say
+    which side of the circle is true.
+    """
 
     RealPart = "real"
     ImaginaryPart = "imag"
     Magnitude = "abs"
-    Phase = "phase"
 
 
 if TYPE_CHECKING:
     ComparisonModeLiteral = Literal["<", "<=", ">", ">="]
     ComparisonModeLike = ComparisonMode | ComparisonModeLiteral
-    ComplexToRealProjectionModeLiteral = Literal["real", "imag", "abs", "phase"]
+    ComplexToRealProjectionModeLiteral = Literal["real", "imag", "abs"]
     ComplexToRealProjectionModeLike = ComplexToRealProjectionMode | ComplexToRealProjectionModeLiteral
 
 
@@ -345,9 +348,9 @@ class Discriminate(DataOpBase):
     not linear in its variables, or whose coefficients read a variable.
 
     The source z = I + iQ is turned by ``rotation`` θ -- multiplied by e^(iθ) -- then
-    projected: ``real`` gives I·cos θ - Q·sin θ, ``imag`` gives I·sin θ + Q·cos θ, ``abs`` ignores the
-    rotation, and ``phase`` is the angle of the turned value. This is the direction Qblox's
-    thresholding rotation turns, and the one :class:`~.channel_ops.DemodIntegration`'s ``phase`` turns.
+    projected: ``real`` gives I·cos θ - Q·sin θ, ``imag`` gives I·sin θ + Q·cos θ, and ``abs`` ignores
+    the rotation. This is the direction Qblox's thresholding rotation turns, and the one
+    :class:`~.channel_ops.DemodIntegration`'s ``phase`` turns.
     """
 
     op_type: Literal["discriminate"] = "discriminate"
@@ -363,7 +366,7 @@ class Discriminate(DataOpBase):
     compare: ComparisonMode = ComparisonMode.GreaterEqual
     """How the projected value is compared with the threshold: true when ``value <compare> threshold`` holds."""
     project: ComplexToRealProjectionMode = ComplexToRealProjectionMode.RealPart
-    """How the turned value is made real: ``real``, ``imag``, ``abs`` or ``phase``."""
+    """How the turned value is made real: ``real``, ``imag`` or ``abs``."""
 
     if TYPE_CHECKING:
 

@@ -487,9 +487,10 @@ count as one acquisition.
 linear combination of records with coefficients known at compile time, and nothing more general.
 The source :math:`z = I + iQ` is turned by ``rotation`` :math:`\theta` (0 by default), giving
 :math:`z e^{i\theta}`; projected to a real value by ``project``: ``real``, the default, is
-:math:`I\cos\theta - Q\sin\theta`, ``imag`` is :math:`I\sin\theta + Q\cos\theta`, ``abs``
-ignores the rotation, and ``phase`` is the angle of the turned value; and compared with
-``threshold`` by ``compare`` (``>=``, the default, ``>``, ``<=`` or ``<``).
+:math:`I\cos\theta - Q\sin\theta`, ``imag`` is :math:`I\sin\theta + Q\cos\theta`, and ``abs``
+ignores the rotation; and compared with ``threshold`` by ``compare`` (``>=``, the default, ``>``,
+``<=`` or ``<``). There is no phase projection: an angle wraps around, so one threshold can't say
+which side of the circle is true.
 
 Control Flow
 ------------
