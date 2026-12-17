@@ -145,8 +145,8 @@ what they mean, and two meanings may differ from what a 0.x program assumed:
 
 The rest only states what targets already did: ``set_phase`` sets the offset over the running
 carrier, ``shift_phase`` adds to it, frequency changes are continuous, and a frame change is held
-until the next play or record. ``reset_phase`` is new: it restarts the carriers of the channels it
-names, every declared channel when it names none, at one instant.
+until the next play or record. ``reset_phase`` is new: it resets the frames of the channels it
+names, every declared channel when it names none, carrier and offset both to 0.
 
 Durations
 ---------

@@ -3,8 +3,14 @@
 An :class:`~eq1_pulse.models.pulse_types.ExternalPulse` names a function and passes it ``params``. A
 function returns a normalised envelope, real or I/Q, computed from the parameters, the pulse's
 duration and the sample period a consumer asks for. Every sample's magnitude (an I/Q sample's
-complex magnitude) is at most 1, and :func:`sample` refuses one beyond it; the play's ``amplitude``,
-the reference amplitude, usually the peak, scales it.
+complex magnitude) is at most 1; the play's ``amplitude``, the reference amplitude, usually the
+peak, scales it. One rule holds for every consumer: a magnitude that rounds past 1 by at most
+``1e-9`` is clipped to exactly 1 (:func:`clip_to_unit`), and one further past 1 is refused.
+
+A consumer that applies the amplitude itself -- as a gain known only at run time, or rescaled to
+each output's full scale -- samples a copy of the pulse with an amplitude of 1 V:
+``sample(pulse.model_copy(update={"amplitude": Amplitude("1V")}), period)`` gives the normalised
+envelope.
 
 Registration is in-process and optional:
 
@@ -47,6 +53,7 @@ __all__ = (
     "PulseFunction",
     "SampleFunction",
     "check_registered_params",
+    "clip_to_unit",
     "get_pulse_function",
     "register_pulse_function",
     "sample",
@@ -70,7 +77,8 @@ returns a 1-D array of real or complex samples, each of magnitude at most 1.
 """
 
 _MAGNITUDE_TOLERANCE = 1e-9
-"""How far past 1 a sample's magnitude may round before :func:`sample` refuses it."""
+"""How far past 1 a sample's magnitude may round before :func:`sample` refuses it; within it, the
+sample is clipped to 1."""
 
 
 @dataclass(frozen=True)
@@ -357,10 +365,14 @@ def sample(pulse: ExternalPulse | SinePulse | ArbitrarySampledPulse, sample_peri
     :param pulse: The pulse; its duration, amplitude and parameters must be literal values
     :param sample_period: The sample period: a :class:`~eq1_pulse.models.basic_types.Time`, a string
         such as ``"1ns"``, or seconds
+    An envelope sample whose magnitude rounds past 1 by at most ``1e-9`` is clipped to 1
+    (:func:`clip_to_unit`) before the amplitude scales it. For the normalised envelope, sample a copy
+    of the pulse with an amplitude of 1 V.
+
     :return: The samples in volts: real for a real envelope and a real amplitude, complex otherwise
     :raises ValueError: If the function is not registered or has no sampler, a value is not literal,
-        an envelope sample is not finite or its magnitude is beyond 1, or the envelope has the wrong
-        length
+        an envelope sample is not finite or its magnitude is beyond ``1 + 1e-9``, or the envelope has
+        the wrong length
     :raises TypeError: For a pulse of another type
     """
     period_s = sample_period if isinstance(sample_period, float | int) else Time(sample_period).s  # type: ignore[arg-type]
@@ -397,4 +409,31 @@ def sample(pulse: ExternalPulse | SinePulse | ArbitrarySampledPulse, sample_peri
         raise ValueError("the envelope has a sample that is not a finite number (NaN or infinite)")
     if envelope.size and np.max(np.abs(envelope)) > 1 + _MAGNITUDE_TOLERANCE:
         raise ValueError(f"the envelope's largest magnitude is {np.max(np.abs(envelope))}, beyond 1")
-    return np.asarray(amplitude * envelope)
+    return np.asarray(amplitude * clip_to_unit(envelope))
+
+
+def clip_to_unit(samples: NDArray[Any]) -> NDArray[Any]:
+    """Clip every sample whose magnitude is past 1 to magnitude 1, keeping its sign or phase.
+
+    The rule every consumer shares: a normalised sample may round past 1 by at most ``1e-9``, and is
+    then clipped to exactly 1 (a real sample to ``±1``, a complex one to magnitude 1 at its own
+    phase, never above it); one further past 1 is refused, by :func:`sample` here. A full-scale
+    complex sinusoid, for one, lands a rounding step past 1 at some samples.
+
+    :param samples: Real or complex samples, each of magnitude at most ``1 + 1e-9``
+    :return: The samples, none of magnitude above 1
+    """
+    samples = np.asarray(samples)
+    magnitude = np.abs(samples)
+    over = magnitude > 1
+    if not np.any(over):
+        return samples
+    clipped = samples.copy()
+    if np.iscomplexobj(samples):
+        unit = samples[over] / magnitude[over]
+        # Dividing by the magnitude can itself land a rounding step past 1: step back below it.
+        unit = np.where(np.abs(unit) > 1, unit * np.nextafter(1.0, 0.0), unit)
+        clipped[over] = unit
+    else:
+        clipped[over] = np.sign(samples[over])
+    return clipped

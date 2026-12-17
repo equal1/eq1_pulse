@@ -1543,7 +1543,7 @@ def set_frequency(
 
     The compiler subtracts the line's local oscillator. The change counts from where it is written.
     Without *duration* it is held until the next play or record on the frame, and the compiler
-    corrects the carrier's phase for the delay unless a :func:`set_phase` follows before that play;
+    corrects the carrier's phase for the delay unless a :func:`reset_phase` follows before that play;
     with *duration* it is applied where it is written. It is refused while a play or record on the
     frame is still running.
 
@@ -1614,7 +1614,7 @@ def set_phase(
     """Set the phase offset of a channel's frame over its running carrier.
 
     The carrier keeps running: ``set_phase(ch, 0)`` zeroes the offset, and :func:`reset_phase`
-    restarts the carrier. The change is held until the next play or record on the frame.
+    restarts the carrier and zeroes the offset. The change is held until the next play or record on the frame.
 
     :param channel: Channel to set phase on
     :param phase: The phase offset to set
@@ -1670,14 +1670,17 @@ def reset_phase(
     *channels: ChannelRefLike,
     duration: DurationLike | SymbolRefLike | ExprLike | None = None,
 ) -> None:
-    """Restart the carriers of *channels*, every channel the program declares when none is given.
+    """Reset the frames of *channels*, every channel the program declares when none is given.
 
-    The channels align, as at a barrier, and each carrier's phase is 0 at that instant, so they are
-    phase-coherent with each other. Phase offsets are left alone: ``set_phase(ch, 0)`` zeroes one.
+    The whole frame resets: the carrier's phase and the phase offset are both 0 from the reset, so a
+    :func:`set_phase` or :func:`shift_phase` after it sets the offset from 0. The channels align, as
+    at a barrier. Without *duration* the reset is held like any frame change, and each carrier
+    starts at 0 with the next play or record on its frame; with *duration* it is applied where it is
+    written, and the carriers start at 0 there.
 
-    :param channels: The channels whose carriers restart; none for every declared channel
-    :param duration: The time the reset occupies on every channel; without it the reset takes no
-        time in the program and the compiler realises it as its target allows
+    :param channels: The channels whose frames reset; none for every declared channel
+    :param duration: The time the reset occupies on every channel, applied where it is written;
+        without it the reset takes no time and is held until the next play or record
 
     Examples
 
@@ -1687,7 +1690,7 @@ def reset_phase(
 
         with build_sequence():
             with repeat(1000, var="shot"):
-                reset_phase()  # every channel, coherent at the top of each shot
+                reset_phase()  # every channel's frame, reset at the top of each shot
                 play("q1_drive", square_pulse(duration="20ns", amplitude="100mV"))
     """
     if duration is not None:

@@ -352,9 +352,8 @@ pulse's shape. Every pulse is played over the channel's carrier (see `Frames`_).
 ``external``
     A ``function``, named by a dotted identifier, and its ``params``. The function computes a
     normalised envelope, real or I/Q, from the params, the duration and the sample period the
-    consumer asks for. Every sample's magnitude (an I/Q sample's complex magnitude) is at most 1, and
-    a consumer refuses one beyond it, or one that isn't finite; the ``amplitude``, the reference
-    amplitude, usually the peak, scales it. A params value is passed as written: a time is written
+    consumer asks for. Every sample's magnitude (an I/Q sample's complex magnitude) is at most 1; the
+    ``amplitude``, the reference amplitude, usually the peak, scales it. A params value is passed as written: a time is written
     as a quantity, ``{"ns": 40}``. A function registered with eq1_pulse
     (:func:`~eq1_pulse.pulse_functions.register_pulse_function`) has its params checked against the
     dimensions it declares; a name not registered is accepted, for the target to resolve.
@@ -362,6 +361,15 @@ pulse's shape. Every pulse is played over the channel's carrier (see `Frames`_).
 ``trigger``
     A digital trigger line held high for the ``duration``; it has no amplitude, and nothing persists
     past it.
+
+**Sampling.** :func:`~eq1_pulse.pulse_functions.sample` is the reference for a pulse's samples: an
+external pulse's from its registered function, a sine pulse's from its formula, and an arbitrary
+pulse resampled by its interpolation. One rule holds for every consumer: a normalised sample whose
+magnitude rounds past 1 by at most :math:`10^{-9}` is clipped to exactly 1, keeping its sign or
+phase, and one further past 1, or one that isn't finite, is refused. A full-scale complex sinusoid
+lands a rounding step past 1 at some samples, so the clipping matters. A consumer that applies the
+amplitude itself, as a gain known only at run time or rescaled to each output's full scale,
+samples a copy of the pulse with an amplitude of 1 V: its samples are the normalised envelope.
 
 Frames
 ------
@@ -373,9 +381,10 @@ A frame is a carrier, running at the frame's frequency, and a phase offset over 
 * ``set_frequency`` sets an absolute frequency, such as the qubit's: the compiler subtracts the
   line's local oscillator, read from the channel map. ``shift_frequency`` changes it by a
   difference. A frequency change is continuous: the carrier's phase carries over.
-* ``reset_phase`` restarts the carriers of the channels it names, every declared channel when it
-  names none: they align, as at a barrier, and each carrier's phase is 0 at that instant. It leaves
-  the offsets alone. A per-shot reset is a ``reset_phase`` at the top of the shot loop.
+* ``reset_phase`` resets the frames of the channels it names, every declared channel when it names
+  none, aligning them as at a barrier: from it, the carrier's phase and the offset are both 0. A
+  ``set_phase`` or ``shift_phase`` after it sets the offset from 0, so the two give the same
+  offset. A per-shot reset is a ``reset_phase`` at the top of the shot loop.
 
 .. code-block:: json
 
@@ -383,7 +392,9 @@ A frame is a carrier, running at the frame's frequency, and a phase offset over 
 
 **When a frame change applies.** A frame change takes no time in the program. It is held until the
 next ``play`` or ``record`` on a channel of its frame, and applied there; a ``record`` demodulates
-with the frame, so it sees the change. A ``wait`` leaves a channel idle and applies no held change;
+with the frame, so it sees the change. Changes held to the same play apply in the order written: a
+reset first, then a ``set_phase`` or ``shift_phase`` written after it. A ``wait`` leaves a channel
+idle and applies no held change;
 a ``play`` of a zero-amplitude pulse is a play, and applies them. A compiler may apply a
 ``shift_phase`` sooner, while nothing on the frame is running. ``set_phase`` and ``shift_phase`` may
 be written anywhere. ``set_frequency`` and ``reset_phase`` are refused while a ``play`` or
@@ -393,16 +404,18 @@ is allowed, at that cost, which a compiler may warn about.
 
 **A frequency change counts from its own point in time.** A compiler that applies it at the next
 play corrects the carrier's phase as if it had been applied where it is written, unless a
-``set_phase`` on the frame follows it before that play. Where the delay to the next play is known
-only at run time (a swept or computed wait, a run-time branch, a ``while`` loop between them), the
-correction would have to be computed by the running program: a 1.0 compiler refuses that held
-change, naming it, and suggests a ``duration`` or a ``set_phase`` before the play.
+``reset_phase`` on the frame follows it before that play: the reset restarts the carrier at that
+play, at the new frequency, so no history is left to correct. Where the delay to the next play is
+known only at run time (a swept or computed wait, a run-time branch, a ``while`` loop between
+them), the correction would have to be computed by the running program: a 1.0 compiler refuses that
+held change, naming it, and suggests a ``duration`` or a ``reset_phase`` before the play.
 
 **With a duration.** ``set_frequency``, ``shift_frequency`` and ``reset_phase`` take an optional
 ``duration``. With one, the change is applied at its own point in time and occupies that time on
-its channels; a compiler that needs longer refuses. Without one, a ``reset_phase`` takes no time in
-the program, and the compiler realises it as its target allows (an ``upd_param`` on Qblox, a short
-waveform on QUA), stating the cost, or refuses.
+its channels; a compiler that needs longer refuses. Without one, a ``reset_phase`` is held like the
+other changes, and each carrier starts at 0 with the next play or record on its frame, which costs
+nothing on a target that resets at a play (Qblox's ``reset_ph``; QUA's ``reset_if_phase``, with
+``reset_frame``). Channels whose carriers start at the same instant are in phase with each other.
 
 .. code-block:: json
 

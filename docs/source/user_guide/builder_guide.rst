@@ -258,7 +258,7 @@ channel that shares it.
     shift_frequency(channel, frequency, duration=None)  # add to it
     set_phase(channel, phase)  # the phase offset over the running carrier
     shift_phase(channel, phase)  # add to the offset: a virtual Z
-    reset_phase(*channels, duration=None)  # restart the carriers, coherent with each other
+    reset_phase(*channels, duration=None)  # reset the frames: carrier and offset to 0
 
 Example:
 
@@ -274,20 +274,26 @@ Example:
   compiler subtracts the line's local oscillator, read from the channel map. A change is
   continuous: the carrier's phase carries over.
 * **Offsets, not total phase.** ``set_phase`` sets the offset over the running carrier, so
-  ``set_phase(ch, 0)`` zeroes the offset and leaves the carrier running. ``reset_phase`` restarts
-  the carriers of the channels it names -- every declared channel when it names none -- at one
-  instant, as at a barrier, and leaves the offsets alone. ``reset_phase()`` at the top of a shot
-  loop makes every shot start with the same carrier phase.
+  ``set_phase(ch, 0)`` zeroes the offset and leaves the carrier running.
+* **A reset resets the whole frame.** ``reset_phase`` resets the frames of the channels it names --
+  every declared channel when it names none -- aligning them as at a barrier: from it, the
+  carrier's phase and the offset are both 0. A ``set_phase`` or ``shift_phase`` after it sets the
+  offset from 0, so the two give the same result. ``reset_phase()`` at the top of a shot loop makes
+  every shot start from the same phase, virtual Z rotations included.
 * **Held until the next play.** A frame change takes no time. It is held until the next ``play`` or
-  ``record`` on a channel of the frame, and applied there. A ``wait`` applies nothing, while a play of
-  a zero-amplitude pulse is a play, and does. ``set_frequency`` and ``reset_phase`` need the frame
-  idle: a compiler refuses one while a play or record on the frame is still running.
+  ``record`` on a channel of the frame, and applied there; changes held to the same play apply in
+  the order written. A ``wait`` applies nothing, while a play of a zero-amplitude pulse is a play,
+  and does. A ``reset_phase`` without a ``duration`` is held too, and the carrier starts at 0 with
+  that play; with a ``duration`` it is applied where it is written. ``set_frequency`` and
+  ``reset_phase`` need the frame idle: a compiler refuses one while a play or record on the frame is
+  still running.
 * **A frequency change counts from where it is written.** Held to the next play, the carrier would
   have run at the old frequency meanwhile, so the compiler corrects its phase -- unless a
-  ``set_phase`` follows before that play, which sets the phase the play starts from. Give
-  ``duration`` to have the change applied where it is written, taking that time. Where the delay to
-  the next play is known only at run time -- a swept wait, a run-time branch -- the compiler refuses
-  a held change: give it a ``duration``, or put a ``set_phase`` before the play.
+  ``reset_phase`` follows before that play, which restarts the carrier there with no history to
+  correct. Give ``duration`` to have the change applied where it is written, taking that time.
+  Where the delay to the next play is known only at run time -- a swept wait, a run-time branch --
+  the compiler refuses a held change: give it a ``duration``, or put a ``reset_phase`` before the
+  play.
 * **In a run-time branch.** A ``set_phase`` or ``set_frequency`` in a branch with no play after it in
   that branch is carried to the next play in a run-time variable, which a compiler may warn about.
   A ``shift_phase`` costs nothing there.
@@ -587,7 +593,15 @@ registered is accepted, for the target to resolve:
     samples = sample(pulse, "1ns")  # 200 samples, in volts, peaking at 0.05
 
 ``sample()`` also samples a ``sine_pulse``, by its formula, and resamples an ``arbitrary_pulse``
-(see `Arbitrary Sampled Pulse`_).
+(see `Arbitrary Sampled Pulse`_). A sample of the envelope whose magnitude rounds past 1 by at most
+``1e-9`` is clipped to 1, and one further past it is refused. For the normalised envelope, as a
+compiler applying the amplitude itself needs, sample a copy with an amplitude of 1 V:
+
+.. code-block:: python
+
+    from eq1_pulse.models.basic_types import Amplitude
+
+    envelope = sample(pulse.model_copy(update={"amplitude": Amplitude("1V")}), "1ns")  # peak 1
 
 Arbitrary Sampled Pulse
 ~~~~~~~~~~~~~~~~~~~~~~~~
@@ -856,7 +870,7 @@ to the signal's edge off the mean trace:
             wait("readout_drive", duration="1us")  # let the resonator empty
 
 Averaging raw samples needs the readout carrier at the same phase on every shot, or the shots cancel
-out: ``reset_phase`` at the top of the shot restarts the carriers of both channels together.
+out: ``reset_phase`` at the top of the shot resets the frames of both channels together.
 
 ``mode="last"`` keeps one shot instead, to see the noise. A target with one scope memory can keep
 only one trace key, and folds every loop around it.

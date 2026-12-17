@@ -14,8 +14,13 @@ across them.
   passes of a shot loop -- and nothing carries over between runs.
 - A frame change takes no time in the program. It is held until the next :class:`Play` or
   :class:`Record` on a channel of its frame, and applied there; a record demodulates with the frame,
-  so it sees the change. A :class:`Wait` leaves a channel idle and applies no held change; a play
-  of a zero-amplitude pulse is a play, and applies them.
+  so it sees the change. Changes held to the same play apply in the order written. A :class:`Wait`
+  leaves a channel idle and applies no held change; a play of a zero-amplitude pulse is a play, and
+  applies them.
+- A :class:`ResetPhase` resets the whole frame: from it, the carrier's phase and the offset are both
+  0, so a :class:`SetPhase` or :class:`ShiftPhase` after it sets the offset from 0. Without a
+  ``duration`` it is held like the other changes, and the carrier starts at the next play or record;
+  with one, it is applied where it is written.
 - :class:`SetPhase` and :class:`ShiftPhase` may be written anywhere; :class:`SetFrequency` and
   :class:`ResetPhase` are refused, by a compiler, while a play or record on a channel of the frame
   is still running.
@@ -23,10 +28,10 @@ across them.
   map. A frequency change is continuous: the carrier's phase carries over.
 - A frequency change counts from its own point in time, though it is held: a compiler that applies
   it later, at the next play, corrects the carrier's phase as if it had been applied where it is
-  written, or refuses -- unless a :class:`SetPhase` on the frame follows it before that play, which
-  sets the phase the play starts from. Where the delay to that play is known only at run time, a
-  compiler refuses the change. With a ``duration`` the change is applied at its own point in time
-  and occupies that time on the channel.
+  written, or refuses -- unless a :class:`ResetPhase` on the frame follows it before that play,
+  which restarts the carrier there, at the new frequency, with no history left to correct. Where
+  the delay to that play is known only at run time, a compiler refuses the change. With a
+  ``duration`` the change is applied at its own point in time and occupies that time on the channel.
 """
 
 from __future__ import annotations
@@ -261,10 +266,11 @@ class SetFrequency(ChannelOpBase):
     carries over -- and counts from where it is written. Without :attr:`duration` it takes no time
     and is held until the next play or record on the frame: a compiler applying it there corrects
     the carrier's phase as if it had been applied where it is written, or refuses, unless a
-    :class:`SetPhase` on the frame follows before that play. Where the delay to that play is known
-    only at run time -- a swept or computed wait, a run-time branch, a ``while`` -- a compiler
-    refuses the change, naming it, and suggests a :attr:`duration` or a :class:`SetPhase` before the
-    play: correcting the phase would take the running program's own arithmetic. With
+    :class:`ResetPhase` on the frame follows before that play, restarting the carrier there. Where
+    the delay to that play is known only at run time -- a swept or computed wait, a run-time branch,
+    a ``while`` -- a compiler refuses the change, naming it, and suggests a :attr:`duration` or a
+    :class:`ResetPhase` before the play: correcting the phase would take the running program's own
+    arithmetic. With
     :attr:`duration` it is applied where it is written and occupies that time on the channel. A
     compiler refuses it while a play or record on the frame is still running.
     """
@@ -303,8 +309,9 @@ class SetPhase(ChannelOpBase):
     """Set the phase offset of a channel's frame over its running carrier.
 
     Not the total phase: the carrier keeps running underneath, so ``set_phase(0)`` zeroes the offset
-    and leaves the carrier where it is. Restarting the carrier is :class:`ResetPhase`. The change is
-    held until the next play or record on the frame; it may be written anywhere.
+    and leaves the carrier where it is. Restarting the carrier, and zeroing the offset with it, is
+    :class:`ResetPhase`. The change is held until the next play or record on the frame; it may be
+    written anywhere.
     """
 
     op_type: Literal["set_phase"] = "set_phase"
@@ -333,19 +340,23 @@ class ShiftPhase(ChannelOpBase):
 
 
 class ResetPhase(ChannelsOpBase):
-    """Restart the carriers of the listed channels, every channel the program declares when none is.
+    """Reset the frames of the listed channels, every channel the program declares when none is.
 
-    The channels align, as at a barrier, and each carrier's phase is 0 at that instant: the channels
-    are then phase-coherent with each other. The phase offsets are left alone (``set_phase(0)``
-    zeroes one). A per-shot reset is a ``reset_phase`` with no channels at the top of the shot loop.
+    The whole frame resets: from the reset, the carrier's phase and the phase offset are both 0, so
+    a :class:`SetPhase` or :class:`ShiftPhase` written after it sets the offset from 0, and the two
+    give the same offset. The channels align, as at a barrier. A per-shot reset is a
+    ``reset_phase`` with no channels at the top of the shot loop.
 
-    Without :attr:`duration` it takes no time in the program, and a compiler realises it as its
-    target allows -- an update on its own, or a short waveform -- stating the cost, or refuses. With
-    :attr:`duration` it occupies that time on every listed channel, and a compiler that needs longer
-    refuses. Every listed frame must be idle at that instant: a compiler refuses a reset while a play
-    or record on one is still running. Inside a strict block it is refused unless its channels have
-    already reached the same point, and, without a ``duration``, unless the target can fold it into a
-    play at no cost (:class:`~.control_flow.StrictBase`).
+    Without :attr:`duration` it takes no time in the program and is held like any frame change:
+    each carrier starts at 0 with the next play or record on its frame, where the reset is applied
+    with the other held changes, in the order written. A target that resets at a play does that at
+    no cost (Qblox's ``reset_ph``; QUA's ``reset_if_phase``, with ``reset_frame``). With
+    :attr:`duration` it is applied where it is written: the carriers start at 0 at that instant, and
+    the reset occupies the duration on every listed channel; a compiler that needs longer refuses.
+    Channels whose carriers start at the same instant are in phase with each other. A compiler
+    refuses a reset while a play or record on one of its frames is still running. Inside a strict
+    block it is refused unless its channels have already reached the same point
+    (:class:`~.control_flow.StrictBase`).
 
     Wire form: ``{"reset_phase": {"channels": [...], "duration": ...}}``, or the bare tag
     ``"reset_phase"`` for every channel and no duration.
@@ -354,7 +365,7 @@ class ResetPhase(ChannelsOpBase):
     op_type: Literal["reset_phase"] = "reset_phase"
     """The type discriminator, always "reset_phase"."""
     channels: list[ChannelTarget] = Field(default_factory=list)
-    """The channels whose carriers restart; every channel the program declares when empty."""
+    """The channels whose frames reset; every channel the program declares when empty."""
     duration: Duration | ValueRef | None = None
     """The time the reset occupies on every listed channel; none in the program when not given."""
 

@@ -155,8 +155,8 @@ Channels, Lines and Frames
 * The **channel map**, which line and frame stand behind each channel name, is the target's
   configuration, not part of a program. A program's meaning is relative to the channel map it is
   compiled against, as it is relative to its calibration values.
-* Channels are not assumed phase-coherent with each other: ``reset_phase()`` restarts the carriers
-  of the channels it names at one instant. A program starts with each frame at the frequency the
+* Channels are not assumed phase-coherent with each other: ``reset_phase()`` resets the frames of
+  the channels it names, carrier and offset both to 0. A program starts with each frame at the frequency the
   channel map gives it, an offset of 0 and its carrier reset, and nothing carries over between runs.
 
 Basic Types

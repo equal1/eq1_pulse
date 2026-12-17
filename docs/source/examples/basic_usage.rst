@@ -492,8 +492,9 @@ Shifting
 
         play("qubit", pulse)
 
-To restart the carriers themselves, so that several channels are in phase with each other, use
-``reset_phase("qubit", "readout")``; with no channels it restarts every channel the program uses.
+To reset the frames themselves, carrier and offset both to 0, so that several channels start in
+phase with each other, use ``reset_phase("qubit", "readout")``; with no channels it resets every
+channel the program uses.
 
 Complete Example: Simple Experiment
 ------------------------------------

@@ -40,7 +40,7 @@ def example_raw_adc_trace_for_time_of_flight():
     with build_program() as program:
         with repeat(500, var="shot"):
             # Averaging raw samples needs the readout carrier at the same phase on every shot, or
-            # the shots cancel out: restart the carriers of both channels at the top of each shot.
+            # the shots cancel out: reset the frames of both channels at the top of each shot.
             # Nothing is reset between shots unless the program says so.
             reset_phase("readout_drive", "readout")
             play("readout_drive", square_pulse(duration="1us", amplitude="50mV"))
