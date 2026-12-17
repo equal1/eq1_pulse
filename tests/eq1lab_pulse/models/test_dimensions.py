@@ -139,3 +139,51 @@ class TestRefused:
 def test_a_time_as_a_count() -> None:
     with pytest.raises(ValidationError, match=r"Repetition\.count is a plain number, but its value is a time"):
         _doc({"repeat": {"count": {"symbol": {"var": "t"}}, "var": "i", "body": []}})
+
+
+class TestScopesAndLoops:
+    def test_a_shadowing_declaration_ends_with_its_sequence(self) -> None:
+        _doc([{"var_decl": {"dtype": "float", "unit": "mV", "name": "t"}}], _wait(_sym("t")))
+
+    def test_a_declaration_in_a_branch_ends_with_it(self) -> None:
+        branch = {
+            "if": {"cond": {"var": "flag"}, "body": [{"var_decl": {"dtype": "float", "unit": "mV", "name": "t"}}]}
+        }
+        _doc(branch, _wait(_sym("t")))
+
+    def test_the_shadowing_declaration_holds_inside(self) -> None:
+        with pytest.raises(ValidationError, match="is a time, but its value is a voltage"):
+            _doc([{"var_decl": {"dtype": "float", "unit": "mV", "name": "t"}}, _wait(_sym("t"))])
+
+    def test_a_loop_variable_without_a_unit_takes_the_sweeps(self) -> None:
+        loop = {
+            "for": {
+                "var": "d",
+                "items": {"sweep": "delays"},
+                "body": [_assign("v", _sym("d"))],
+            }
+        }
+        with pytest.raises(ValidationError, match="combines a voltage with a time"):
+            _doc(_SWEEP, {"var_decl": {"dtype": "float", "name": "d"}}, loop)
+
+    def test_a_loop_variable_declared_in_another_dimension(self) -> None:
+        loop = {"for": {"var": "d", "items": {"sweep": "delays"}, "body": []}}
+        with pytest.raises(ValidationError, match="loop variable 'd' is declared a voltage but iterates a time"):
+            _doc(_SWEEP, {"var_decl": {"dtype": "float", "unit": "mV", "name": "d"}}, loop)
+
+    def test_a_loop_variable_ends_with_its_loop(self) -> None:
+        loop = {"for": {"var": "d", "items": {"sweep": "delays"}, "body": []}}
+        _doc(_SWEEP, loop, {"var_decl": {"dtype": "float", "unit": "mV", "name": "d"}}, _assign("v", _sym("d")))
+
+
+def test_a_model_in_a_list_is_checked() -> None:
+    zipped = {
+        "for": {
+            "var": ["i", "j"],
+            "axis": "ij",
+            "items": [{"count": _sym("t")}, {"count": 3}],
+            "body": [],
+        }
+    }
+    with pytest.raises(ValidationError, match=r"Indices\.count is a plain number, but its value is a time"):
+        _doc(zipped)

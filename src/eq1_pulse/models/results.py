@@ -91,6 +91,8 @@ class _Site:
     """``(node, branch index, loop depth)`` for every conditional body (0 the ``if``, 1 the ``else``;
     a ``switch``'s cases in order, then its ``default``)
     and unrolled body enclosing the store; the depth is how many of :attr:`loops` enclose the branch."""
+    source: VariableDecl | None = None
+    """A store's source as declared where the store is, or :obj:`None` for a loop variable or a trace."""
 
 
 @dataclass
@@ -153,6 +155,21 @@ def _walk(
     loops: tuple[_Loop, ...],
     branches: tuple[tuple[int, int, int], ...],
 ) -> None:
+    # A declaration inside this body ends with it: the outer ones are back afterwards.
+    outer = program.variables
+    program.variables = dict(outer)
+    try:
+        _walk_items(sequence, program, loops, branches)
+    finally:
+        program.variables = outer
+
+
+def _walk_items(
+    sequence: OpSequence,
+    program: _Program,
+    loops: tuple[_Loop, ...],
+    branches: tuple[tuple[int, int, int], ...],
+) -> None:
     for item in sequence.items:
         if isinstance(item, OpSequence):
             _walk(item, program, loops, branches)
@@ -164,7 +181,9 @@ def _walk(
             program.sweeps.append(item.name)
         elif isinstance(item, SweepGroup):
             program.sweeps.extend(spec.name for spec in item.sweeps)
-        elif isinstance(item, Store | Trace):
+        elif isinstance(item, Store):
+            program.sites.append(_Site(item, loops, branches, program.variables.get(item.source.var)))
+        elif isinstance(item, Trace):
             program.sites.append(_Site(item, loops, branches))
         elif isinstance(item, Repetition):
             own = _names(item.var)
@@ -241,10 +260,9 @@ def _name(site: _Site) -> str:
     return f"{site.op.op_type} {site.op.key!r}"
 
 
-def _own_axes(op: Store, program: _Program) -> tuple[tuple[str, int], ...]:
+def _own_axes(op: Store, decl: VariableDecl | None) -> tuple[tuple[str, int], ...]:
     """The result's own axes, after the loop axes, with their lengths: a stored array variable's."""
     name = op.source.var
-    decl = program.variables.get(name)
     if decl is None or not decl.shape:
         return ()
     if decl.axes is not None:
@@ -255,10 +273,9 @@ def _own_axes(op: Store, program: _Program) -> tuple[tuple[str, int], ...]:
     )
 
 
-def _source_type(op: Store, program: _Program) -> str | None:
+def _source_type(site: _Site) -> str | None:
     """The stored variable's declared type, or :obj:`None` for a loop variable, which declares none."""
-    decl = program.variables.get(op.source.var)
-    return None if decl is None else decl.dtype
+    return None if site.source is None else site.source.dtype
 
 
 def _axes(site: _Site, single_body_unrolled: set[tuple[str, int]]) -> tuple[_Loop, ...]:
@@ -325,8 +342,8 @@ def _check_sites(program: _Program, unrolled_bodies: dict[int, int], conditional
                         frozenset(site.op.fold),
                         loop_axes,
                         loop_extents,
-                        _own_axes(site.op, program),
-                        _source_type(site.op, program),
+                        _own_axes(site.op, site.source),
+                        _source_type(site),
                     )
                 )
         for (first, first_shape), (second, second_shape) in _pairs(list(zip(sites, shapes, strict=True))):

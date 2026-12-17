@@ -23,8 +23,8 @@
   of records: sums and differences of terms, each a variable times (or divided by) a coefficient
   that reads no variable.
 
-Scoping is not reconstructed: declarations are collected in program order, as
-:mod:`~.results` does.
+Declarations are scoped as the builder scopes them: one made inside a nested body -- a
+sequence, a loop's body, a branch -- ends with it, and a loop's variable belongs to its body.
 """
 
 from __future__ import annotations
@@ -124,7 +124,12 @@ def _check_exits(sequence: OpSequence, innermost: Literal["loop", "unrolled"] | 
 
 
 class _Types:
-    """The declared types of the program's symbols, collected in program order."""
+    """The declared types of the symbols in scope, collected in program order.
+
+    Each nested body -- a sequence, a loop's body, a branch -- checks with its own :meth:`scope`, so
+    a declaration inside it, or a loop variable it binds, ends with it, and a name it shadows is the
+    outer one again afterwards.
+    """
 
     def __init__(self) -> None:
         self.symbols: dict[str, _Kind] = {}
@@ -132,6 +137,14 @@ class _Types:
         self.sweeps: dict[str, _Kind] = {}
         self.variables: set[str] = set()
         self.dtypes: dict[str, str] = {}
+        """Declared dtypes by name: a variable's or parameter's, ``ext:`` + an external's, ``sweep:`` + a sweep's."""
+
+    def scope(self) -> _Types:
+        """A copy for a nested body, whose declarations end with it."""
+        inner = _Types()
+        inner.symbols, inner.externals, inner.sweeps = dict(self.symbols), dict(self.externals), dict(self.sweeps)
+        inner.variables, inner.dtypes = set(self.variables), dict(self.dtypes)
+        return inner
 
     def collect(self, value: Any) -> None:
         if isinstance(value, VariableDecl | ParameterDecl):
@@ -139,24 +152,44 @@ class _Types:
             self.dtypes[value.name] = value.dtype
             if isinstance(value, VariableDecl):
                 self.variables.add(value.name)
+            else:
+                self.variables.discard(value.name)
         elif isinstance(value, ExternalDecl):
             self.externals[str(value.name)] = _dtype_kind(value.dtype)
+            self.dtypes[f"ext:{value.name}"] = value.dtype
         elif isinstance(value, SweepDecl):
             self.sweeps[value.name] = _dtype_kind(value.dtype)
+            self.dtypes[f"sweep:{value.name}"] = value.dtype
         elif isinstance(value, SweepGroup):
             for spec in value.sweeps:
                 self.sweeps[spec.name] = _dtype_kind(spec.dtype)
-        elif isinstance(value, Iteration):
-            refs = value.var if isinstance(value.var, list) else [value.var]
-            iterables = value.items if isinstance(value.items, list) else [value.items]
+                self.dtypes[f"sweep:{spec.name}"] = spec.dtype
+
+    def bind_loop(self, loop: Any) -> None:
+        """Bind *loop*'s variables in this scope, its body's."""
+        if isinstance(loop, Iteration):
+            refs = loop.var if isinstance(loop.var, list) else [loop.var]
+            iterables = loop.items if isinstance(loop.items, list) else [loop.items]
             for ref, iterable in zip(refs, iterables, strict=False):
                 # An item of a sweep has the sweep's type; ranges, linspaces and indices are real.
                 kind = self.kind(iterable) if isinstance(iterable, ExprBase) else "real"
                 self.symbols.setdefault(ref.var, kind)
                 self.variables.add(ref.var)
-        elif isinstance(value, Repetition) and value.var is not None:
-            self.symbols.setdefault(value.var.var, "real")
-            self.variables.add(value.var.var)
+        elif isinstance(loop, Repetition) and loop.var is not None:
+            self.symbols.setdefault(loop.var.var, "real")
+            self.variables.add(loop.var.var)
+
+    def declared_dtype(self, node: Any) -> str | None:
+        """The declared dtype behind *node*: a symbol's, or a sweep's for an item of one; :obj:`None` if none."""
+        if isinstance(node, SymbolExpr):
+            return self.declared_dtype(node.symbol)
+        if isinstance(node, VariableRef):
+            return self.dtypes.get(node.var)
+        if isinstance(node, ExternalRef):
+            return self.dtypes.get(f"ext:{node.ext}")
+        if isinstance(node, IndexExpr) and isinstance(node.operand, SweepExpr):
+            return self.dtypes.get(f"sweep:{node.operand.sweep}")
+        return None
 
     def kind(self, node: Any) -> _Kind:
         """The type of *node*, an expression or a symbol reference, after checking its operands."""
@@ -215,9 +248,7 @@ class _Types:
         kind = self.kind(node)
         if kind in ("bool", "complex"):
             raise ValueError(f"switch: its value is {kind}, not an integer")
-        ref = node.symbol if isinstance(node, SymbolExpr) else node
-        declared = self.dtypes.get(ref.var) if isinstance(ref, VariableRef) else None
-        if declared == "float" or (isinstance(node, LiteralExpr) and isinstance(node.value, float)):
+        if self.declared_dtype(node) == "float" or (isinstance(node, LiteralExpr) and isinstance(node.value, float)):
             raise ValueError("switch: its value is a float, not an integer")
 
     def condition(self, node: Any, where: str) -> None:
@@ -276,7 +307,7 @@ def check_types(body: OpSequence) -> None:
 def _check_types(sequence: OpSequence, types: _Types) -> None:
     for item in sequence.items:
         if isinstance(item, OpSequence):
-            _check_types(item, types)
+            _check_types(item, types.scope())
             continue
         types.collect(item)
         for node in _expressions(item):
@@ -290,7 +321,9 @@ def _check_types(sequence: OpSequence, types: _Types) -> None:
         if isinstance(item, Discriminate) and isinstance(item.source, ExprBase):
             _check_linear(item.source, types)
         for child in _bodies(item):
-            _check_types(child, types)
+            inner = types.scope()
+            inner.bind_loop(item)
+            _check_types(child, inner)
 
 
 def _bodies(item: Any) -> Iterator[OpSequence]:
@@ -398,12 +431,18 @@ def _unit_dimension(unit: str | None) -> str | None:
 
 
 class _Dimensions:
-    """The dimensions of the program's symbols, from their declared units, collected in program order."""
+    """The dimensions of the symbols in scope, from their declared units; scoped as :class:`_Types` is."""
 
     def __init__(self) -> None:
         self.symbols: dict[str, str | None] = {}
         self.externals: dict[str, str | None] = {}
         self.sweeps: dict[str, str | None] = {}
+
+    def scope(self) -> _Dimensions:
+        """A copy for a nested body, whose declarations end with it."""
+        inner = _Dimensions()
+        inner.symbols, inner.externals, inner.sweeps = dict(self.symbols), dict(self.externals), dict(self.sweeps)
+        return inner
 
     def collect(self, value: Any) -> None:
         if isinstance(value, VariableDecl | ParameterDecl):
@@ -415,13 +454,25 @@ class _Dimensions:
         elif isinstance(value, SweepGroup):
             for spec in value.sweeps:
                 self.sweeps[spec.name] = _unit_dimension(spec.unit)
-        elif isinstance(value, Iteration):
-            refs = value.var if isinstance(value.var, list) else [value.var]
-            iterables = value.items if isinstance(value.items, list) else [value.items]
-            for ref, iterable in zip(refs, iterables, strict=False):
-                # An item of a sweep has the sweep's unit; ranges, linspaces and indices are not followed.
-                found = self.of(iterable) if isinstance(iterable, ExprBase) else None
-                self.symbols.setdefault(ref.var, found)
+
+    def bind_loop(self, loop: Any) -> None:
+        """Bind *loop*'s variables in this scope, its body's.
+
+        An item of a sweep has the sweep's dimension; ranges, linspaces and indices are not followed.
+        A loop variable declared without a unit takes it; one declared with a unit of another
+        dimension is refused.
+        """
+        if not isinstance(loop, Iteration):
+            return
+        refs = loop.var if isinstance(loop.var, list) else [loop.var]
+        iterables = loop.items if isinstance(loop.items, list) else [loop.items]
+        for ref, iterable in zip(refs, iterables, strict=False):
+            found = self.of(iterable) if isinstance(iterable, ExprBase) else None
+            declared = self.symbols.get(ref.var)
+            if declared is None:
+                self.symbols[ref.var] = found
+            elif found is not None and found != declared:
+                raise ValueError(f"loop variable {ref.var!r} is declared a {declared} but iterates a {found}")
 
     def of(self, node: Any) -> str | None:
         """The dimension of *node*, after checking its operands; :obj:`None` when not known."""
@@ -492,7 +543,7 @@ def check_dimensions(body: OpSequence) -> None:
 def _check_dimensions(sequence: OpSequence, dims: _Dimensions) -> None:
     for item in sequence.items:
         if isinstance(item, OpSequence):
-            _check_dimensions(item, dims)
+            _check_dimensions(item, dims.scope())
             continue
         dims.collect(item)
         for node in _expressions(item):
@@ -501,21 +552,37 @@ def _check_dimensions(sequence: OpSequence, dims: _Dimensions) -> None:
         if isinstance(item, Assign):
             dims.agree(dims.of(item.target), dims.of(item.value), f"assign to {item.target.var!r}")
         for child in _bodies(item):
-            _check_dimensions(child, dims)
+            inner = dims.scope()
+            inner.bind_loop(item)
+            _check_dimensions(child, inner)
 
 
 def _check_fields(model: BaseModel, dims: _Dimensions) -> None:
-    """Refuse a reference or expression whose known dimension differs from its field's mark."""
+    """Refuse a reference or expression whose known dimension differs from its field's mark.
+
+    Models nested in the fields -- directly, or in a list or a mapping -- are checked against their
+    own fields; operation bodies are left to :func:`_check_dimensions`.
+    """
     for name, value in model.__dict__.items():
-        if name not in type(model).model_fields:
-            continue
-        if isinstance(value, ExprBase | VariableRef | ExternalRef):
-            expected = _field_dimension(model, name)
-            found = dims.of(value)
-            if expected is not None and found is not None and found != expected:
-                wanted = "plain number" if expected == "none" else expected
-                raise ValueError(f"{type(model).__name__}.{name} is a {wanted}, but its value is a {found}")
-        elif isinstance(value, OpSequence):
-            continue
-        elif isinstance(value, BaseModel) and not isinstance(value, RootModel):
-            _check_fields(value, dims)
+        if name in type(model).model_fields:
+            _check_value(model, name, value, dims)
+
+
+def _check_value(model: BaseModel, name: str, value: Any, dims: _Dimensions) -> None:
+    if isinstance(value, ExprBase | VariableRef | ExternalRef):
+        expected = _field_dimension(model, name)
+        found = dims.of(value)
+        if expected is not None and found is not None and found != expected:
+            wanted = "plain number" if expected == "none" else expected
+            raise ValueError(f"{type(model).__name__}.{name} is a {wanted}, but its value is a {found}")
+    elif isinstance(value, OpSequence):
+        return
+    elif isinstance(value, BaseModel) and not isinstance(value, RootModel):
+        _check_fields(value, dims)
+    elif isinstance(value, list | tuple):
+        for each in value:
+            _check_value(model, name, each, dims)
+    elif isinstance(value, dict):
+        for each in value.values():
+            if isinstance(each, BaseModel) and not isinstance(each, RootModel | OpSequence):
+                _check_fields(each, dims)

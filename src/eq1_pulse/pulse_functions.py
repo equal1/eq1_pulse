@@ -359,7 +359,8 @@ def sample(pulse: ExternalPulse | SinePulse | ArbitrarySampledPulse, sample_peri
         such as ``"1ns"``, or seconds
     :return: The samples in volts: real for a real envelope and a real amplitude, complex otherwise
     :raises ValueError: If the function is not registered or has no sampler, a value is not literal,
-        an envelope sample's magnitude is beyond 1, or the envelope has the wrong length
+        an envelope sample is not finite or its magnitude is beyond 1, or the envelope has the wrong
+        length
     :raises TypeError: For a pulse of another type
     """
     period_s = sample_period if isinstance(sample_period, float | int) else Time(sample_period).s  # type: ignore[arg-type]
@@ -392,6 +393,8 @@ def sample(pulse: ExternalPulse | SinePulse | ArbitrarySampledPulse, sample_peri
     else:
         raise TypeError(f"sample() takes an external, sine or arbitrary pulse, not {type(pulse).__name__}")
 
+    if not np.all(np.isfinite(envelope)):
+        raise ValueError("the envelope has a sample that is not a finite number (NaN or infinite)")
     if envelope.size and np.max(np.abs(envelope)) > 1 + _MAGNITUDE_TOLERANCE:
         raise ValueError(f"the envelope's largest magnitude is {np.max(np.abs(envelope))}, beyond 1")
     return np.asarray(amplitude * envelope)

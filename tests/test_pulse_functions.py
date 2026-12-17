@@ -156,6 +156,12 @@ class TestSampleExternal:
         with pytest.raises(ValueError, match="beyond 1"):
             sample(external_pulse("lab.wild", duration="4ns", amplitude="10mV"), "1ns")
 
+    @pytest.mark.parametrize("bad", [np.nan, np.inf])
+    def test_a_sample_that_is_not_finite_is_refused(self, bad: float) -> None:
+        register_pulse_function("lab.wild", sample=lambda p, d, dt: np.array([0.5, bad, 2.0, 0.0]))
+        with pytest.raises(ValueError, match="not a finite number"):
+            sample(external_pulse("lab.wild", duration="4ns", amplitude="10mV"), "1ns")
+
     def test_the_wrong_number_of_samples_is_refused(self) -> None:
         register_pulse_function("lab.bad", sample=lambda p, d, dt: np.zeros(3))
         with pytest.raises(ValueError, match="one sample per period"):

@@ -208,6 +208,30 @@ class TestSwitch:
         with pytest.raises(ValidationError, match="not an integer"):
             _doc(_switch([], value={"var": name}))
 
+    def test_an_external_float_is_refused(self) -> None:
+        decl = {"extern_decl": {"dtype": "float", "name": "cal.mode"}}
+        with pytest.raises(ValidationError, match="float, not an integer"):
+            _doc(decl, _switch([], value={"symbol": {"ext": "cal.mode"}}))
+
+    def test_an_external_int_is_accepted(self) -> None:
+        decl = {"extern_decl": {"dtype": "int", "name": "cal.mode"}}
+        _doc(decl, _switch([], value={"symbol": {"ext": "cal.mode"}}))
+
+    def test_an_item_of_a_float_sweep_is_refused(self) -> None:
+        item = {"index_op": {"operand": {"sweep": "modes"}, "indices": [{"symbol": {"var": "i"}}]}}
+        loop = {
+            "for": {
+                "var": "i",
+                "items": {"count": {"len_op": {"operand": {"sweep": "modes"}}}},
+                "body": [_switch([], value=item)],
+            }
+        }
+        with pytest.raises(ValidationError, match="float, not an integer"):
+            _doc({"sweep_decl": {"dtype": "float", "name": "modes"}}, loop)
+
+    def test_a_shadowing_float_ends_with_its_sequence(self) -> None:
+        _doc([{"var_decl": {"dtype": "float", "name": "n"}}], _switch([]))
+
     def test_break_inside_a_case_needs_a_loop(self) -> None:
         with pytest.raises(ValidationError, match="outside every loop"):
             _doc(_switch(["break"]))
