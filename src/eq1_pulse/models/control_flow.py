@@ -127,8 +127,11 @@ class StrictBase[BodyT](OpBase):
     A consumer that cannot keep all this refuses the program, naming the block, the channel and the
     operation; it never adds a gap silently. It refuses, among others:
 
-    - a branch whose paths differ in length, a run-time computation that takes time, a loop whose
-      passes need set-up;
+    - a branch whose paths differ in length as written, a run-time computation that takes time, a
+      loop whose passes need set-up. With the paths made equal by explicit waits, a consumer runs
+      the branch at that length, leaving no residual on the skipped path;
+    - an operation that depends on a measured result before the target delivers it; a wait
+      covering the latency, written before it, makes it legal;
     - rounding that separates two points that coincide as written;
     - an operation shorter than the target's minimum instruction length that it cannot merge into a
       neighbour without moving a point in time;
@@ -334,8 +337,12 @@ class ConditionalBase[BodyT](OpBase):
     Wire form: ``{"if": {"cond": ..., "body": [...], "else": [...]}}``. An ``elif`` is an ``if``
     standing alone in the ``else`` body, which is what :func:`~eq1_pulse.builder.elif_` writes.
 
-    Only the path taken takes time: a skipped body is not padded (time saving is the default). A
-    frame change inside a body happens only on the path it is written on.
+    Only the path taken takes time: a skipped body is not padded (time saving is the default).
+    Where a target can't skip outright, a compiler may leave a residual of a few nanoseconds on the
+    skipped path, and reports it. A condition that reads a measured result is decided only once the
+    target delivers it: a compiler delays the branch by that latency and reports the delay. Inside a
+    :class:`StrictBase` block neither is allowed, and the program writes the waits. A frame change
+    inside a body happens only on the path it is written on.
 
     :ivar op_type: Operation type, always "if" -- the sole key of its wire object
     :ivar cond: The condition: a symbol, a comparison, a boolean connective, or a literal boolean

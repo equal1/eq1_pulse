@@ -343,6 +343,11 @@ class Discriminate(DataOpBase):
     readout, ``0.5*a + 0.5*b``. A compiler may fold the coefficients into each record's integration
     weights. Nothing more general is accepted: :class:`~.pulse_program.PulseProgram` refuses a source that is
     not linear in its variables, or whose coefficients read a variable.
+
+    The source z = I + iQ is turned by ``rotation`` θ -- multiplied by e^(iθ) -- then
+    projected: ``real`` gives I·cos θ - Q·sin θ, ``imag`` gives I·sin θ + Q·cos θ, ``abs`` ignores the
+    rotation, and ``phase`` is the angle of the turned value. This is the direction Qblox's
+    thresholding rotation turns, and the one :class:`~.channel_ops.DemodIntegration`'s ``phase`` turns.
     """
 
     op_type: Literal["discriminate"] = "discriminate"
@@ -354,7 +359,7 @@ class Discriminate(DataOpBase):
     threshold: Threshold | ValueRef
     """The threshold value for discrimination."""
     rotation: Phase | ValueRef = Phase(0)
-    """Phase rotation to apply before discrimination."""
+    """Rotation before projection: the source is multiplied by e^(i*rotation); ``real`` compares I*cos - Q*sin."""
     compare: ComparisonMode = ComparisonMode.GreaterEqual
     """The comparison mode to use."""
     project: ComplexToRealProjectionMode = ComplexToRealProjectionMode.RealPart

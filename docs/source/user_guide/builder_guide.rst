@@ -343,7 +343,9 @@ as written -- the end of a play on one channel and the start of a record on anot
 compiler refuses the program rather than realign them.
 
 Anything may go inside. A consumer refuses what it cannot keep gapless: a branch whose paths differ
-in length; an operation shorter than the target's minimum that it can't merge into a neighbour; a
+in length as written (made equal with ``wait`` operations, the branch runs at that length, with no
+residual on the skipped path); an operation that depends on a measured result before the target
+delivers it (write a ``wait`` covering the latency before it); an operation shorter than the target's minimum that it can't merge into a neighbour; a
 ``barrier``, or a ``reset_phase`` or ``dc_comp`` over several channels, unless the channels have
 already reached the same point; and an operation that needs time the program doesn't give it, such
 as a ``reset_phase`` without a ``duration`` that the target can't fold into a play. Strict blocks
@@ -813,6 +815,12 @@ Example:
     )
 
 The ``state`` variable will be :obj:`True` if the measurement exceeds the threshold.
+
+The ``rotation`` turns the record by :math:`+\theta` before it is projected: with ``project="real"``
+the value compared is :math:`I\cos\theta - Q\sin\theta`, the direction Qblox's thresholding
+rotation turns. A demodulation's ``phase`` turns the same way. The frame's own phase is the
+reference and turns a record the other way: raising it by :math:`\theta` turns the record by
+:math:`-\theta`.
 
 The source may also be a linear combination of records: sums and differences of recorded
 variables, each times or divided by a coefficient known before the run. A compiler folds the
@@ -1643,8 +1651,12 @@ the ``else`` of the one before:
     {"if": {"cond": {"var": "state"}, "body": [...],
             "else": [{"if": {"cond": {"var": "other"}, "body": [...], "else": [...]}}]}}
 
-Only the path taken takes time: a skipped body is not padded to the length of the other. A frame
-change inside a body happens only on the path it is written on.
+Only the path taken takes time: a skipped body is not padded to the length of the other. Where a
+target can't skip outright, a compiler may leave a residual of a few nanoseconds on the skipped
+path, and reports it. A branch on a measured result waits until the target delivers the result: a
+compiler delays it by that latency and reports the delay. In a ``strict()`` block neither is
+allowed, so write the waits yourself. A frame change inside a body happens only on the path it is
+written on.
 
 Example, active reset:
 

@@ -218,7 +218,15 @@ operations on different channels run independently until something aligns them: 
 frame operation on a shared frame, or a ``reset_phase``, ``dc_comp`` or external block over several
 channels. A ``wait`` on several channels doesn't align them: each starts its wait when it can. Nothing is padded implicitly: an
 ``if`` whose branch is skipped, a ``switch`` case not taken and a loop left early take only the
-time of the path that runs.
+time of the path that runs. Where a target can't skip outright, a compiler may leave a residual of
+a few nanoseconds on the skipped path (Qblox's conditional execution turns each skipped
+instruction into a wait of at least 4 ns), and reports it, naming the conditional.
+
+**A result can't be used before the target delivers it.** An operation that depends on a measured
+result -- a branch on it, a ``play`` whose ``cond`` reads it -- starts no earlier than the result
+reaches the hardware that acts on it. A compiler delays the operation by that latency and reports
+the delay, naming the operation. Inside a strict block neither the residual nor the delay is
+allowed: the program writes the waits itself.
 
 **Durations keep their units**, and a consumer puts each on its target's *timing grid*: the
 resolution at which operations start (1 ns on Qblox, 4 ns on QUA). That grid is neither the sample
@@ -273,7 +281,11 @@ refuses:
 * a ``barrier``, or a ``reset_phase`` or ``dc_comp`` over several channels, unless the channels
   have already reached the same point;
 * an operation whose realisation needs time the program doesn't give it, such as a frame change a
-  target can't apply for free; a ``duration`` covering the cost makes it legal.
+  target can't apply for free; a ``duration`` covering the cost makes it legal;
+* a branch whose paths differ in length as written. With the paths made equal by explicit
+  ``wait`` operations, a consumer runs the branch at that length, leaving no residual;
+* an operation that depends on a result before the target delivers it. A ``wait`` covering the
+  latency, written before the operation, makes it legal.
 
 Operations on Channels
 ----------------------
@@ -438,6 +450,13 @@ the time of flight it is configured with. A consumer returns results in their de
 records for each result a scale factor combining the window length, the hardware's own scaling and
 the unit conversion.
 
+**Directions.** The frame is the reference: a tone that leads the frame by an angle :math:`\alpha`
+records at :math:`+\alpha`, so raising the frame's phase by :math:`\theta` turns the record by
+:math:`-\theta`, and a tone played and recorded on the same frame keeps its record. A rotation
+of a result turns the other way, by :math:`+\theta`, multiplying it by :math:`e^{i\theta}`: the
+``phase`` of a demodulation, and the ``rotation`` of a ``discriminate``. Qblox's thresholding
+rotation turns the same way, so a ``rotation`` maps onto it unchanged.
+
 **A trace writes its result.** A ``trace`` captures the raw samples of a channel's input straight
 into the result ``key``, with no variable:
 
@@ -465,9 +484,11 @@ count as one acquisition.
 
 **Discrimination.** ``discriminate`` writes a ``bool`` ``target`` from a ``source``: a record, or a
 linear combination of records with coefficients known at compile time, and nothing more general.
-The source is rotated by ``rotation`` (0 by default), projected to a real value by ``project``
-(``real``, the default, ``imag``, ``abs`` or ``phase``), and compared with ``threshold`` by
-``compare`` (``>=``, the default, ``>``, ``<=`` or ``<``).
+The source :math:`z = I + iQ` is turned by ``rotation`` :math:`\theta` (0 by default), giving
+:math:`z e^{i\theta}`; projected to a real value by ``project``: ``real``, the default, is
+:math:`I\cos\theta - Q\sin\theta`, ``imag`` is :math:`I\sin\theta + Q\cos\theta`, ``abs``
+ignores the rotation, and ``phase`` is the angle of the turned value; and compared with
+``threshold`` by ``compare`` (``>=``, the default, ``>``, ``<=`` or ``<``).
 
 Control Flow
 ------------

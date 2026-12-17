@@ -623,11 +623,12 @@ def demod_integration(
 ) -> DemodIntegration:
     """Create a demodulation integration configuration.
 
-    Demodulation integration multiplies the measured signal with the channel's
-    output signal (at the channel's frequency and phase) before integration.
-    This is useful for extracting the in-phase and quadrature components.
+    Demodulation integration demodulates the measured signal with the channel's frame (its frequency
+    and phase) before integration, giving the in-phase and quadrature components. A tone ahead of
+    the frame by some angle records at that angle.
 
-    :param phase: Optional phase rotation to apply to the result, or a variable/external reference
+    :param phase: Optional rotation of the result, or a variable/external reference: the result is
+        multiplied by e^(iθ), the direction ``discriminate``'s ``rotation`` turns
     :param scale_cos: Scaling factor for the real (cosine) part, or a variable/external reference (default: 1.0)
     :param scale_sin: Scaling factor for the imaginary (sine) part, or a variable/external reference (default: 1.0)
 

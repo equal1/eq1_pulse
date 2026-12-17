@@ -99,18 +99,23 @@ class FullIntegration(IntegrationType):
 class DemodIntegration(IntegrationType):
     """Demodulation integration of measured values.
 
-    The demodulation operation will multiply the measured signal with
-    the channels' output signal before integration. As with :class:`FullIntegration`, the result is
-    the mean over the window: a voltage, in the declared unit of the variable it is written to.
-    If scale_cos/scale_sin are specified they can be used to scale and "flip" the real/imaginary parts of the result.
+    The measured signal is demodulated with the channel's frame -- its frequency and phase -- before
+    integration. As with :class:`FullIntegration`, the result is the mean over the window: a
+    voltage, in the declared unit of the variable it is written to.
 
-    An optional phase may be applied to rotate the result.
+    Directions: a tone ahead of the frame by some angle records at that angle, so raising the
+    frame's phase by θ turns the record by -θ. The frame is the reference: a tone played and
+    recorded on the same frame keeps its record when the frame's phase changes.
+
+    ``phase`` then turns the result by +θ -- it is multiplied by e^(iθ), the direction
+    :class:`~.data_ops.Discriminate`'s ``rotation`` turns -- and ``scale_cos`` and ``scale_sin``
+    scale the real and imaginary parts of the turned result, for instance to flip one's sign.
     """
 
     integration_type: Literal["demod"] = "demod"
     """The type discriminator, always "demod"."""
     phase: Phase | ValueRef | None = None
-    """Optional phase rotation to apply to the result."""
+    """Optional rotation of the result, multiplied by e^(i*phase): the way ``discriminate``'s ``rotation`` turns."""
     scale_cos: float | ValueRef = 1
     """Scaling factor for the real (cosine) part."""
     scale_sin: float | ValueRef = 1
@@ -401,8 +406,8 @@ class Record(ChannelOpBase):
 
     The integration type can be either "full" or "demod".
     Full integration is the mean of the signal over the window.
-    Demod integration is a complex multiplication of the signal with the channel's
-    frequency and phase followed by the mean over the window.
+    Demod integration demodulates the signal with the channel's frame and takes the mean over the
+    window; :class:`DemodIntegration` gives the directions.
     Either way the result is a voltage, in the declared unit of the variable it is written to.
 
     The result of the integration is saved into a scalar (complex) variable.

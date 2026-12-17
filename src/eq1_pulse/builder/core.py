@@ -1924,7 +1924,9 @@ def discriminate(
         :func:`measure` wrote -- or a linear combination of records with coefficients known before
         the run, built with :func:`expr`: ``expr(var("a")) - var("b")``
     :param threshold: Threshold value for comparison, or a variable/external reference
-    :param rotation: Phase rotation to apply before projection, or a variable/external reference (default: 0)
+    :param rotation: Rotation applied before projection, or a variable/external reference (default: 0).
+        The source is multiplied by e^(iθ): with ``project="real"`` the value compared is
+        I·cos θ - Q·sin θ, the direction Qblox's thresholding rotation turns
     :param compare: Comparison operator (default: ">=")
     :param project: Complex-to-real projection mode (default: "real")
 
@@ -1937,9 +1939,12 @@ def discriminate(
         # Simple discrimination with default parameters
         discriminate("bit", "measurement", threshold=0.5)
 
-        # With rotation and different comparison
+        # With rotation and a strict comparison
         discriminate("bit", "measurement", threshold=0.5,
-                         rotation="45deg", compare=">", project="abs")
+                     rotation="45deg", compare=">")
+
+        # On the magnitude, where a rotation would change nothing
+        discriminate("bit", "measurement", threshold=0.5, project="abs")
     """
     # Validate variable references
     validated_target = _validate_variable_ref(target)
