@@ -485,7 +485,7 @@ Example:
         "pulse_lib.gaussian",
         duration="200ns",
         amplitude="50mV",
-        params={"sigma": 40}
+        params={"sigma": {"ns": 40}}
     )
 
     # Reference a DRAG pulse
@@ -494,10 +494,39 @@ Example:
         duration="200ns",
         amplitude="50mV",
         params={
-            "sigma": 40,
+            "sigma": {"ns": 40},
             "beta": 0.5
         }
     )
+
+A function returns a normalised envelope, real or I/Q, from the ``params``, the duration and the
+sample period a target asks for: every sample's magnitude is at most 1, and the ``amplitude``
+scales it. A ``params`` value is passed as written: ``"40ns"`` is a string, ``{"ns": 40}`` a time.
+
+Registering a function is optional. One registered with its parameters has them checked whenever
+a document is validated; one registered with a sampler can be sampled, for a target that needs
+samples, while a target that maps the name to an operation of its own needs none. A name not
+registered is accepted, for the target to resolve:
+
+.. code-block:: python
+
+    import numpy as np
+    from eq1_pulse.pulse_functions import ParamSpec, register_pulse_function, sample
+
+    def gaussian(params, duration, period):  # SI units: seconds
+        t = np.arange(round(duration / period)) * period
+        return np.exp(-0.5 * ((t - duration / 2) / params["sigma"]) ** 2)
+
+    register_pulse_function(
+        "pulse_lib.gaussian",
+        params={"sigma": "time", "beta": ParamSpec("none", required=False)},
+        sample=gaussian,
+    )
+
+    pulse = external_pulse("pulse_lib.gaussian", duration="200ns", amplitude="50mV", params={"sigma": {"ns": 40}})
+    samples = sample(pulse, "1ns")  # 200 samples, in volts, peaking at 0.05
+
+``sample()`` also samples a ``sine_pulse``, by its formula.
 
 Arbitrary Sampled Pulse
 ~~~~~~~~~~~~~~~~~~~~~~~~

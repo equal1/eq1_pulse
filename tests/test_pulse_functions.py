@@ -1,0 +1,206 @@
+"""The pulse-function registry: parameter checks on documents, and sampling."""
+
+from collections.abc import Iterator
+from typing import Any
+
+import numpy as np
+import pytest
+from pydantic import ValidationError
+
+from eq1_pulse.builder import build_document, external_pulse, phase, play, sine_pulse, square_pulse
+from eq1_pulse.models import Document, ExternalPulse, ExternalRef
+from eq1_pulse.pulse_functions import (
+    ParamSpec,
+    get_pulse_function,
+    register_pulse_function,
+    sample,
+    unregister_pulse_function,
+)
+
+NAMES = ("lab.gauss", "lab.native", "lab.iq", "lab.wild", "lab.bad")
+
+
+def _gauss(params: Any, duration: float, period: float) -> Any:
+    t = np.arange(round(duration / period)) * period
+    return np.exp(-0.5 * ((t - duration / 2) / params["sigma"]) ** 2)
+
+
+@pytest.fixture(autouse=True)
+def _registry() -> Iterator[None]:
+    register_pulse_function(
+        "lab.gauss", params={"sigma": "time", "beta": ParamSpec("none", required=False)}, sample=_gauss
+    )
+    register_pulse_function("lab.native")
+    yield
+    for name in NAMES:
+        unregister_pulse_function(name)
+
+
+def _document(params: dict[str, Any] | None, function: str = "lab.gauss") -> Document:
+    with build_document() as doc:
+        play("q1_drive", external_pulse(function, duration="20ns", amplitude="100mV", params=params))
+    return doc
+
+
+class TestRegistry:
+    def test_registered_function(self) -> None:
+        function = get_pulse_function("lab.gauss")
+        assert function is not None
+        assert function.params == {"sigma": ParamSpec("time"), "beta": ParamSpec("none", required=False)}
+        assert function.sampler is _gauss
+        assert not function.iq
+
+    def test_a_second_registration_is_refused(self) -> None:
+        with pytest.raises(ValueError, match="already registered"):
+            register_pulse_function("lab.native")
+
+    def test_replace(self) -> None:
+        register_pulse_function("lab.native", iq=True, replace=True)
+        function = get_pulse_function("lab.native")
+        assert function is not None and function.iq
+
+    def test_unknown_name(self) -> None:
+        assert get_pulse_function("lab.nothing") is None
+
+
+class TestDocumentParams:
+    def test_matching_params(self) -> None:
+        _document({"sigma": {"ns": 5}, "beta": 0.5})
+
+    def test_an_optional_param_may_be_left_out(self) -> None:
+        _document({"sigma": {"ns": 5}})
+
+    def test_a_reference_is_not_checked(self) -> None:
+        Document.model_validate(
+            {
+                "eq1_pulse": "1.0",
+                "channels": {"q1_drive": {"direction": "out"}},
+                "body": [
+                    {"param_decl": {"dtype": "float", "unit": "ns", "name": "w"}},
+                    {
+                        "play": {
+                            "channel": "q1_drive",
+                            "pulse": {
+                                "pulse_type": "external",
+                                "function": "lab.gauss",
+                                "duration": {"ns": 20},
+                                "amplitude": {"mV": 100},
+                                "params": {"sigma": {"var": "w"}},
+                            },
+                        }
+                    },
+                ],
+            }
+        )
+
+    @pytest.mark.parametrize(
+        ("params", "message"),
+        [
+            ({"sigma": {"mV": 5}}, "'sigma' is a voltage, not a time"),
+            ({"sigma": "5ns"}, "'sigma' is a str, not a time"),
+            ({"sigma": {"ns": 5}, "gamma": 1}, "unknown parameter 'gamma'"),
+            ({}, "'sigma' is required"),
+            (None, "'sigma' is required"),
+        ],
+    )
+    def test_mismatched_params_are_refused(self, params: Any, message: str) -> None:
+        with pytest.raises(ValueError, match=message):
+            _document(params)
+
+    def test_validation_refuses_them_too(self) -> None:
+        wire = _document({"sigma": {"ns": 5}}).model_dump(mode="json")
+        wire["body"][0]["play"]["pulse"]["params"] = {"sigma": {"mV": 5}}
+        with pytest.raises(ValidationError, match="not a time"):
+            Document.model_validate(wire)
+
+    def test_a_function_without_params_is_not_checked(self) -> None:
+        _document({"anything": "goes"}, function="lab.native")
+
+    def test_an_unregistered_function_is_accepted(self) -> None:
+        _document({"anything": "goes"}, function="lab.unknown")
+
+
+class TestSampleExternal:
+    def test_scaled_by_the_amplitude(self) -> None:
+        samples = sample(
+            external_pulse("lab.gauss", duration="20ns", amplitude="100mV", params={"sigma": {"ns": 5}}), "1ns"
+        )
+        assert samples.shape == (20,)
+        assert samples.dtype == np.float64
+        assert samples.max() == pytest.approx(0.1)
+
+    def test_sample_period_as_seconds_or_time(self) -> None:
+        pulse = external_pulse("lab.gauss", duration="20ns", amplitude="100mV", params={"sigma": {"ns": 5}})
+        assert np.array_equal(sample(pulse, 1e-9), sample(pulse, {"ns": 1}))  # type: ignore[arg-type]
+
+    def test_a_complex_amplitude_gives_complex_samples(self) -> None:
+        amplitude = "100mV" @ phase("90deg")
+        pulse = external_pulse("lab.gauss", duration="20ns", amplitude=amplitude, params={"sigma": {"ns": 5}})
+        samples = sample(pulse, "1ns")
+        assert np.iscomplexobj(samples)
+        assert samples[np.argmax(np.abs(samples))] == pytest.approx(0.1j)
+
+    def test_iq_function(self) -> None:
+        register_pulse_function("lab.iq", sample=lambda p, d, dt: np.full(round(d / dt), 1j), iq=True)
+        samples = sample(external_pulse("lab.iq", duration="4ns", amplitude="10mV"), "1ns")
+        assert np.allclose(samples, 0.01j)
+
+    def test_a_real_function_returning_complex_is_refused(self) -> None:
+        register_pulse_function("lab.iq", sample=lambda p, d, dt: np.full(round(d / dt), 1j))
+        with pytest.raises(ValueError, match="registered real"):
+            sample(external_pulse("lab.iq", duration="4ns", amplitude="10mV"), "1ns")
+
+    def test_a_magnitude_beyond_one_is_refused(self) -> None:
+        register_pulse_function("lab.wild", sample=lambda p, d, dt: np.full(round(d / dt), 1.5))
+        with pytest.raises(ValueError, match="beyond 1"):
+            sample(external_pulse("lab.wild", duration="4ns", amplitude="10mV"), "1ns")
+
+    def test_the_wrong_number_of_samples_is_refused(self) -> None:
+        register_pulse_function("lab.bad", sample=lambda p, d, dt: np.zeros(3))
+        with pytest.raises(ValueError, match="one sample per period"):
+            sample(external_pulse("lab.bad", duration="4ns", amplitude="10mV"), "1ns")
+
+    def test_without_a_sampler(self) -> None:
+        with pytest.raises(ValueError, match="without a sampler"):
+            sample(external_pulse("lab.native", duration="4ns", amplitude="10mV"), "1ns")
+
+    def test_unregistered(self) -> None:
+        with pytest.raises(ValueError, match="not a registered"):
+            sample(external_pulse("lab.unknown", duration="4ns", amplitude="10mV"), "1ns")
+
+    def test_an_unbound_value_is_refused(self) -> None:
+        pulse = ExternalPulse(
+            "lab.gauss", duration={"ns": 20}, amplitude={"mV": 100}, params={"sigma": ExternalRef("cal.sigma")}
+        )
+        with pytest.raises(ValueError, match="bind the document"):
+            sample(pulse, "1ns")
+
+
+class TestSampleSine:
+    @staticmethod
+    def _reference(amp: complex, duration: float, period: float, f0: float, f1: float) -> Any:
+        t = np.arange(round(duration / period)) * period
+        return amp * np.exp(1j * 2 * np.pi * ((f1 - f0) / duration * t / 2 + f0) * t)
+
+    def test_constant_frequency(self) -> None:
+        samples = sample(sine_pulse(duration="20ns", amplitude="100mV", frequency="50MHz"), "1ns")
+        assert np.allclose(samples, self._reference(0.1, 20e-9, 1e-9, 50e6, 50e6))
+        assert samples[0] == pytest.approx(0.1)
+
+    def test_chirp(self) -> None:
+        pulse = sine_pulse(duration="40ns", amplitude="100mV", frequency="-50MHz", to_frequency="100MHz")
+        assert np.allclose(sample(pulse, "1ns"), self._reference(0.1, 40e-9, 1e-9, -50e6, 100e6))
+
+    @pytest.mark.parametrize("ns", [15, 60, 120, 240, 252])
+    def test_sample_count_is_rounded(self, ns: int) -> None:
+        # Truncating duration * rate, as int() does, loses a sample for these durations.
+        assert sample(sine_pulse(duration={"ns": ns}, amplitude="1mV", frequency="10MHz"), "1ns").shape == (ns,)
+
+    def test_beyond_half_the_sample_rate_is_refused(self) -> None:
+        with pytest.raises(ValueError, match="half the sample rate"):
+            sample(sine_pulse(duration="20ns", amplitude="1mV", frequency="600MHz"), "1ns")
+
+
+def test_other_pulses_are_refused() -> None:
+    with pytest.raises(TypeError, match="external pulse or a sine pulse"):
+        sample(square_pulse(duration="20ns", amplitude="1mV"), "1ns")  # type: ignore[arg-type]

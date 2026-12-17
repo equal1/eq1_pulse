@@ -32,6 +32,10 @@ whole document, strict blocks included.
 one key stored on several paths must agree, no buffered slot left unfilled, every sweep iterated --
 are checked here too; see :mod:`~.results`.
 
+**Pulse functions.** An external pulse whose function is registered with its parameters
+(:func:`~eq1_pulse.pulse_functions.register_pulse_function`) has its ``params`` checked against
+them; see :mod:`eq1_pulse.pulse_functions`.
+
 **Body.** An operation sequence. A bare sequence -- the top level of a 0.x document -- is not a
 document and is refused with a message saying to wrap it.
 """
@@ -221,8 +225,9 @@ class Document(NoExtrasModel):
         Run by validation, and by the builder once it has filled in the channels.
 
         :raises ValueError: If the version is not supported, a channel is undeclared or declared
-            without the direction an operation needs, or a rule of :mod:`~.program_checks` or
-            :mod:`~.results` is broken.
+            without the direction an operation needs, a rule of :mod:`~.program_checks` or
+            :mod:`~.results` is broken, or an external pulse's ``params`` don't match its
+            registered function (:mod:`eq1_pulse.pulse_functions`).
         """
         major, minor = (int(part) for part in self.eq1_pulse.split("."))
         if major != _SUPPORTED_MAJOR:
@@ -244,3 +249,8 @@ class Document(NoExtrasModel):
         check_control_flow(self.body)
         check_types(self.body)
         check_results(self.body)
+
+        # Imported here: the registry samples pulses, so it imports the models this module is part of.
+        from ..pulse_functions import check_registered_params
+
+        check_registered_params(self.body)
