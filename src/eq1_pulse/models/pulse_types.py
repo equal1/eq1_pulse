@@ -133,9 +133,12 @@ class SinePulse(AnalogPulseBase):
 
     where :math:`A` is the (complex) :attr:`amplitude`, :math:`T` the :attr:`duration`, :math:`f_0`
     the :attr:`frequency` and :math:`f_1` the :attr:`to_frequency` (:math:`f_0` without one), at
-    :math:`t_k = k / f_s` for :math:`k = 0, \ldots, N-1` with :math:`N = \operatorname{round}(T f_s)`
-    and :math:`f_s` the target's sample rate. The phase is 0 at :math:`t = 0`. Each frequency is
-    relative to the frame's carrier, may be negative, and must satisfy :math:`|f| \le f_s / 2`.
+    :math:`t_k = k / f_s` for :math:`k = 0, \ldots, N-1`, where :math:`f_s` is the target's sample
+    rate and :math:`N` is :math:`T f_s` rounded to the nearest whole number, a tie away from zero. The
+    phase is 0 at :math:`t = 0`. Each frequency is relative to the frame's carrier, may be negative,
+    and must satisfy :math:`|f| \le f_s / 2`. Like every played pulse it is sampled for its written
+    duration, and its time on the channel is rounded up to the target's timing grid by padding it
+    with zeros (:mod:`~.document`).
     """
 
     pulse_type: Literal["sine"] = "sine"

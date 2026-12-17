@@ -33,6 +33,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import numpy as np
 from pydantic import BaseModel, RootModel
 
+from .models.arithmetic import round_half_away
 from .models.basic_types import Angle, ComplexVoltage, Frequency, Time, Voltage
 from .models.pulse_types import ArbitrarySampledPulse, ExternalPulse, SinePulse
 from .models.reference_types import PulseRef
@@ -49,6 +50,7 @@ __all__ = (
     "get_pulse_function",
     "register_pulse_function",
     "sample",
+    "sample_count",
     "unregister_pulse_function",
 )
 
@@ -59,6 +61,8 @@ string, ``{"ns": 5}`` a time); or ``pulse`` for a pulse or a reference to one.""
 
 type SampleFunction = Callable[[Mapping[str, Any], float, float], Any]
 """``fn(params, duration_s, sample_period_s)``: the normalised envelope, one sample per period.
+
+It returns :func:`sample_count` samples, at ``t = k * sample_period_s``.
 
 The parameters reach it in SI units: a time in seconds, a frequency in hertz, a voltage in volts
 (complex for a complex voltage), an angle in radians; a number, a string or a pulse as written. It
@@ -242,9 +246,18 @@ def _is_pulse(value: BaseModel) -> bool:
     return hasattr(value, "pulse_type")
 
 
-def _sample_count(duration_s: float, sample_period_s: float) -> int:
-    # Rounded, not truncated: int() of a product that should be whole loses a sample to rounding.
-    return round(duration_s / sample_period_s)
+def sample_count(duration_s: float, sample_period_s: float) -> int:
+    """The number of samples a pulse of *duration_s* has at *sample_period_s*: the one a sampler returns.
+
+    Rounded to the nearest, a tie away from zero -- not truncated, since :func:`int` of a product
+    that should be whole loses a sample to floating point, and not Python's :func:`round`, which
+    sends a tie to the even neighbour.
+
+    :param duration_s: The pulse's duration, in seconds
+    :param sample_period_s: The sample period, in seconds
+    :return: The number of samples
+    """
+    return round_half_away(duration_s / sample_period_s)
 
 
 def _sine(pulse: SinePulse, duration_s: float, sample_period_s: float) -> NDArray[np.complex128]:
@@ -254,7 +267,7 @@ def _sine(pulse: SinePulse, duration_s: float, sample_period_s: float) -> NDArra
     for f in (f0, f1):
         if abs(f) > nyquist:
             raise ValueError(f"sine pulse: {f} Hz is beyond half the sample rate, {nyquist} Hz")
-    t = np.arange(_sample_count(duration_s, sample_period_s)) * sample_period_s
+    t = np.arange(sample_count(duration_s, sample_period_s)) * sample_period_s
     rate = (f1 - f0) / duration_s if duration_s else 0.0
     phase = 2 * np.pi * (rate * t / 2 + f0) * t
     return np.asarray(np.exp(1j * phase), dtype=np.complex128)
@@ -312,7 +325,7 @@ def _resample(pulse: ArbitrarySampledPulse, duration_s: float, sample_period_s: 
         if np.any(np.diff(points) <= 0) or points[0] < 0 or points[-1] > 1:
             raise ValueError("an arbitrary pulse's time points increase strictly, within 0 to 1")
         source = points * duration_s
-    at = np.clip(np.arange(_sample_count(duration_s, sample_period_s)) * sample_period_s, source[0], source[-1])
+    at = np.clip(np.arange(sample_count(duration_s, sample_period_s)) * sample_period_s, source[0], source[-1])
     if n == 1 or method == "previous":
         return np.asarray(values[np.clip(np.searchsorted(source, at, side="right") - 1, 0, n - 1)])
     if method == "nearest":
@@ -331,7 +344,8 @@ def sample(pulse: ExternalPulse | SinePulse | ArbitrarySampledPulse, sample_peri
 
     An external pulse's envelope comes from its registered function, which must have a sampler; a
     sine pulse's from its formula (:class:`~eq1_pulse.models.pulse_types.SinePulse`). Either way
-    there are ``round(duration / sample_period)`` samples, at ``t = k * sample_period``.
+    there are ``duration / sample_period`` samples, rounded to the nearest whole number, a tie away
+    from zero, at ``t = k * sample_period``.
 
     An arbitrary pulse is resampled onto that grid. Its samples sit at ``i * duration / n`` for
     ``n`` samples -- so ``n`` samples, one per period, pass through unchanged -- or, with
@@ -367,7 +381,7 @@ def sample(pulse: ExternalPulse | SinePulse | ArbitrarySampledPulse, sample_peri
         check_params(pulse)
         params = {key: _si(value, f"parameter {key!r}") for key, value in (pulse.params or {}).items()}
         envelope = np.asarray(function.sampler(params, duration_s, period_s))
-        expected = _sample_count(duration_s, period_s)
+        expected = sample_count(duration_s, period_s)
         if envelope.shape != (expected,):
             raise ValueError(
                 f"pulse function {function.name!r} returned shape {envelope.shape}, not ({expected},): "

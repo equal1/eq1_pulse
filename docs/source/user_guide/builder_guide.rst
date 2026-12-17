@@ -147,16 +147,32 @@ the channels and checks the whole:
 
     with build_document(durations="exact") as doc:
         play("qubit", square_pulse(duration="100ns", amplitude="50mV"))
-        wait("qubit", duration="20500ps")
+        wait("qubit", duration="40ns")
 
-Durations keep their units, and a compiler puts each on its target's time grid. With
-``durations="round"``, the default, a duration off the grid is rounded to the nearest grid point
-and the compiler reports how far it rounded; with ``durations="exact"`` it is refused. The setting
-covers the whole document. On the wire it is ``"durations": "exact"``, left out when it is
-``round``.
+Durations keep their units, and a compiler puts each on its target's *timing grid*: the resolution
+at which operations start, 1 ns on Qblox and 4 ns on QUA.
+
+* With ``durations="round"``, the default, a wait, record, trace or time of flight off the grid is
+  rounded on its own to the nearest grid point, a tie away from zero, and the compiler reports how
+  far it rounded.
+* A played pulse keeps its shape: it is sampled for its written duration and plays exactly those
+  samples, padded with zeros to the next grid point, never stretched or cut. On QUA a 10 ns pulse
+  plays its 10 samples and occupies 12 ns. A rise, fall or ramp time inside a pulse is part of its
+  shape and isn't rounded.
+* With ``durations="exact"``, a duration off the grid is refused instead; the example above is on
+  the grid of both targets.
+* An operation shorter than the target's minimum (4 ns per instruction on Qblox, 16 ns per pulse on
+  QUA) is merged into a neighbour where that moves nothing, or else lengthened and reported, or
+  refused under ``exact`` or inside a strict block.
+* A duration known only when the program runs is rounded the same way by the compiled program;
+  under ``exact`` the compiler warns that it can't check it.
+
+The setting covers the whole document, strict blocks included. On the wire it is
+``"durations": "exact"``, left out when it is ``round``.
 
 A duration below a nanosecond is written in picoseconds, ``"20500ps"`` or ``{"ps": 20500}``: like
-``ns``, ``ps`` takes integers only.
+``ns``, ``ps`` takes integers only. The library's conversions round the same way as a compiler:
+``Duration("2500ps").ns`` is 3.
 
 Core Operations
 ---------------
@@ -273,10 +289,10 @@ Example:
 Strict Blocks
 ~~~~~~~~~~~~~
 
-``strict()`` opens a block whose timing is exactly as written. The block's channels -- every
-channel an operation inside it uses -- start together, as after a barrier on all of them, and each
-channel's operations then run back to back. A consumer inserts no time inside the block, and
-refuses the document rather than add a gap:
+``strict()`` opens a gapless block. The block's channels -- every channel an operation inside it
+uses -- start together, as after a barrier on all of them, and each channel's operations then run
+back to back. A consumer inserts no time inside the block, and refuses the document rather than add
+a gap:
 
 .. code-block:: python
 
@@ -285,9 +301,19 @@ refuses the document rather than add a gap:
         wait("q1_readout_in", duration="200ns")
         record("q1_readout_in", "iq", duration="1.6us", integration=full_integration())
 
-Anything may go inside. A consumer refuses what it cannot keep gapless, such as a branch whose
-paths differ in length. Strict blocks nest, and an inner one adds nothing to the outer. A strict
-block is neither a loop nor a branch: results stored inside it keep their axes.
+Strict is about gaps, not rounding: durations inside the block are rounded as the document's
+``durations`` setting says (see `Building Documents`_), so a strict block doesn't make them exact.
+But rounding inside it must keep every coincidence: were it to separate two points that coincide
+as written -- the end of a play on one channel and the start of a record on another, say -- the
+compiler refuses the document rather than realign them.
+
+Anything may go inside. A consumer refuses what it cannot keep gapless: a branch whose paths differ
+in length; an operation shorter than the target's minimum that it can't merge into a neighbour; a
+``barrier``, or a ``reset_phase`` or ``dc_comp`` over several channels, unless the channels have
+already reached the same point; and an operation that needs time the document doesn't give it, such
+as a ``reset_phase`` without a ``duration`` that the target can't fold into a play. Strict blocks
+nest, and an inner one adds nothing to the outer. A strict block is neither a loop nor a branch:
+results stored inside it keep their axes.
 
 Wait for Trigger
 ~~~~~~~~~~~~~~~~
@@ -515,10 +541,10 @@ registered is accepted, for the target to resolve:
 .. code-block:: python
 
     import numpy as np
-    from eq1_pulse.pulse_functions import ParamSpec, register_pulse_function, sample
+    from eq1_pulse.pulse_functions import ParamSpec, register_pulse_function, sample, sample_count
 
     def gaussian(params, duration, period):  # SI units: seconds
-        t = np.arange(round(duration / period)) * period
+        t = np.arange(sample_count(duration, period)) * period
         return np.exp(-0.5 * ((t - duration / 2) / params["sigma"]) ** 2)
 
     register_pulse_function(

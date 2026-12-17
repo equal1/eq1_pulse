@@ -510,7 +510,8 @@ class Time(ComparableWrappedValueOrZeroModel, ArithmeticFrozenWrappedValueModel[
     picoseconds, with automatic conversion between the units.
 
     Nanoseconds and picoseconds are stored as integers, the other units as floats. Conversion to
-    nanoseconds or picoseconds is rounded to the nearest integer.
+    nanoseconds or picoseconds is rounded to the nearest integer, a tie away from zero, as a
+    compiler rounds a duration onto its grid.
     """
 
     root: Annotated[Seconds | Milliseconds | Microseconds | Nanoseconds | Picoseconds, UnitDiscriminator()]
@@ -533,12 +534,12 @@ class Time(ComparableWrappedValueOrZeroModel, ArithmeticFrozenWrappedValueModel[
 
     @property
     def ns(self) -> int:
-        """Value in nanoseconds, rounded to the nearest."""
+        """Value in nanoseconds, rounded to the nearest, a tie away from zero."""
         return self.root.ns
 
     @property
     def ps(self) -> int:
-        """Value in picoseconds, rounded to the nearest."""
+        """Value in picoseconds, rounded to the nearest, a tie away from zero."""
         return self.root.ps
 
     if TYPE_CHECKING:

@@ -456,11 +456,13 @@ def sub_sequence() -> Iterator[OpSequence]:
 
 @contextmanager
 def strict() -> Iterator[Strict]:
-    """Context manager for building a strict block: timing exactly as written.
+    """Context manager for building a strict block: gapless, with an aligned start.
 
     The block's channels start together, as after a barrier on all of them, and each channel's
     operations then run back to back: a consumer inserts no gap inside the block, and refuses the
-    document rather than add one. Strict blocks nest; an inner one adds nothing to the outer.
+    document rather than add one. Its durations are rounded as the document's ``durations``
+    setting says -- a strict block does not make them exact -- but rounding keeps every point in
+    time that coincides as written. Strict blocks nest; an inner one adds nothing to the outer.
 
     :yield: The strict block being built
 

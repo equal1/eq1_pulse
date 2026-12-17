@@ -330,6 +330,27 @@ def test_time_init_picoseconds():
         Time.model_validate({"ps": 1.5})
 
 
+@pytest.mark.parametrize(
+    ("time", "ns"),
+    [
+        (Time(us=0.0025), 3),
+        (Time(ps=2500), 3),
+        (Time(ps=-2500), -3),
+        (Time(ps=2499), 2),
+        (Time(s=2.5e-9), 3),
+        (Time(ms=0.0000035), 4),
+    ],
+)
+def test_conversion_to_ns_rounds_a_tie_away_from_zero(time, ns):
+    """One rule for ties: away from zero, as a compiler rounds a duration onto its grid."""
+    assert time.ns == ns
+
+
+def test_conversion_to_ps_rounds_a_tie_away_from_zero():
+    assert Time(us=0.0000025).ps == 3
+    assert Time(s=-2.5e-12).ps == -3
+
+
 def test_time_equality():
     """Test equality comparison between times."""
     t1 = Time(s=1.5)

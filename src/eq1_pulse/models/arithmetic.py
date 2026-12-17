@@ -7,6 +7,7 @@ registry is what lets the operator mixins below, the unit discriminator in :mod:
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Iterable, MutableMapping
 from typing import Any, Self, Union, cast, overload
 from weakref import WeakKeyDictionary
@@ -266,6 +267,21 @@ def ensure_int(value: int | float | complex) -> int:
     if isinstance(value, float) and not value.is_integer():
         raise ValueError(f"Cannot convert non-integer float to int: {value}")
     return int(value)
+
+
+def round_half_away(value: float) -> int:
+    """Round *value* to the nearest integer, a tie away from zero: ``2.5`` gives 3, ``-2.5`` gives -3.
+
+    The one rule for ties in eq1_pulse: a unit conversion to nanoseconds or picoseconds, a sample
+    count, and a compiler's placing of a duration on its grid all round this way. Python's own
+    :func:`round` sends a tie to the even neighbour instead.
+
+    :param value: The value to round.
+    :return: The nearest integer, a tie away from zero.
+    """
+    whole = math.floor(abs(value))
+    rounded = whole + (1 if abs(value) - whole >= 0.5 else 0)
+    return int(math.copysign(rounded, value)) if rounded else 0
 
 
 def collapse_float(value: int | float) -> int | float:

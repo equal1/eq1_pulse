@@ -169,6 +169,8 @@ class Barrier(ChannelsOpBase):
     """Synchronize channels.
 
     The barrier operation causes channels to wait until all channels have reached the barrier.
+    Inside a strict block, where waiting would add a gap, it is refused unless the channels have
+    already reached the same point (:class:`~.control_flow.StrictBase`).
     """
 
     op_type: Literal["barrier"] = "barrier"
@@ -337,7 +339,9 @@ class ResetPhase(ChannelsOpBase):
     target allows -- an update on its own, or a short waveform -- stating the cost, or refuses. With
     :attr:`duration` it occupies that time on every listed channel, and a compiler that needs longer
     refuses. Every listed frame must be idle at that instant: a compiler refuses a reset while a play
-    or record on one is still running.
+    or record on one is still running. Inside a strict block it is refused unless its channels have
+    already reached the same point, and, without a ``duration``, unless the target can fold it into a
+    play at no cost (:class:`~.control_flow.StrictBase`).
 
     Wire form: ``{"reset_phase": {"channels": [...], "duration": ...}}``, or the bare tag
     ``"reset_phase"`` for every channel and no duration.
@@ -513,7 +517,8 @@ class CompensateDC(ChannelsOpBase):
     The listed channels are compensated together: they start aligned, as after a barrier on all of
     them; each plays a square wave whose amplitude, from its own accumulator, brings its average
     back to zero; and they end aligned, as after a barrier, so the next operation on any of them
-    starts after the longest compensation.
+    starts after the longest compensation. Inside a strict block, aligning them must add no gap
+    (:class:`~.control_flow.StrictBase`).
 
     A ``"reset"`` duration zeroes the listed channels' accumulators. It plays nothing, takes no time
     and aligns nothing. An ``"auto"`` duration is, for each channel, the shortest duration on the

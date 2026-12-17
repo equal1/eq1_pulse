@@ -111,14 +111,32 @@ class RepetitionBase[BodyT](OpBase):
 
 
 class StrictBase[BodyT](OpBase):
-    """A block whose timing is exactly as written: no gaps, an aligned start.
+    """A gapless block: an aligned start, and no time added between its operations.
 
     The block's channels -- every channel an operation inside it uses -- start together, as after a
     barrier on all of them. From there each channel's operations run back to back, as written: a
-    consumer inserts no time inside the block, and moves nothing into it or out of it. A consumer
-    that cannot keep this -- a branch whose paths differ in length, a run-time computation that
-    takes time, a loop whose passes need set-up -- refuses the document, naming the block, the
-    channel and the operation; it never adds a gap silently.
+    consumer inserts no time inside the block, and moves nothing into it or out of it.
+
+    Strict is about gaps, not rounding. Its durations go onto the target's timing grid as the
+    document's ``"durations"`` setting says (:class:`~.document.DurationPolicy`), so a strict block
+    does not make them exact; ``"exact"`` does, for the whole document. Rounding inside the block
+    keeps every coincidence: two points in time that coincide as written -- on two channels, or a
+    play and its record on one -- still coincide after rounding and padding, and where one depends
+    on a run-time value, the consumer can show that only when both sides are the same expression.
+
+    A consumer that cannot keep all this refuses the document, naming the block, the channel and the
+    operation; it never adds a gap silently. It refuses, among others:
+
+    - a branch whose paths differ in length, a run-time computation that takes time, a loop whose
+      passes need set-up;
+    - rounding that separates two points that coincide as written;
+    - an operation shorter than the target's minimum instruction length that it cannot merge into a
+      neighbour without moving a point in time;
+    - an operation that aligns channels -- a ``barrier``, or a ``reset_phase`` or ``dc_comp`` over
+      several channels -- unless they have already reached the same point;
+    - an operation whose realisation takes time the document does not give it, such as a
+      ``reset_phase`` without a ``duration`` that the target cannot fold into a play. A
+      ``duration`` covering the cost makes it legal.
 
     Any operation may sit inside, a nested strict block included, which adds nothing to the outer
     one. The block is neither a loop nor a branch: results stored inside it keep their axes.

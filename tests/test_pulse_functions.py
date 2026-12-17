@@ -14,6 +14,7 @@ from eq1_pulse.pulse_functions import (
     get_pulse_function,
     register_pulse_function,
     sample,
+    sample_count,
     unregister_pulse_function,
 )
 
@@ -21,7 +22,7 @@ NAMES = ("lab.gauss", "lab.native", "lab.iq", "lab.wild", "lab.bad")
 
 
 def _gauss(params: Any, duration: float, period: float) -> Any:
-    t = np.arange(round(duration / period)) * period
+    t = np.arange(sample_count(duration, period)) * period
     return np.exp(-0.5 * ((t - duration / 2) / params["sigma"]) ** 2)
 
 
@@ -141,17 +142,17 @@ class TestSampleExternal:
         assert samples[np.argmax(np.abs(samples))] == pytest.approx(0.1j)
 
     def test_iq_function(self) -> None:
-        register_pulse_function("lab.iq", sample=lambda p, d, dt: np.full(round(d / dt), 1j), iq=True)
+        register_pulse_function("lab.iq", sample=lambda p, d, dt: np.full(sample_count(d, dt), 1j), iq=True)
         samples = sample(external_pulse("lab.iq", duration="4ns", amplitude="10mV"), "1ns")
         assert np.allclose(samples, 0.01j)
 
     def test_a_real_function_returning_complex_is_refused(self) -> None:
-        register_pulse_function("lab.iq", sample=lambda p, d, dt: np.full(round(d / dt), 1j))
+        register_pulse_function("lab.iq", sample=lambda p, d, dt: np.full(sample_count(d, dt), 1j))
         with pytest.raises(ValueError, match="registered real"):
             sample(external_pulse("lab.iq", duration="4ns", amplitude="10mV"), "1ns")
 
     def test_a_magnitude_beyond_one_is_refused(self) -> None:
-        register_pulse_function("lab.wild", sample=lambda p, d, dt: np.full(round(d / dt), 1.5))
+        register_pulse_function("lab.wild", sample=lambda p, d, dt: np.full(sample_count(d, dt), 1.5))
         with pytest.raises(ValueError, match="beyond 1"):
             sample(external_pulse("lab.wild", duration="4ns", amplitude="10mV"), "1ns")
 
@@ -179,7 +180,7 @@ class TestSampleExternal:
 class TestSampleSine:
     @staticmethod
     def _reference(amp: complex, duration: float, period: float, f0: float, f1: float) -> Any:
-        t = np.arange(round(duration / period)) * period
+        t = np.arange(sample_count(duration, period)) * period
         return amp * np.exp(1j * 2 * np.pi * ((f1 - f0) / duration * t / 2 + f0) * t)
 
     def test_constant_frequency(self) -> None:
@@ -252,3 +253,9 @@ class TestSampleArbitrary:
 def test_other_pulses_are_refused() -> None:
     with pytest.raises(TypeError, match="external, sine or arbitrary pulse"):
         sample(square_pulse(duration="20ns", amplitude="1mV"), "1ns")  # type: ignore[arg-type]
+
+
+def test_sample_count_rounds_a_tie_away_from_zero() -> None:
+    assert sample_count(2.5e-9, 1e-9) == 3
+    assert sample_count(15e-9, 1e-9) == 15  # int() of the product gives 14
+    assert sample(sine_pulse(duration="2500ps", amplitude="1mV", frequency="10MHz"), "1ns").shape == (3,)

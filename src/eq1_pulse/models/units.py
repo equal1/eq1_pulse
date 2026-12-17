@@ -19,6 +19,7 @@ from .arithmetic import (
     collapse_scalar,
     get_unit_value_field_name_and_type,
     register_unit_value_field,
+    round_half_away,
 )
 from .base_models import FrozenModel
 from .complex import complex_from_tuple
@@ -222,12 +223,12 @@ class Seconds(BaseUnit, SupportUnitArithmeticOperations[int | float]):
     @property
     def ns(self) -> int:
         """The time in nanoseconds. Computed on the fly."""
-        return round(self.s * 1.0e9)
+        return round_half_away(self.s * 1.0e9)
 
     @property
     def ps(self) -> int:
         """The time in picoseconds. Computed on the fly."""
-        return round(self.s * 1.0e12)
+        return round_half_away(self.s * 1.0e12)
 
     @property
     def _raw(self):
@@ -255,12 +256,12 @@ class Milliseconds(BaseUnit, SupportUnitArithmeticOperations[int | float]):
     @property
     def ns(self) -> int:
         """The time in nanoseconds. Computed on the fly."""
-        return round(self.ms * 1e6)
+        return round_half_away(self.ms * 1e6)
 
     @property
     def ps(self) -> int:
         """The time in picoseconds. Computed on the fly."""
-        return round(self.ms * 1e9)
+        return round_half_away(self.ms * 1e9)
 
     @property
     def _raw(self):
@@ -288,12 +289,12 @@ class Microseconds(BaseUnit, SupportUnitArithmeticOperations[int | float]):
     @property
     def ns(self) -> int:
         """The time in nanoseconds. Computed on the fly."""
-        return round(self.us * 1000)
+        return round_half_away(self.us * 1000)
 
     @property
     def ps(self) -> int:
         """The time in picoseconds. Computed on the fly."""
-        return round(self.us * 1e6)
+        return round_half_away(self.us * 1e6)
 
     @property
     def _raw(self):
@@ -358,8 +359,8 @@ class Picoseconds(BaseUnit, SupportUnitArithmeticOperations[int | float]):
 
     @property
     def ns(self) -> int:
-        """The time in nanoseconds, rounded to the nearest. Computed on the fly."""
-        return round(self.ps / 1000)
+        """The time in nanoseconds, rounded to the nearest, a tie away from zero. Computed on the fly."""
+        return round_half_away(self.ps / 1000)
 
     @property
     def _raw(self):

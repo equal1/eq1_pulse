@@ -158,7 +158,7 @@ class Repetition(RepetitionBase[OpSequence]):
 
 
 class Strict(StrictBase[OpSequence]):
-    """A block whose timing is exactly as written; see :class:`~.control_flow.StrictBase`.
+    """A gapless block: an aligned start, no time added; see :class:`~.control_flow.StrictBase`.
 
     :ivar op_type: Operation type, always "strict" -- the sole key of its wire object
     :ivar body: The operations timed strictly

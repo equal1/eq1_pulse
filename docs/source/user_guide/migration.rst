@@ -151,8 +151,13 @@ names, every declared channel when it names none, at one instant.
 Durations
 ---------
 
-Nothing to migrate. A document may now say ``"durations": "exact"`` to have a compiler refuse a
-duration off its target's grid instead of rounding it, and a duration may be written in ``ps``.
+Nothing to migrate in a document. A document may now say ``"durations": "exact"`` to have a
+compiler refuse a duration off its target's grid instead of rounding it, and a duration may be
+written in ``ps``.
+
+In Python, ``Time.ns`` now rounds a tie away from zero, as a compiler rounds a duration onto its
+grid: ``Duration(us=0.0025).ns`` is 3, where 0.x gave 2 (half to even). The new ``Time.ps`` rounds
+the same way.
 
 The published schema
 --------------------

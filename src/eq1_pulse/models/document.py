@@ -22,11 +22,31 @@ no operation uses is allowed: an external block may reserve it. A channel given 
 reference (``{"ext": "q1.drive"}``) is only known once it is resolved, so a consumer checks it
 against the declarations then.
 
-**Durations.** Durations keep their units; a consumer puts each on its target's time grid. With
-``"durations": "round"``, the default and left out of the wire form, a duration off the grid is
-rounded to the nearest grid point, ties away from zero, and the consumer reports how far it
-rounded. With ``"durations": "exact"`` a duration off the grid is refused. The setting covers the
-whole document, strict blocks included.
+**Durations.** Durations keep their units; a consumer puts each on its target's *timing grid*: the
+resolution at which operations start (1 ns on Qblox, 4 ns on QUA). That grid is neither the sample
+grid a waveform is computed on nor a minimum instruction length.
+
+- With ``"durations": "round"``, the default and left out of the wire form, each duration that
+  places something on the timeline -- a wait, a record or trace, a time of flight, a frame change's
+  duration -- is rounded on its own to the nearest grid point, a tie away from zero, and the
+  consumer reports how far it rounded.
+- A played pulse is sampled as written: :math:`T f_s` samples, rounded the same way. It plays
+  exactly those samples, padded with zeros to the next grid point, and is never stretched,
+  compressed or cut. A shape parameter inside a pulse -- a rise, fall or ramp time, an external
+  pulse's time parameters -- is sampled with it, not placed on the grid.
+- With ``"durations": "exact"``, a duration off the grid is refused, a pulse whose samples do not
+  fill whole grid steps included.
+- An operation shorter than the target's minimum instruction length is merged into a neighbour
+  where that moves no point in time; otherwise, under ``round`` and outside a strict block, it is
+  lengthened and reported, and under ``exact`` or inside a strict block it is refused. Nothing is
+  lengthened without a report.
+- A duration is checked when it becomes known: a literal by the compiler, a parameter or an
+  external constant by the consumer's bind-time check. A run-time duration is rounded the same way
+  by code the compiler emits; under ``exact`` the compiler warns that it cannot check one, and
+  rounds it.
+
+The setting covers the whole document, strict blocks included. A strict block does not make its
+durations exact, but its rounding keeps every coincidence (:class:`~.control_flow.StrictBase`).
 
 **Results.** The rules a store must satisfy in its program -- every loop is an axis unless folded,
 one key stored on several paths must agree, no buffered slot left unfilled, every sweep iterated --
@@ -162,9 +182,9 @@ class DurationPolicy(StrEnum):
     """What a consumer does with a duration off its target's time grid."""
 
     ROUND = "round"
-    """Round it to the nearest grid point, ties away from zero, and report how far it rounded."""
+    """Round it to the nearest grid point, a tie away from zero, and report how far it rounded."""
     EXACT = "exact"
-    """Refuse it."""
+    """Refuse it, a played pulse whose samples do not fill whole grid steps included."""
 
 
 type DurationPolicyLike = DurationPolicy | Literal["round", "exact"]
