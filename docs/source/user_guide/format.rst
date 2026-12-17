@@ -218,9 +218,10 @@ operations on different channels run independently until something aligns them: 
 frame operation on a shared frame, or a ``reset_phase``, ``dc_comp`` or external block over several
 channels. A ``wait`` on several channels doesn't align them: each starts its wait when it can. Nothing is padded implicitly: an
 ``if`` whose branch is skipped, a ``switch`` case not taken and a loop left early take only the
-time of the path that runs. Where a target can't skip outright, a compiler may leave a residual of
-a few nanoseconds on the skipped path (Qblox's conditional execution turns each skipped
-instruction into a wait of at least 4 ns), and reports it, naming the conditional.
+time of the path that runs. Where a target can't skip outright, a compiler may leave a residual on
+the skipped path, a few nanoseconds per skipped instruction, so a longer body leaves more (Qblox's
+conditional execution turns each skipped instruction into a wait of at least 4 ns), and reports
+it, naming the conditional.
 
 **A result can't be used before the target delivers it.** An operation that depends on a measured
 result -- a branch on it, a ``play`` whose ``cond`` reads it -- starts no earlier than the result

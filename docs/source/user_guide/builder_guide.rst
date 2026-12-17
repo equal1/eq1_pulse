@@ -1652,8 +1652,8 @@ the ``else`` of the one before:
             "else": [{"if": {"cond": {"var": "other"}, "body": [...], "else": [...]}}]}}
 
 Only the path taken takes time: a skipped body is not padded to the length of the other. Where a
-target can't skip outright, a compiler may leave a residual of a few nanoseconds on the skipped
-path, and reports it. A branch on a measured result waits until the target delivers the result: a
+target can't skip outright, a compiler may leave a residual on the skipped path, a few
+nanoseconds per skipped instruction, and reports it. A branch on a measured result waits until the target delivers the result: a
 compiler delays it by that latency and reports the delay. In a ``strict()`` block neither is
 allowed, so write the waits yourself. A frame change inside a body happens only on the path it is
 written on.

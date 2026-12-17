@@ -338,11 +338,11 @@ class ConditionalBase[BodyT](OpBase):
     standing alone in the ``else`` body, which is what :func:`~eq1_pulse.builder.elif_` writes.
 
     Only the path taken takes time: a skipped body is not padded (time saving is the default).
-    Where a target can't skip outright, a compiler may leave a residual of a few nanoseconds on the
-    skipped path, and reports it. A condition that reads a measured result is decided only once the
-    target delivers it: a compiler delays the branch by that latency and reports the delay. Inside a
-    :class:`StrictBase` block neither is allowed, and the program writes the waits. A frame change
-    inside a body happens only on the path it is written on.
+    Where a target can't skip outright, a compiler may leave a residual on the skipped path, a few
+    nanoseconds per skipped instruction, and reports it. A condition that reads a measured result is
+    decided only once the target delivers it: a compiler delays the branch by that latency and
+    reports the delay. Inside a :class:`StrictBase` block neither is allowed, and the program writes
+    the waits. A frame change inside a body happens only on the path it is written on.
 
     :ivar op_type: Operation type, always "if" -- the sole key of its wire object
     :ivar cond: The condition: a symbol, a comparison, a boolean connective, or a literal boolean
