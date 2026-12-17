@@ -210,12 +210,14 @@ class ArbitrarySampledPulse(AnalogPulseBase):
     samples: NumpyFloatArray1D | NumpyComplexArray1D
     """The normalized samples of the pulse waveform."""
     interpolation: str | None = None
-    """The interpolation method to use when resampling the waveform. Defaults to :obj:`None`."""
+    """The interpolation between samples when resampling: ``"linear"`` (also :obj:`None`), ``"nearest"``,
+    ``"previous"`` (each sample held until the next) or ``"cubic"`` (a natural cubic spline); a
+    target may know others. Past the last sample its value is held."""
     time_points: NumpyFloatArray1D | None = None
-    """The time points of the samples in time.
+    """The times of the samples, normalised: increasing, within 0 to 1, scaled by the duration.
 
-    The range will be scaled to the duration of the pulse during resampling.
-    If :obj:`None`, samples are assumed to be uniformly distributed over the duration."""
+    If :obj:`None`, ``n`` samples sit at ``i * duration / n``, one period apart when ``n`` is the
+    number of periods in the duration."""
 
     if TYPE_CHECKING:
 

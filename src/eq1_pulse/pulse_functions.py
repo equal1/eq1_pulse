@@ -20,7 +20,8 @@ Discovery of functions from installed packages (entry points) comes with the ext
 in 1.1.
 
 :func:`sample` also samples a :class:`~eq1_pulse.models.pulse_types.SinePulse`, the reference for
-its formula.
+its formula, and resamples an :class:`~eq1_pulse.models.pulse_types.ArbitrarySampledPulse` onto the
+sample period: see :func:`sample` for the conventions.
 """
 
 from __future__ import annotations
@@ -33,7 +34,7 @@ import numpy as np
 from pydantic import BaseModel, RootModel
 
 from .models.basic_types import Angle, ComplexVoltage, Frequency, Time, Voltage
-from .models.pulse_types import ExternalPulse, SinePulse
+from .models.pulse_types import ArbitrarySampledPulse, ExternalPulse, SinePulse
 from .models.reference_types import PulseRef
 
 if TYPE_CHECKING:
@@ -259,12 +260,85 @@ def _sine(pulse: SinePulse, duration_s: float, sample_period_s: float) -> NDArra
     return np.asarray(np.exp(1j * phase), dtype=np.complex128)
 
 
-def sample(pulse: ExternalPulse | SinePulse, sample_period: Time | str | float) -> NDArray[Any]:
+_INTERPOLATIONS = ("linear", "nearest", "previous", "cubic")
+"""The ``interpolation`` values :func:`sample` knows; :obj:`None` is ``linear``."""
+
+
+def _natural_cubic(x: NDArray[np.floating[Any]], y: NDArray[Any], at: NDArray[np.floating[Any]]) -> NDArray[Any]:
+    """A natural cubic spline through (*x*, *y*), evaluated at *at*, which lies within ``x[0] .. x[-1]``."""
+    n = len(x)
+    h = np.diff(x)
+    slopes = np.diff(y) / h
+    # Second derivatives, zero at both ends: a tridiagonal system, solved by the Thomas algorithm.
+    m = np.zeros(n, dtype=y.dtype)
+    if n > 2:
+        diag = 2 * (h[:-1] + h[1:])
+        rhs = 6 * (slopes[1:] - slopes[:-1])
+        for i in range(1, n - 2):
+            w = h[i] / diag[i - 1]
+            diag[i] -= w * h[i]
+            rhs[i] -= w * rhs[i - 1]
+        inner = np.zeros(n - 2, dtype=y.dtype)
+        inner[-1] = rhs[-1] / diag[-1]
+        for i in range(n - 4, -1, -1):
+            inner[i] = (rhs[i] - h[i + 1] * inner[i + 1]) / diag[i]
+        m[1:-1] = inner
+    k = np.clip(np.searchsorted(x, at, side="right") - 1, 0, n - 2)
+    left, right, width = at - x[k], x[k + 1] - at, h[k]
+    return np.asarray(
+        m[k] * right**3 / (6 * width)
+        + m[k + 1] * left**3 / (6 * width)
+        + (y[k] / width - m[k] * width / 6) * right
+        + (y[k + 1] / width - m[k + 1] * width / 6) * left
+    )
+
+
+def _resample(pulse: ArbitrarySampledPulse, duration_s: float, sample_period_s: float) -> NDArray[Any]:
+    values = pulse.samples
+    if not isinstance(values, np.ndarray):
+        raise ValueError(
+            f"the arbitrary pulse's samples are {values!r}, known only once bound: bind them before sampling"
+        )
+    method = pulse.interpolation or "linear"
+    if method not in _INTERPOLATIONS:
+        raise ValueError(f"interpolation {method!r} is not one sample() knows: {', '.join(_INTERPOLATIONS)}")
+    n = len(values)
+    if pulse.time_points is None:
+        source = np.arange(n) * (duration_s / n)
+    else:
+        points = np.asarray(pulse.time_points, dtype=float)
+        if len(points) != n:
+            raise ValueError(f"the arbitrary pulse has {n} samples but {len(points)} time points")
+        if np.any(np.diff(points) <= 0) or points[0] < 0 or points[-1] > 1:
+            raise ValueError("an arbitrary pulse's time points increase strictly, within 0 to 1")
+        source = points * duration_s
+    at = np.clip(np.arange(_sample_count(duration_s, sample_period_s)) * sample_period_s, source[0], source[-1])
+    if n == 1 or method == "previous":
+        return np.asarray(values[np.clip(np.searchsorted(source, at, side="right") - 1, 0, n - 1)])
+    if method == "nearest":
+        right = np.clip(np.searchsorted(source, at), 1, n - 1)
+        nearer_left = (at - source[right - 1]) <= (source[right] - at)
+        return np.asarray(values[np.where(nearer_left, right - 1, right)])
+    if method == "cubic" and n > 2:
+        return np.asarray(_natural_cubic(source, values, at))
+    if np.iscomplexobj(values):
+        return np.asarray(np.interp(at, source, values.real) + 1j * np.interp(at, source, values.imag))
+    return np.asarray(np.interp(at, source, values))
+
+
+def sample(pulse: ExternalPulse | SinePulse | ArbitrarySampledPulse, sample_period: Time | str | float) -> NDArray[Any]:
     """Sample *pulse*, scaled by its amplitude, at *sample_period*.
 
     An external pulse's envelope comes from its registered function, which must have a sampler; a
     sine pulse's from its formula (:class:`~eq1_pulse.models.pulse_types.SinePulse`). Either way
     there are ``round(duration / sample_period)`` samples, at ``t = k * sample_period``.
+
+    An arbitrary pulse is resampled onto that grid. Its samples sit at ``i * duration / n`` for
+    ``n`` samples -- so ``n`` samples, one per period, pass through unchanged -- or, with
+    ``time_points`` (normalised, increasing, within 0 to 1), at ``time_point * duration``. Between
+    them its ``interpolation`` applies: ``linear`` (the default), ``nearest``, ``previous`` (each
+    sample held until the next) or ``cubic`` (a natural cubic spline). Past the last sample, the
+    last value is held.
 
     :param pulse: The pulse; its duration, amplitude and parameters must be literal values
     :param sample_period: The sample period: a :class:`~eq1_pulse.models.basic_types.Time`, a string
@@ -282,6 +356,8 @@ def sample(pulse: ExternalPulse | SinePulse, sample_period: Time | str | float) 
 
     if isinstance(pulse, SinePulse):
         envelope: NDArray[Any] = _sine(pulse, duration_s, period_s)
+    elif isinstance(pulse, ArbitrarySampledPulse):
+        envelope = _resample(pulse, duration_s, period_s)
     elif isinstance(pulse, ExternalPulse):
         function = _REGISTRY.get(str(pulse.function))
         if function is None:
@@ -300,7 +376,7 @@ def sample(pulse: ExternalPulse | SinePulse, sample_period: Time | str | float) 
         if not function.iq and np.iscomplexobj(envelope) and np.any(np.imag(envelope)):
             raise ValueError(f"pulse function {function.name!r} is registered real but returned complex samples")
     else:
-        raise TypeError(f"sample() takes an external pulse or a sine pulse, not {type(pulse).__name__}")
+        raise TypeError(f"sample() takes an external, sine or arbitrary pulse, not {type(pulse).__name__}")
 
     if envelope.size and np.max(np.abs(envelope)) > 1 + _MAGNITUDE_TOLERANCE:
         raise ValueError(f"the envelope's largest magnitude is {np.max(np.abs(envelope))}, beyond 1")

@@ -530,7 +530,8 @@ registered is accepted, for the target to resolve:
     pulse = external_pulse("pulse_lib.gaussian", duration="200ns", amplitude="50mV", params={"sigma": {"ns": 40}})
     samples = sample(pulse, "1ns")  # 200 samples, in volts, peaking at 0.05
 
-``sample()`` also samples a ``sine_pulse``, by its formula.
+``sample()`` also samples a ``sine_pulse``, by its formula, and resamples an ``arbitrary_pulse``
+(see `Arbitrary Sampled Pulse`_).
 
 Arbitrary Sampled Pulse
 ~~~~~~~~~~~~~~~~~~~~~~~~
@@ -542,6 +543,13 @@ Define a custom pulse using explicit sample points:
     arbitrary_pulse(samples, *, duration, amplitude, interpolation=None, time_points=None)
 
 Samples should be normalized (peak value of 1.0) and will be scaled by the amplitude.
+
+A target resamples them onto its own sample period. Without ``time_points``, ``n`` samples sit at
+``i * duration / n``, so ``n`` samples one period apart pass through unchanged; with them, at
+``time_point * duration``, the time points increasing within 0 to 1. Between samples
+``interpolation`` applies: ``"linear"`` (the default), ``"nearest"``, ``"previous"`` (each sample
+held until the next) or ``"cubic"`` (a natural cubic spline); past the last sample its value is
+held. ``eq1_pulse.pulse_functions.sample()`` resamples this way.
 
 Example:
 

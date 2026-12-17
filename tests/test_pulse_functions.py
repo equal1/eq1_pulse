@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from eq1_pulse.builder import build_document, external_pulse, phase, play, sine_pulse, square_pulse
+from eq1_pulse.builder import arbitrary_pulse, build_document, external_pulse, phase, play, sine_pulse, square_pulse
 from eq1_pulse.models import Document, ExternalPulse, ExternalRef
 from eq1_pulse.pulse_functions import (
     ParamSpec,
@@ -201,6 +201,54 @@ class TestSampleSine:
             sample(sine_pulse(duration="20ns", amplitude="1mV", frequency="600MHz"), "1ns")
 
 
+class TestSampleArbitrary:
+    def test_one_sample_per_period_passes_through(self) -> None:
+        samples = sample(arbitrary_pulse([0, 0.5, 1, -0.5], duration="4ns", amplitude="100mV"), "1ns")
+        assert np.allclose(samples, [0, 0.05, 0.1, -0.05])
+
+    def test_linear_by_default_holding_the_last_value(self) -> None:
+        samples = sample(arbitrary_pulse([0.0, 1.0], duration="4ns", amplitude="1V"), "1ns")
+        assert np.allclose(samples, [0, 0.5, 1, 1])
+
+    def test_time_points_are_normalised(self) -> None:
+        pulse = arbitrary_pulse([0.0, 1.0, 0.0], duration="4ns", amplitude="1V", time_points=[0, 0.25, 1])
+        assert np.allclose(sample(pulse, "1ns"), [0, 1, 2 / 3, 1 / 3])
+
+    def test_previous_and_nearest(self) -> None:
+        held = arbitrary_pulse([0, 1j, 0], duration="4ns", amplitude="1V", interpolation="previous")
+        assert np.allclose(sample(held, "1ns"), [0, 0, 1j, 0])
+        nearest = arbitrary_pulse([0.0, 1.0], duration="4ns", amplitude="1V", interpolation="nearest")
+        assert np.allclose(sample(nearest, "1ns"), [0, 0, 1, 1])  # a tie goes to the earlier sample
+
+    def test_cubic_follows_a_smooth_shape(self) -> None:
+        x = np.linspace(0, 1, 9)
+        pulse = arbitrary_pulse(
+            list(np.sin(np.pi * x)), duration="80ns", amplitude="1V", interpolation="cubic", time_points=list(x)
+        )
+        assert np.allclose(sample(pulse, "1ns"), np.sin(np.pi * np.arange(80) / 80), atol=1e-3)
+
+    def test_complex_samples_interpolate_both_parts(self) -> None:
+        samples = sample(arbitrary_pulse([0, 0.6 + 0.6j], duration="4ns", amplitude="1V"), "1ns")
+        assert np.allclose(samples, [0, 0.3 + 0.3j, 0.6 + 0.6j, 0.6 + 0.6j])
+
+    @pytest.mark.parametrize(
+        ("kwargs", "message"),
+        [
+            ({"interpolation": "sinc"}, "not one sample\\(\\) knows"),
+            ({"time_points": [0, 0.5]}, "3 samples but 2 time points"),
+            ({"time_points": [0, 0.5, 1.5]}, "within 0 to 1"),
+            ({"time_points": [0, 0.5, 0.5]}, "increase strictly"),
+        ],
+    )
+    def test_refused(self, kwargs: Any, message: str) -> None:
+        with pytest.raises(ValueError, match=message):
+            sample(arbitrary_pulse([0.0, 1.0, 0.0], duration="4ns", amplitude="1V", **kwargs), "1ns")
+
+    def test_samples_beyond_one_are_refused(self) -> None:
+        with pytest.raises(ValueError, match="beyond 1"):
+            sample(arbitrary_pulse([0.0, 2.0], duration="4ns", amplitude="1V"), "1ns")
+
+
 def test_other_pulses_are_refused() -> None:
-    with pytest.raises(TypeError, match="external pulse or a sine pulse"):
+    with pytest.raises(TypeError, match="external, sine or arbitrary pulse"):
         sample(square_pulse(duration="20ns", amplitude="1mV"), "1ns")  # type: ignore[arg-type]

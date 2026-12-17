@@ -544,8 +544,9 @@ def arbitrary_pulse(
     :param samples: Normalized waveform samples (real or complex)
     :param duration: Total pulse duration
     :param amplitude: Pulse amplitude (scale factor for samples)
-    :param interpolation: Interpolation method (e.g., "linear", "cubic")
-    :param time_points: Optional time points for samples (normalized 0-1)
+    :param interpolation: Interpolation between samples: "linear" (the default), "nearest",
+        "previous" or "cubic"
+    :param time_points: Optional times of the samples, normalised: increasing, within 0 to 1
 
     :return: Arbitrary pulse definition
 
