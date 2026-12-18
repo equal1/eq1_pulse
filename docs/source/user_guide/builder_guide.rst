@@ -762,7 +762,9 @@ The window stays open after that, hidden, for up to its time of flight, as a ``r
 and whatever aligns the channel waits for it to close: a ``barrier``, a frame change, a
 ``reset_phase``, ``compensate_dc`` or external block over it, and every control-flow boundary
 (entering a loop or a conditional, and the end of each pass, branch or case). The next window on
-the channel opens no earlier than it closes. Inside a ``strict`` block, write the wait yourself:
+the channel opens no earlier than it closes: each window opens at its own operation's start plus
+that operation's time of flight, so with equal times of flight back-to-back windows meet, and a
+difference in the times of flight is exactly the gap. Inside a ``strict`` block, write the wait yourself:
 ``wait(channel, duration="stretch")`` waits exactly until the window closes. A window of another length or offset is a ``play()`` on one channel and a
 ``record()`` on another, after a ``barrier()`` on both.
 

@@ -47,8 +47,13 @@ time of flight:
   its frame (delaying the play the change is held to), a :class:`ResetPhase`, :class:`CompensateDC`
   or external block over it, and every control-flow boundary -- a loop, conditional or ``unrolled``
   block is entered with no window open, and each of its passes, branches and bodies ends with none.
-- On the channel, the next window opens no earlier than the open one closes, delaying the operation
-  that opens it if need be; back to back, with the same time of flight, nothing waits.
+- On the channel, the next window opens no earlier than the open one closes. Each window opens at
+  its own operation's start plus that operation's time of flight, so back to back the times of
+  flight set the gap exactly: with equal ones the windows meet; with a longer second one the windows
+  are the difference apart; with a shorter one the second operation starts the difference late.
+- Some targets can't start an acquisition at the same instant as a play, so a :class:`Measure` or
+  :class:`MeasureTrace` needs a time of flight above 0 there; they treat 0 as an operation shorter
+  than their minimum. A :class:`Record` or :class:`Trace` takes 0.
 - A :class:`Play` or a :class:`Wait` on the channel doesn't wait for it; a :class:`Wait` with
   ``duration="stretch"`` waits exactly until it closes.
 - Inside a strict block an operation the window would delay is refused; a stretch wait, or one

@@ -484,11 +484,21 @@ gap, while the window stays open, hidden, for up to its time of flight:
 Whatever aligns the channel waits for the window to close: a ``barrier``, a frame change on its
 frame (delaying the play the change is held to), a ``reset_phase``, ``dc_comp`` or external block
 over it, and every control-flow boundary: a loop, conditional or ``unrolled`` block is entered with
-no window open, and each of its passes, branches and bodies ends with none. On the channel, the
-next window opens no earlier than the open one closes, delaying the operation that opens it if need
-be; back to back, with the same time of flight, nothing waits. A ``play`` or a ``wait`` on the
-channel doesn't wait for it; a ``wait`` with ``"duration": "stretch"`` waits exactly until it
-closes.
+no window open, and each of its passes, branches and bodies ends with none. A ``play`` or a
+``wait`` on the channel doesn't wait for it; a ``wait`` with ``"duration": "stretch"`` waits
+exactly until it closes.
+
+On the channel, the next window opens no earlier than the open one closes. Each window opens at its
+own operation's start plus that operation's time of flight, so back to back the times of flight set
+the gap exactly: with equal ones the windows meet, with no gap; when the second is longer, the
+windows are the difference apart; when it is shorter, the second operation starts the difference
+late, so that its window opens as the first closes.
+
+Some targets can't start an acquisition at the same instant as a play, so a ``measure`` or
+``measure_trace`` needs a time of flight above 0 there. They treat a time of flight of 0 as an
+operation shorter than their minimum (see `Time`_): raised to the minimum and reported under
+``"round"``, refused under ``"exact"`` or inside a strict block. A ``record`` or ``trace`` takes a
+time of flight of 0.
 
 **A measurement plays and records together.** On one channel a ``play`` and a ``record`` run one
 after the other, so a pulse and the acquisition of its response are one operation, ``measure``, on
