@@ -473,14 +473,19 @@ def external_pulse(
 ) -> ExternalPulse:
     """Create an external pulse reference.
 
-    References a pulse shape defined in an external function. The function
-    should accept duration, amplitude, and any additional params, and return
-    normalized waveform samples.
+    References a pulse shape defined by a named function. The function computes a normalised
+    envelope, real or I/Q, from *params*, the pulse's duration and the sample period a target asks
+    for; every sample's magnitude is at most 1, and *amplitude* scales it. The envelope is played
+    over the channel's carrier. A function registered with
+    :func:`~eq1_pulse.pulse_functions.register_pulse_function` has its parameters checked when the
+    program is validated, and can be sampled with :func:`~eq1_pulse.pulse_functions.sample`.
 
     :param function: Fully qualified function name (e.g., "my_lib.gaussian")
     :param duration: Pulse duration
-    :param amplitude: Pulse amplitude (scale factor)
-    :param params: Additional parameters passed to the pulse function
+    :param amplitude: Pulse amplitude: the reference amplitude, usually the peak, that scales the
+        normalised envelope
+    :param params: Parameters passed to the pulse function, as written: ``{"ns": 20}`` is a time,
+        ``"20ns"`` a string
 
     :return: External pulse definition
 
@@ -495,7 +500,7 @@ def external_pulse(
             "pulses.gaussian",
             duration="100ns",
             amplitude="80mV",
-            params={"sigma": "20ns"}
+            params={"sigma": {"ns": 20}}
         )
 
         # DRAG pulse with parameters
@@ -503,7 +508,7 @@ def external_pulse(
             "pulses.drag",
             duration="50ns",
             amplitude="100mV",
-            params={"beta": 0.5, "sigma": "10ns"}
+            params={"beta": 0.5, "sigma": {"ns": 10}}
         )
     """
     duration = _coerce_or_ref(duration, coerce=as_duration, param_name="duration", context="external_pulse()")  # type: ignore[assignment]
@@ -618,11 +623,12 @@ def demod_integration(
 ) -> DemodIntegration:
     """Create a demodulation integration configuration.
 
-    Demodulation integration multiplies the measured signal with the channel's
-    output signal (at the channel's frequency and phase) before integration.
-    This is useful for extracting the in-phase and quadrature components.
+    Demodulation integration demodulates the measured signal with the channel's frame (its frequency
+    and phase) before integration, giving the in-phase and quadrature components. A tone ahead of
+    the frame by some angle records at that angle.
 
-    :param phase: Optional phase rotation to apply to the result, or a variable/external reference
+    :param phase: Optional rotation of the result, or a variable/external reference: the result is
+        multiplied by e^(iθ), the direction ``discriminate``'s ``rotation`` turns
     :param scale_cos: Scaling factor for the real (cosine) part, or a variable/external reference (default: 1.0)
     :param scale_sin: Scaling factor for the imaginary (sine) part, or a variable/external reference (default: 1.0)
 

@@ -7,10 +7,12 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from eq1_pulse.builder import arbitrary_pulse, build_document, external_pulse, phase, play, sine_pulse, square_pulse
-from eq1_pulse.models import Document, ExternalPulse, ExternalRef
+from eq1_pulse.builder import arbitrary_pulse, build_program, external_pulse, phase, play, sine_pulse, square_pulse
+from eq1_pulse.models import ExternalPulse, ExternalRef, PulseProgram
+from eq1_pulse.models.basic_types import Amplitude
 from eq1_pulse.pulse_functions import (
     ParamSpec,
+    clip_to_unit,
     get_pulse_function,
     register_pulse_function,
     sample,
@@ -37,8 +39,8 @@ def _registry() -> Iterator[None]:
         unregister_pulse_function(name)
 
 
-def _document(params: dict[str, Any] | None, function: str = "lab.gauss") -> Document:
-    with build_document() as doc:
+def _document(params: dict[str, Any] | None, function: str = "lab.gauss") -> PulseProgram:
+    with build_program() as doc:
         play("q1_drive", external_pulse(function, duration="20ns", amplitude="100mV", params=params))
     return doc
 
@@ -64,7 +66,7 @@ class TestRegistry:
         assert get_pulse_function("lab.nothing") is None
 
 
-class TestDocumentParams:
+class TestProgramParams:
     def test_matching_params(self) -> None:
         _document({"sigma": {"ns": 5}, "beta": 0.5})
 
@@ -72,7 +74,7 @@ class TestDocumentParams:
         _document({"sigma": {"ns": 5}})
 
     def test_a_reference_is_not_checked(self) -> None:
-        Document.model_validate(
+        PulseProgram.model_validate(
             {
                 "eq1_pulse": "1.0",
                 "channels": {"q1_drive": {"direction": "out"}},
@@ -112,7 +114,7 @@ class TestDocumentParams:
         wire = _document({"sigma": {"ns": 5}}).model_dump(mode="json")
         wire["body"][0]["play"]["pulse"]["params"] = {"sigma": {"mV": 5}}
         with pytest.raises(ValidationError, match="not a time"):
-            Document.model_validate(wire)
+            PulseProgram.model_validate(wire)
 
     def test_a_function_without_params_is_not_checked(self) -> None:
         _document({"anything": "goes"}, function="lab.native")
@@ -162,6 +164,18 @@ class TestSampleExternal:
         with pytest.raises(ValueError, match="not a finite number"):
             sample(external_pulse("lab.wild", duration="4ns", amplitude="10mV"), "1ns")
 
+    def test_a_magnitude_just_past_one_is_clipped(self) -> None:
+        register_pulse_function(
+            "lab.wild", sample=lambda p, d, dt: np.array([1 + 5e-10, -(1 + 5e-10), 0.5, (1 + 5e-10) * 1j]), iq=True
+        )
+        samples = sample(external_pulse("lab.wild", duration="4ns", amplitude="1V"), "1ns")
+        assert samples.tolist() == [1, -1, 0.5, 1j]
+
+    def test_a_magnitude_past_the_tolerance_is_refused(self) -> None:
+        register_pulse_function("lab.wild", sample=lambda p, d, dt: np.full(sample_count(d, dt), 1 + 1e-8))
+        with pytest.raises(ValueError, match="beyond 1"):
+            sample(external_pulse("lab.wild", duration="4ns", amplitude="10mV"), "1ns")
+
     def test_the_wrong_number_of_samples_is_refused(self) -> None:
         register_pulse_function("lab.bad", sample=lambda p, d, dt: np.zeros(3))
         with pytest.raises(ValueError, match="one sample per period"):
@@ -179,7 +193,7 @@ class TestSampleExternal:
         pulse = ExternalPulse(
             "lab.gauss", duration={"ns": 20}, amplitude={"mV": 100}, params={"sigma": ExternalRef("cal.sigma")}
         )
-        with pytest.raises(ValueError, match="bind the document"):
+        with pytest.raises(ValueError, match="bind the program"):
             sample(pulse, "1ns")
 
 
@@ -265,3 +279,26 @@ def test_sample_count_rounds_a_tie_away_from_zero() -> None:
     assert sample_count(2.5e-9, 1e-9) == 3
     assert sample_count(15e-9, 1e-9) == 15  # int() of the product gives 14
     assert sample(sine_pulse(duration="2500ps", amplitude="1mV", frequency="10MHz"), "1ns").shape == (3,)
+
+
+class TestClipToUnit:
+    def test_samples_within_one_are_unchanged(self) -> None:
+        samples = np.array([0.5, -1.0, 1.0])
+        assert clip_to_unit(samples) is samples
+
+    def test_a_complex_sample_keeps_its_phase(self) -> None:
+        clipped = clip_to_unit(np.array([(1 + 1e-10) * np.exp(0.3j)]))
+        assert abs(clipped[0]) <= 1
+        assert np.angle(clipped[0]) == pytest.approx(0.3)
+
+    def test_a_full_scale_complex_sinusoid_stays_within_one(self) -> None:
+        t = np.arange(200_000) * 1e-9
+        samples = np.exp(2j * np.pi * 10e6 * t)
+        assert np.max(np.abs(clip_to_unit(samples))) <= 1
+
+
+def test_a_unit_amplitude_copy_gives_the_normalised_envelope() -> None:
+    pulse = sine_pulse(duration="200ns", amplitude="80mV", frequency="10MHz")
+    envelope = sample(pulse.model_copy(update={"amplitude": Amplitude("1V")}), "1ns")
+    assert np.max(np.abs(envelope)) <= 1
+    assert np.allclose(envelope * 0.08, sample(pulse, "1ns"))

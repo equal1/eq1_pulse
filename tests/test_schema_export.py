@@ -1,4 +1,4 @@
-"""The committed schema files are current, deterministic, and describe the document object."""
+"""The committed schema files are current, deterministic, and describe the program object."""
 
 import json
 from pathlib import Path
@@ -6,7 +6,7 @@ from pathlib import Path
 import jsonschema
 import pytest
 
-from eq1_pulse.builder import build_document, full_integration, measure, play, square_pulse, var_decl
+from eq1_pulse.builder import build_program, full_integration, measure, play, square_pulse, var_decl
 from eq1_pulse.schema import JSON_SCHEMA_FILE, OPENAPI_FILE, main, schema_files
 
 SCHEMA_DIR = Path(__file__).parent.parent / "schema"
@@ -31,24 +31,24 @@ def test_check_mode(tmp_path, capsys):
     assert {p.name for p in tmp_path.iterdir()} == {JSON_SCHEMA_FILE, OPENAPI_FILE}
 
 
-def test_json_schema_root_is_the_document():
+def test_json_schema_root_is_the_program():
     schema = json.loads(schema_files()[JSON_SCHEMA_FILE])
     assert schema["$schema"] == "https://json-schema.org/draft/2020-12/schema"
     assert schema["$id"] == "urn:eq1-pulse:document:1.0"
-    assert schema["title"] == "Document"
+    assert schema["title"] == "PulseProgram"
     assert set(schema["properties"]) == {"eq1_pulse", "channels", "durations", "body"}
     assert schema["required"] == ["body"]
 
 
-def test_openapi_names_the_document():
+def test_openapi_names_the_program():
     openapi = json.loads(schema_files()[OPENAPI_FILE])
     assert openapi["openapi"] == "3.1.0"
     assert openapi["info"]["version"] == "1.0"
-    assert "Document" in openapi["components"]["schemas"]
+    assert "PulseProgram" in openapi["components"]["schemas"]
 
 
-def test_a_built_document_validates_against_the_exported_schema():
-    with build_document() as doc:
+def test_a_built_program_validates_against_the_exported_schema():
+    with build_program() as doc:
         var_decl("iq", "complex", unit="mV")
         play("q1_drive", square_pulse(duration="20ns", amplitude="100mV"))
         measure("q1_readout", result_var="iq", duration="1us", amplitude="50mV", integration=full_integration())

@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from eq1_pulse.models.document import Document
+from eq1_pulse.models.pulse_program import PulseProgram
 
 CORPUS = Path(__file__).parent / "corpus" / "invalid"
 CASES = sorted(CORPUS.glob("*.json"))
@@ -20,5 +20,5 @@ def test_corpus_is_not_empty() -> None:
 def test_invalid_document_is_refused(path: Path) -> None:
     case = json.loads(path.read_text())
     with pytest.raises(ValidationError) as caught:
-        Document.model_validate(case["document"])
+        PulseProgram.model_validate(case["document"])
     assert case["error"] in str(caught.value)

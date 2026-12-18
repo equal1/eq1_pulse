@@ -4,16 +4,12 @@ This module defines the core classes and types needed for representing and
 manipulating sequences of operations in pulse programming.
 
 The timing of the operations in a sequence is implicit, scheduling is done by
-earliest possible start time.
-The same channel can not execute two Play/Record/Barrier operations at the same time, the only
-exception being a Play and its corresponding Record (constituting a Measurement operation).
-
-Because scheduling is per-channel, operations on different channels already have
-independent timelines; a Play and Record on different channels are never "linked" by
-the model, and nothing in a sequence guarantees they start in lock-step. This only
-becomes an actual concern for the same-channel Play/Record exception above, where the
-two operations must be treated as one atomic measurement rather than two ops that
-happen to share a channel and start time.
+earliest possible start time. Operations on one channel run one after another; operations on
+different channels run independently until something aligns them, such as a
+:class:`~.channel_ops.Barrier`. A pulse played and recorded together on one channel is one
+operation, a :class:`~.channel_ops.Measure` (or :class:`~.channel_ops.MeasureTrace`): a
+:class:`~.channel_ops.Play` followed by a :class:`~.channel_ops.Record` on the same channel records
+after the pulse.
 
 :class:`~.channel_ops.Wait` is the more primitive counterpart of OpenQASM's multi-resource
 ``delay``, which conflates a barrier with a delay. The composite decomposes exactly:

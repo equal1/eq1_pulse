@@ -78,10 +78,10 @@ def get_all_pydantic_models() -> list[type[BaseModel]]:
         "complex",
         "control_flow",
         "data_ops",
-        "document",
         "expressions",
         "identifier_str",
         "nd_array",
+        "pulse_program",
         "pulse_types",
         "reference_types",
         "experimental.schedule",
@@ -243,7 +243,17 @@ def generate_openapi_schema(
         tags = [
             {"name": "arguments", "description": "Program invocation arguments (parameters and sweep values)"},
             {"name": "basic-types", "description": "Basic types like Amplitude, Duration, Frequency, etc."},
-            {"name": "expressions", "description": "Expression nodes for building computed values"},
+            {
+                "name": "expressions",
+                "description": (
+                    "Expression nodes for computed values. eq1_pulse records an expression and never evaluates"
+                    " it: a consumer does, at the stage each field's x-eq1-stage allows (compile, bind or run)."
+                    " Types follow the declarations of what an expression reads. Dimensions are checked"
+                    " leniently: +, -, %, a comparison, min and max over two known, different dimensions are"
+                    " refused, and so is a value whose dimension differs from its field's x-eq1-dimension; a"
+                    " bare number has no dimension and combines with anything, and * and / are not checked."
+                ),
+            },
             {"name": "pulse-types", "description": "Pulse type definitions (Square, Sine, Arbitrary, etc.)"},
             {"name": "channel-ops", "description": "Channel operations (Play, Record, Barrier, etc.)"},
             {

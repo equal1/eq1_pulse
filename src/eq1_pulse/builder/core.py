@@ -29,9 +29,9 @@ Examples
             measure("qubit", result_var="readout", duration="1us", amplitude="50mV",
                     integration=full_integration())
 
-        var_decl("i", "int", unit="MHz")
-        with for_("i", range(0, 100, 10)):
-            set_frequency("qubit", var("i"))
+        var_decl("f", "int", unit="MHz")
+        with for_("f", range(5100, 5200, 10)):  # absolute frequencies, 5.10 to 5.19 GHz
+            set_frequency("qubit", var("f"))
             play("qubit", square_pulse(duration="100ns", amplitude="50mV"))
 """
 
@@ -47,6 +47,8 @@ from ..models.channel_ops import (
     CompensateDC,
     DemodIntegration,
     FullIntegration,
+    Measure,
+    MeasureTrace,
     Play,
     Record,
     ResetPhase,
@@ -74,18 +76,18 @@ from ..models.data_ops import (
     ValueLimits,
     VariableDecl,
 )
-from ..models.document import (
+from ..models.expressions import ExprBase
+from ..models.external_block import ExternalBlock
+from ..models.pulse_program import (
     FORMAT_VERSION,
     ChannelDecl,
     ChannelDirection,
-    Document,
     DurationPolicy,
+    PulseProgram,
     infer_channel_directions,
 )
-from ..models.expressions import ExprBase
-from ..models.external_block import ExternalBlock
 from ..models.pulse_types import PulseType
-from ..models.reference_types import PulseRef, VariableRef
+from ..models.reference_types import ChannelTarget, PulseRef, VariableRef
 from ..models.sequence import (
     Conditional,
     Iteration,
@@ -157,7 +159,7 @@ if TYPE_CHECKING:
     from ..models.basic_types import AmplitudeLike, DurationLike, FrequencyLike, MagnitudeLike, PhaseLike, ThresholdLike
     from ..models.control_flow import LoopOrderLike
     from ..models.data_ops import ComparisonModeLike, ComplexToRealProjectionModeLike, SymbolValueLike
-    from ..models.document import ChannelDirectionLike, DurationPolicyLike
+    from ..models.pulse_program import ChannelDirectionLike, DurationPolicyLike
     from ..models.reference_types import ChannelRefLike, PulseRefLike, SymbolRefLike, VariableRefLike
     from ._expressions import ExprLike
     from ._factories import IterableLike
@@ -167,7 +169,7 @@ __all__ = (
     "assign",
     "barrier",
     "break_",
-    "build_document",
+    "build_program",
     "build_sequence",
     "call_expr_",
     "case_",
@@ -190,6 +192,7 @@ __all__ = (
     "indices",
     "len_",
     "measure",
+    "measure_trace",
     "nested_sequence",
     "param_decl",
     "phase",
@@ -262,24 +265,24 @@ def build_sequence() -> Iterator[OpSequence]:
 
 
 @contextmanager
-def build_document(
+def build_program(
     *,
     channels: Mapping[str, ChannelDirectionLike] | None = None,
     durations: DurationPolicyLike = "round",
-) -> Iterator[Document]:
-    """Context manager for building a :class:`~eq1_pulse.models.Document`: a program ready to store.
+) -> Iterator[PulseProgram]:
+    """Context manager for building a :class:`~eq1_pulse.models.PulseProgram`: a program ready to store.
 
-    The body is built exactly as with :func:`build_sequence`. When the block ends, the document's
+    The body is built exactly as with :func:`build_sequence`. When the block ends, the program's
     channel list is filled in: every channel an operation names, with the direction its operations
     need -- ``out`` for one only played on, ``in`` for one only recorded from, ``inout`` for both,
     and ``out`` for one no operation needs a direction of. *channels* adds channels or overrides an
     inferred direction (a wider one, or a channel only an external block uses), and the finished
-    document is checked as validation would check it.
+    program is checked as validation would check it.
 
     :param channels: Channel declarations to add or override, as ``{name: direction}``
     :param durations: ``"round"`` (the default) to have a consumer round a duration off its
         target's grid, ``"exact"`` to have it refuse one
-    :yield: The document being built; its ``channels`` are filled in when the block ends
+    :yield: The program being built; its ``channels`` are filled in when the block ends
 
     :raises RuntimeError: If a build_schedule() context is already active
     :raises ValueError: If an explicit declaration doesn't allow what an operation needs
@@ -290,22 +293,22 @@ def build_document(
 
         from eq1_pulse.builder import *
 
-        with build_document() as doc:
+        with build_program() as program:
             play("q1_drive", square_pulse(duration="20ns", amplitude="100mV"))
 
-        doc.channels["q1_drive"].direction  # "out"
+        program.channels["q1_drive"].direction  # "out"
     """
     with build_sequence() as body:
-        document = Document.model_construct(
+        program = PulseProgram.model_construct(
             eq1_pulse=FORMAT_VERSION, channels={}, durations=DurationPolicy(durations), body=body
         )
-        yield document
+        yield program
 
     declared = infer_channel_directions(body)
     for name, direction in (channels or {}).items():
         declared[name] = ChannelDirection(direction)
-    document.channels = {name: ChannelDecl(direction=direction) for name, direction in declared.items()}
-    document.check()
+    program.channels = {name: ChannelDecl(direction=direction) for name, direction in declared.items()}
+    program.check()
 
 
 def unrolled[T: str | int | float | bool](axis: str, values: Iterable[T]) -> Iterable[T]:
@@ -320,7 +323,7 @@ def unrolled[T: str | int | float | bool](axis: str, values: Iterable[T]) -> Ite
     can't express: a loop over qubits, whose channel names are literal.
 
     A key stored in exactly one copy has no such axis; one stored in some copies but not all is
-    refused when the document is checked. Leaving the loop early with ``break`` keeps the copies
+    refused when the program is checked. Leaving the loop early with ``break`` keeps the copies
     already written. Each ``for`` over the returned value makes its own iterator, which the
     ``break`` closes; an iterator kept past the loop (``it = iter(unrolled(...))``) is not closed,
     and the block around it refuses to close while it is open.
@@ -338,7 +341,7 @@ def unrolled[T: str | int | float | bool](axis: str, values: Iterable[T]) -> Ite
 
         from eq1_pulse.builder import *
 
-        with build_document():
+        with build_program():
             var_decl("s", "bool")
             with repeat(1000, var="shot"):
                 for q in unrolled("qubit", ["q1", "q2", "q3"]):
@@ -460,7 +463,7 @@ def strict() -> Iterator[Strict]:
 
     The block's channels start together, as after a barrier on all of them, and each channel's
     operations then run back to back: a consumer inserts no gap inside the block, and refuses the
-    document rather than add one. Its durations are rounded as the document's ``durations``
+    program rather than add one. Its durations are rounded as the program's ``durations``
     setting says -- a strict block does not make them exact -- but rounding keeps every point in
     time that coincides as written. Strict blocks nest; an inner one adds nothing to the outer.
 
@@ -580,7 +583,7 @@ def for_(
     """Context manager for building an iteration (for loop).
 
     The loop is an axis of each result stored inside it, named by *axis* or the loop variable,
-    unless the store folds it. It is one loop in the document, compiled to one loop on the target --
+    unless the store folds it. It is one loop in the program, compiled to one loop on the target --
     not a Python loop: see :func:`unrolled` for that.
 
     Supports both single and zipped iteration:
@@ -619,9 +622,9 @@ def for_(
 
         # Single iteration in sequence context
         with build_sequence():
-            var_decl("i", "int", unit="MHz")
-            with for_("i", range(0, 100, 10)):
-                set_frequency("qubit", var("i"))
+            var_decl("f", "int", unit="MHz")
+            with for_("f", range(5100, 5200, 10)):  # absolute frequencies
+                set_frequency("qubit", var("f"))
 
         # Zipped iteration over multiple variables
         with build_sequence():
@@ -629,7 +632,7 @@ def for_(
             var_decl("amp", "float", unit="mV")
             with for_(
                 ["freq", "amp"],
-                [range(4000, 6000, 100), LinSpace(start=10, stop=100, num=100)], axis="freq_amp"
+                [range(4000, 6000, 100), LinSpace(start=10, stop=100, num=20)], axis="freq_amp"
             ):
                 set_frequency("qubit", var("freq"))
                 play("qubit", square_pulse(
@@ -1426,7 +1429,7 @@ def play(
 
 def wait(
     *channels: ChannelRefLike,
-    duration: DurationLike | SymbolRefLike | ExprLike,
+    duration: DurationLike | SymbolRefLike | ExprLike | Literal["stretch"],
 ) -> None:
     """Add wait operation on channel(s).
 
@@ -1434,7 +1437,8 @@ def wait(
     wait time to each channel independently.
 
     :param channels: Channel(s) to wait on
-    :param duration: Wait duration
+    :param duration: Wait duration, or ``"stretch"`` to wait until an acquisition's open window on
+        each channel closes (see :func:`measure`); it takes no time where none is open
 
     Examples
 
@@ -1454,7 +1458,8 @@ def wait(
         raise _not_a_sequence_context("wait()")
 
     channels = tuple(as_channel_ref(ch) for ch in channels)  # type: ignore[assignment]
-    duration = _coerce_or_ref(duration, coerce=as_duration, param_name="duration", context="wait()")  # type: ignore[assignment]
+    if duration != "stretch":
+        duration = _coerce_or_ref(duration, coerce=as_duration, param_name="duration", context="wait()")  # type: ignore[assignment]
 
     op = Wait(*channels, duration=duration)  # type: ignore[arg-type]
 
@@ -1543,7 +1548,7 @@ def set_frequency(
 
     The compiler subtracts the line's local oscillator. The change counts from where it is written.
     Without *duration* it is held until the next play or record on the frame, and the compiler
-    corrects the carrier's phase for the delay unless a :func:`set_phase` follows before that play;
+    corrects the carrier's phase for the delay unless a :func:`reset_phase` follows before that play;
     with *duration* it is applied where it is written. It is refused while a play or record on the
     frame is still running.
 
@@ -1614,7 +1619,7 @@ def set_phase(
     """Set the phase offset of a channel's frame over its running carrier.
 
     The carrier keeps running: ``set_phase(ch, 0)`` zeroes the offset, and :func:`reset_phase`
-    restarts the carrier. The change is held until the next play or record on the frame.
+    restarts the carrier and zeroes the offset. The change is held until the next play or record on the frame.
 
     :param channel: Channel to set phase on
     :param phase: The phase offset to set
@@ -1670,14 +1675,17 @@ def reset_phase(
     *channels: ChannelRefLike,
     duration: DurationLike | SymbolRefLike | ExprLike | None = None,
 ) -> None:
-    """Restart the carriers of *channels*, every channel the document declares when none is given.
+    """Reset the frames of *channels*, every channel the program declares when none is given.
 
-    The channels align, as at a barrier, and each carrier's phase is 0 at that instant, so they are
-    phase-coherent with each other. Phase offsets are left alone: ``set_phase(ch, 0)`` zeroes one.
+    The whole frame resets: the carrier's phase and the phase offset are both 0 from the reset, so a
+    :func:`set_phase` or :func:`shift_phase` after it sets the offset from 0. The channels align, as
+    at a barrier. Without *duration* the reset is held like any frame change, and each carrier
+    starts at 0 with the next play or record on its frame; with *duration* it is applied where it is
+    written, and the carriers start at 0 there.
 
-    :param channels: The channels whose carriers restart; none for every declared channel
-    :param duration: The time the reset occupies on every channel; without it the reset takes no
-        time in the document and the compiler realises it as its target allows
+    :param channels: The channels whose frames reset; none for every declared channel
+    :param duration: The time the reset occupies on every channel, applied where it is written;
+        without it the reset takes no time and is held until the next play or record
 
     Examples
 
@@ -1687,7 +1695,7 @@ def reset_phase(
 
         with build_sequence():
             with repeat(1000, var="shot"):
-                reset_phase()  # every channel, coherent at the top of each shot
+                reset_phase()  # every channel's frame, reset at the top of each shot
                 play("q1_drive", square_pulse(duration="20ns", amplitude="100mV"))
     """
     if duration is not None:
@@ -1711,7 +1719,9 @@ def record(
     """Record (acquire) data from a channel.
 
     The result is the mean of the (demodulated) samples over the window: a voltage, in the
-    variable's declared unit.
+    variable's declared unit. The channel moves on after *duration*, while the window, opened
+    *time_of_flight* after the record starts, stays open until it closes: whatever aligns the
+    channel waits for it (see :func:`measure`).
 
     :param channel: Channel to record from
     :param var: Variable to store the result
@@ -1801,7 +1811,7 @@ def trace(
         from eq1_pulse.builder import *
 
         # Time-of-flight calibration: the mean raw trace over 500 shots
-        with build_document():
+        with build_program():
             with repeat(500, var="shot"):
                 play("readout_drive", square_pulse(duration="1us", amplitude="50mV"))
                 trace("readout", "adc", duration="1us", time_of_flight="0ns", mode="average", fold=["shot"])
@@ -1920,9 +1930,12 @@ def discriminate(
     :param source: The record to discriminate -- a complex variable a :func:`record` or
         :func:`measure` wrote -- or a linear combination of records with coefficients known before
         the run, built with :func:`expr`: ``expr(var("a")) - var("b")``
-    :param threshold: Threshold value for comparison, or a variable/external reference
-    :param rotation: Phase rotation to apply before projection, or a variable/external reference (default: 0)
-    :param compare: Comparison operator (default: ">=")
+    :param threshold: The threshold, a voltage such as ``"0.5mV"``, or a variable/external reference
+    :param rotation: Rotation applied before projection, or a variable/external reference (default: 0).
+        The source is multiplied by e^(iθ): with ``project="real"`` the value compared is
+        I·cos θ - Q·sin θ, the direction Qblox's thresholding rotation turns
+    :param compare: Comparison operator (default: ">="): the outcome is true when
+        ``value <compare> threshold`` holds for the projected value
     :param project: Complex-to-real projection mode (default: "real")
 
     Examples
@@ -1932,11 +1945,14 @@ def discriminate(
         from eq1_pulse.builder import discriminate
 
         # Simple discrimination with default parameters
-        discriminate("bit", "measurement", threshold=0.5)
+        discriminate("bit", "measurement", threshold="0.5mV")
 
-        # With rotation and different comparison
-        discriminate("bit", "measurement", threshold=0.5,
-                         rotation="45deg", compare=">", project="abs")
+        # With rotation and a strict comparison
+        discriminate("bit", "measurement", threshold="0.5mV",
+                     rotation="45deg", compare=">")
+
+        # On the magnitude, where a rotation would change nothing
+        discriminate("bit", "measurement", threshold="0.5mV", project="abs")
     """
     # Validate variable references
     validated_target = _validate_variable_ref(target)
@@ -2052,75 +2068,166 @@ def assign(
     _add_to_sequence(context, op)
 
 
+def _measurement_pulse(
+    pulse: PulseType | str | PulseRefLike | None,
+    duration: DurationLike | None,
+    amplitude: AmplitudeLike | None,
+    context: str,
+) -> PulseType | PulseRef:
+    """The pulse a measurement plays: *pulse*, or a square pulse of *duration* and *amplitude*."""
+    if pulse is not None:
+        if duration is not None or amplitude is not None:
+            raise TypeError(f"{context}: give a pulse, or a duration and an amplitude for a square pulse, not both")
+        if isinstance(pulse, PulseRef | str) or (isinstance(pulse, dict) and "pulse_name" in pulse):
+            return as_pulse_ref(pulse)
+        return pulse  # type: ignore[return-value]
+    if duration is None or amplitude is None:
+        raise TypeError(f"{context}: give a pulse, or a duration and an amplitude for a square pulse")
+    return square_pulse(duration=duration, amplitude=amplitude)
+
+
+def _measurement_channel(channel: Any, context: str) -> ChannelTarget:
+    if isinstance(channel, tuple):
+        raise TypeError(
+            f"{context} measures on one inout channel. To play on one channel and record on another, "
+            "write a barrier on both, then a play and a record"
+        )
+    return as_channel_ref(channel)
+
+
 def measure(
-    channel: ChannelRefLike | tuple[ChannelRefLike, ChannelRefLike],
+    channel: ChannelRefLike,
+    pulse: PulseType | str | PulseRefLike | None = None,
     *,
     result_var: str | VariableRefLike,
-    duration: DurationLike,
-    amplitude: AmplitudeLike,
     integration: FullIntegration | DemodIntegration,
+    duration: DurationLike | None = None,
+    amplitude: AmplitudeLike | None = None,
+    scale_amp: float | complex | str | SymbolRefLike | ExprLike | None = None,
     time_of_flight: DurationLike | SymbolRefLike | ExprLike | None = None,
 ) -> None:
-    """Perform a measurement (simultaneous play + record).
+    """Measure: play a pulse and record the response on the same channel, together.
 
-    This is a convenience function that creates a square pulse play operation
-    and a record operation that execute simultaneously.
+    The window lasts as long as the pulse and opens *time_of_flight* after the pulse starts. The
+    channel continues at the end of the pulse, so measurements run back to back with no gap, while
+    anything that aligns the channel waits for the window to close
+    (:class:`~eq1_pulse.models.channel_ops.Measure` gives the rules). A :func:`play` and a
+    :func:`record` on one channel run one after the other.
 
-    :param channel: Channel for measurement. Can be a single channel (used for both
-        drive and readout) or a tuple of (drive_channel, readout_channel)
+    :param channel: The channel, which plays and records (``inout``)
+    :param pulse: The pulse to play; or leave it out and give *duration* and *amplitude* for a
+        square pulse
     :param result_var: Variable to store the measurement result
-    :param duration: Measurement duration
-    :param amplitude: Measurement pulse amplitude
     :param integration: Integration configuration (use :func:`full_integration` or :func:`demod_integration`)
+    :param duration: The square pulse's duration, and so the window's
+    :param amplitude: The square pulse's amplitude
+    :param scale_amp: Optional amplitude scaling of the pulse
     :param time_of_flight: Delay from the start of the pulse to the start of the acquisition window,
-        or :obj:`None` to use the target's configured time of flight
+        or :obj:`None` to use the channel's configured time of flight
 
     Examples
 
     .. code-block:: python
 
         from eq1_pulse.builder import (
-            build_sequence, measure, var_decl,
+            build_sequence, measure, pulse_decl, square_pulse, var_decl,
             full_integration, demod_integration
         )
 
         var_decl("result", "complex", unit="mV")
         with build_sequence() as seq:
-            # Single channel with full integration
-            measure("qubit", result_var="result",
+            # A square pulse, with full integration
+            measure("readout", result_var="result",
                     duration="1us", amplitude="50mV",
                     integration=full_integration())
 
-            # Separate drive and readout channels with demodulation
-            measure(("drive", "readout"), result_var="result",
-                    duration="1us", amplitude="50mV",
+            # A declared pulse, with demodulation
+            pulse_decl("readout_pulse", square_pulse(duration="2us", amplitude="30mV"))
+            measure("readout", "readout_pulse", result_var="result",
                     integration=demod_integration(phase="0deg"))
     """
-    # Fail fast if there is no active (sequence) context, matching the other operations.
     context = _current_context("measure()")
     if not _in_sequence(context):
         raise _not_a_sequence_context("measure()")
 
-    # Parse channel parameter
-    if isinstance(channel, tuple):
-        drive_channel, readout_channel = channel
-    else:
-        drive_channel = readout_channel = channel
-
-    # Create measurement pulse
-    meas_pulse = square_pulse(duration=duration, amplitude=amplitude)
-
-    # Add operations sequentially.
-    # Note: In a true measurement, play and record should be simultaneous.
-    # This requires the backend to handle the timing correctly.
-    play(drive_channel, meas_pulse)
-    record(
-        readout_channel,
-        result_var,
-        duration=duration,
+    op = Measure(
+        channel=_measurement_channel(channel, "measure()"),
+        pulse=_measurement_pulse(pulse, duration, amplitude, "measure()"),
+        scale_amp=_validate_or_pass_through(scale_amp, param_name="scale_amp", context="measure()"),  # type: ignore[arg-type]
+        var=_validate_variable_ref(result_var),
         integration=integration,
-        time_of_flight=time_of_flight,
+        time_of_flight=_coerce_or_ref(
+            time_of_flight, coerce=as_duration, param_name="time_of_flight", context="measure()"
+        ),  # type: ignore[arg-type]
     )
+    _add_to_sequence(context, op)
+
+
+def measure_trace(
+    channel: ChannelRefLike,
+    pulse: PulseType | str | PulseRefLike | None = None,
+    *,
+    key: str,
+    duration: DurationLike | None = None,
+    amplitude: AmplitudeLike | None = None,
+    scale_amp: float | complex | str | SymbolRefLike | ExprLike | None = None,
+    time_of_flight: DurationLike | SymbolRefLike | ExprLike | None = None,
+    dtype: TraceDType = "float",
+    unit: TraceUnit = "V",
+    mode: TraceModeLike | None = None,
+    fold: list[str] | tuple[str, ...] = (),
+) -> None:
+    """Play a pulse and capture the raw samples of the response on the same channel, together.
+
+    The timing is :func:`measure`'s; the result is :func:`trace`'s, written straight to *key*, with
+    the sample times measured from the start of the pulse.
+
+    :param channel: The channel, which plays and records (``inout``)
+    :param pulse: The pulse to play; or leave it out and give *duration* and *amplitude* for a
+        square pulse
+    :param key: The result the samples are written to
+    :param duration: The square pulse's duration, and so the window's
+    :param amplitude: The square pulse's amplitude
+    :param scale_amp: Optional amplitude scaling of the pulse
+    :param time_of_flight: Delay from the start of the pulse to the start of the window, or
+        :obj:`None` to use the channel's configured time of flight
+    :param dtype: ``"float"`` (the default) for a channel with one input, ``"complex"`` for one
+        with two (I + jQ)
+    :param unit: The voltage unit of the samples: ``"V"`` (the default) or ``"mV"``
+    :param mode: How the loops in *fold* are folded: ``"last"`` or ``"average"``
+    :param fold: Axis names of enclosing loops to fold; every other enclosing loop is an axis
+
+    Examples
+
+    .. code-block:: python
+
+        from eq1_pulse.builder import *
+
+        # Time-of-flight calibration: the mean raw trace over 500 shots, from the pulse's start
+        with build_program():
+            with repeat(500, var="shot"):
+                measure_trace("readout", key="adc", duration="1us", amplitude="50mV",
+                              time_of_flight="0ns", mode="average", fold=["shot"])
+                wait("readout", duration="1us")
+    """
+    context = _current_context("measure_trace()")
+    if not _in_sequence(context):
+        raise _not_a_sequence_context("measure_trace()")
+
+    op = MeasureTrace(
+        channel=_measurement_channel(channel, "measure_trace()"),
+        pulse=_measurement_pulse(pulse, duration, amplitude, "measure_trace()"),
+        scale_amp=_validate_or_pass_through(scale_amp, param_name="scale_amp", context="measure_trace()"),  # type: ignore[arg-type]
+        key=key,
+        time_of_flight=_coerce_or_ref(
+            time_of_flight, coerce=as_duration, param_name="time_of_flight", context="measure_trace()"
+        ),  # type: ignore[arg-type]
+        dtype=dtype,
+        unit=unit,
+        mode=mode,  # type: ignore[arg-type]
+        fold=list(fold),
+    )
+    _add_to_sequence(context, op)
 
 
 def external_block(

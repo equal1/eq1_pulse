@@ -100,6 +100,16 @@ def test_discriminate_target_rejects_external_ref():
         )
 
 
+def test_discriminate_has_no_phase_projection():
+    with pytest.raises(ValueError):
+        Discriminate(
+            target=VariableRef("result"),
+            source=VariableRef("data"),
+            threshold={"V": 0.5},
+            project="phase",  # type: ignore[arg-type]
+        )
+
+
 def test_discriminate_threshold_and_rotation_accept_variable_and_external_ref():
     disc = Discriminate(
         target=VariableRef("result"),

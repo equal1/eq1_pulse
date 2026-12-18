@@ -16,15 +16,6 @@ A basic pulse sequence with operations on multiple channels:
    :language: python
    :pyobject: example_simple_sequence
 
-Schedule with Positioning
---------------------------
-
-Using schedules for explicit timing control with reference points:
-
-.. literalinclude:: ../../../examples/builder_example.py
-   :language: python
-   :pyobject: example_schedule_with_positioning
-
 Repetition
 ----------
 
@@ -46,7 +37,8 @@ Looping over parameter values:
 Conditional Execution
 ---------------------
 
-Using measurements and conditional logic:
+Measuring, discriminating the result to a ``bool``, and branching on it (a complex value is not a
+condition):
 
 .. literalinclude:: ../../../examples/builder_example.py
    :language: python
@@ -84,4 +76,5 @@ See Also
 
 * :doc:`basic_usage` - Quick reference for basic operations
 * :doc:`/user_guide/builder_guide` - Complete builder interface documentation
+* :doc:`/experimental/schedule` - The experimental, explicitly timed schedule builder
 * :doc:`/autoapi/eq1_pulse/builder/index` - Builder API reference

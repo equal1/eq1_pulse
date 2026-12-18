@@ -97,6 +97,58 @@ left one, so ``call_expr_("min", a, b, c)`` treats its operands symmetrically. T
         fastest = call_expr_("min", var("a"), var("b"), 0)
         scaled = call_expr_("sqrt", var("power")) * 2
 
+Complex Values
+----------------
+
+A recorded value is complex. ``.real``, ``.imag`` and ``.conj()`` give its real part, its imaginary
+part and its conjugate, and ``abs()`` its magnitude. A complex value is never a condition, and an
+ordering comparison, ``min`` or ``max`` on one is refused: compare a real part, an imaginary part or
+a magnitude instead.
+
+.. code-block:: python
+
+    from eq1_pulse.builder import *
+
+    with build_program() as program:
+        var_decl("a", "complex", unit="mV")
+        var_decl("b", "complex", unit="mV")
+        var_decl("excited", "bool")
+        record("readout_a", "a", duration="1us", integration=full_integration())
+        record("readout_b", "b", duration="1us", integration=full_integration())
+
+        # A differential readout: the real part of the difference
+        assign("excited", (expr(var("a")) - var("b")).real > 0.5)
+
+        # The magnitude, which is real
+        with if_(abs(expr(var("a"))) > 1.0):
+            play("qubit", square_pulse(duration="20ns", amplitude="10mV"))
+
+        # with if_(var("a")):  -- refused: "a complex value is not a condition"
+
+Dimensions
+------------
+
+An expression's physical dimension follows its quantity literals and the units of the
+declarations it reads. ``+``, ``-``, ``%``, a comparison, ``min`` and ``max`` are refused when both
+operands have known dimensions that differ, and so is a value whose dimension differs from its
+field's. A bare number, or a value declared without a unit, has no dimension and combines with
+anything; ``*`` and ``/`` are not checked.
+
+.. code-block:: python
+
+    from eq1_pulse.builder import *
+
+    with build_program() as program:
+        var_decl("t", "float", unit="ns")
+        var_decl("v", "float", unit="mV")
+        var_decl("k", "float")  # no unit: a plain number
+
+        assign("v", expr(var("v")) * var("k") + 1)  # accepted
+
+        # assign("v", expr(var("v")) + var("t"))  -- refused: "'+' combines a voltage with a time"
+        # wait("qubit", duration=var("v"))         -- refused: "Wait.duration is a time, but its
+        #                                              value is a voltage"
+
 Storing a Computed Value
 --------------------------
 

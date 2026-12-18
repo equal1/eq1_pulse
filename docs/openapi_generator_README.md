@@ -14,9 +14,9 @@ python -m eq1_pulse.schema            # writes schema/eq1_pulse.schema.json and 
 python -m eq1_pulse.schema --check    # exits 1 if either file is stale
 ```
 
-`eq1_pulse.schema.json` is a JSON Schema (draft 2020-12) whose root is the `Document` object;
-`eq1_pulse.openapi.json` is the OpenAPI document this module generates, with a named `Document` schema for an API to
-reference. A test fails when either file is stale. Both carry the `x-eq1-resource`, `x-eq1-dimension` and
+`eq1_pulse.schema.json` is a JSON Schema (draft 2020-12) whose root is the `PulseProgram` object
+(its `$id` is `urn:eq1-pulse:document:1.0`, naming the program's JSON document); `eq1_pulse.openapi.json` is the
+OpenAPI document this module generates, with a named `PulseProgram` schema for an API to reference. A test fails when either file is stale. Both carry the `x-eq1-resource`, `x-eq1-dimension` and
 `x-eq1-stage` field marks (see `eq1_pulse.models.schema_marks`). This module remains the library API for generating an
 OpenAPI document with other settings.
 
@@ -72,14 +72,6 @@ python -m eq1_pulse.utilities.openapi_generator
 ```
 
 This will generate both `openapi.json` and `openapi.yaml` files in the current directory.
-
-### Example Script
-
-See `examples/generate_openapi_example.py` for a complete example:
-
-```bash
-python examples/generate_openapi_example.py
-```
 
 ### Advanced Usage
 

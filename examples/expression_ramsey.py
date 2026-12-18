@@ -47,7 +47,8 @@ with build_sequence() as seq:
         wait("q0_drive", duration=expr(var("step")) * expr(var("tau_step")))
         play("q0_drive", pulse_ref("pi_half"))
 
-        # Measure
+        # Measure after the second pulse; the next step starts after the measurement
+        barrier("q0_drive", "q0_readout")
         measure(
             "q0_readout",
             result_var="iq",
@@ -55,5 +56,6 @@ with build_sequence() as seq:
             amplitude="50mV",
             integration=full_integration(),
         )
+        barrier("q0_drive", "q0_readout")
 
 print(seq.model_dump_json(indent=2))

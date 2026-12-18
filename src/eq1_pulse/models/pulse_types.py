@@ -138,7 +138,7 @@ class SinePulse(AnalogPulseBase):
     phase is 0 at :math:`t = 0`. Each frequency is relative to the frame's carrier, may be negative,
     and must satisfy :math:`|f| \le f_s / 2`. Like every played pulse it is sampled for its written
     duration, and its time on the channel is rounded up to the target's timing grid by padding it
-    with zeros (:mod:`~.document`).
+    with zeros (:mod:`~.pulse_program`).
     """
 
     pulse_type: Literal["sine"] = "sine"
@@ -254,7 +254,7 @@ class StepPulse(AnalogPulseBase):
 
     Without ``ramp_time`` the level is reached instantaneously at the start of the pulse. With it,
     the channel ramps linearly from the level it holds now -- which need not be known when the
-    document is written: a swept or computed level is fine -- to ``amplitude`` over ``ramp_time``,
+    program is written: a swept or computed level is fine -- to ``amplitude`` over ``ramp_time``,
     and holds it from then on. A ramp to zero is a step to amplitude 0 with a ``ramp_time``.
 
     ``duration`` is how long the step **occupies the channel**, not how long the level lasts -- the

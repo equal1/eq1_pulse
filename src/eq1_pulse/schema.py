@@ -1,15 +1,15 @@
-"""The published schemas of the eq1_pulse document format, and the command that writes them.
+"""The published schemas of eq1_pulse's JSON program format, and the command that writes them.
 
 Two files, generated from the models and committed under ``schema/`` so that tools can pin them by
 commit:
 
 ``eq1_pulse.schema.json``
-    A JSON Schema (draft 2020-12) whose root is the :class:`~eq1_pulse.models.Document`, with the
+    A JSON Schema (draft 2020-12) whose root is the :class:`~eq1_pulse.models.PulseProgram`, with the
     format version in its ``$id``.
 
 ``eq1_pulse.openapi.json``
     OpenAPI 3.1 with the same definitions under ``components/schemas``, including a named
-    ``Document`` schema for an API to reference.
+    ``PulseProgram`` schema for an API to reference.
 
 Both carry the ``x-eq1-*`` field marks (:mod:`~eq1_pulse.models.schema_marks`), and both are
 rendered deterministically -- sorted keys, two-space indent, a final newline -- so a regeneration
@@ -32,14 +32,14 @@ from typing import Any, Final
 
 from pydantic import TypeAdapter
 
-from .models.document import FORMAT_VERSION, Document
+from .models.pulse_program import FORMAT_VERSION, PulseProgram
 
 __all__ = (
     "JSON_SCHEMA_FILE",
     "OPENAPI_FILE",
-    "document_json_schema",
     "main",
     "openapi_schema",
+    "program_json_schema",
     "render",
     "schema_files",
 )
@@ -51,17 +51,17 @@ _SCHEMA_ID: Final = f"urn:eq1-pulse:document:{FORMAT_VERSION}"
 _DIALECT: Final = "https://json-schema.org/draft/2020-12/schema"
 
 
-def document_json_schema() -> dict[str, Any]:
-    """Return the JSON Schema whose root is the document object.
+def program_json_schema() -> dict[str, Any]:
+    """Return the JSON Schema whose root is the program object.
 
     :return: The schema, with ``$schema`` and ``$id`` set.
     """
-    schema = TypeAdapter(Document).json_schema(mode="validation")
+    schema = TypeAdapter(PulseProgram).json_schema(mode="validation")
     return {"$schema": _DIALECT, "$id": _SCHEMA_ID, **schema}
 
 
 def openapi_schema() -> dict[str, Any]:
-    """Return the OpenAPI 3.1 document holding the same definitions, ``Document`` among them.
+    """Return the OpenAPI 3.1 document holding the same definitions, ``PulseProgram`` among them.
 
     Its ``info.version`` is the format version, not the package version, so the file changes only
     when the format does.
@@ -70,7 +70,7 @@ def openapi_schema() -> dict[str, Any]:
     """
     from .utilities.openapi_generator import generate_openapi_schema
 
-    return generate_openapi_schema(title="eq1_pulse document format", version=FORMAT_VERSION)
+    return generate_openapi_schema(title="eq1_pulse JSON program format", version=FORMAT_VERSION)
 
 
 def render(schema: dict[str, Any]) -> str:
@@ -87,7 +87,7 @@ def schema_files() -> dict[str, str]:
 
     :return: ``{file name: text}``.
     """
-    return {JSON_SCHEMA_FILE: render(document_json_schema()), OPENAPI_FILE: render(openapi_schema())}
+    return {JSON_SCHEMA_FILE: render(program_json_schema()), OPENAPI_FILE: render(openapi_schema())}
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -311,7 +311,7 @@ class PulseDecl(DataOpBase):
 
 
 class ComparisonMode(StrEnum):
-    """Comparison modes for discrimination operations."""
+    """Comparison modes for discrimination: the outcome is true when ``value <mode> threshold`` holds."""
 
     GreaterEqual = ">="
     Greater = ">"
@@ -320,18 +320,21 @@ class ComparisonMode(StrEnum):
 
 
 class ComplexToRealProjectionMode(StrEnum):
-    """Projection modes for converting complex values to real values."""
+    """Projection modes for converting complex values to real values.
+
+    There is no phase projection: an angle wraps around, so a single threshold on it doesn't say
+    which side of the circle is true.
+    """
 
     RealPart = "real"
     ImaginaryPart = "imag"
     Magnitude = "abs"
-    Phase = "phase"
 
 
 if TYPE_CHECKING:
     ComparisonModeLiteral = Literal["<", "<=", ">", ">="]
     ComparisonModeLike = ComparisonMode | ComparisonModeLiteral
-    ComplexToRealProjectionModeLiteral = Literal["real", "imag", "abs", "phase"]
+    ComplexToRealProjectionModeLiteral = Literal["real", "imag", "abs"]
     ComplexToRealProjectionModeLike = ComplexToRealProjectionMode | ComplexToRealProjectionModeLiteral
 
 
@@ -341,24 +344,29 @@ class Discriminate(DataOpBase):
     The source is a record -- a complex variable a ``record`` or ``measure`` wrote -- or a linear
     combination of records with coefficients known before the run: ``a - b`` for a differential
     readout, ``0.5*a + 0.5*b``. A compiler may fold the coefficients into each record's integration
-    weights. Nothing more general is accepted: :class:`~.document.Document` refuses a source that is
+    weights. Nothing more general is accepted: :class:`~.pulse_program.PulseProgram` refuses a source that is
     not linear in its variables, or whose coefficients read a variable.
+
+    The source z = I + iQ is turned by ``rotation`` θ -- multiplied by e^(iθ) -- then
+    projected: ``real`` gives I·cos θ - Q·sin θ, ``imag`` gives I·sin θ + Q·cos θ, and ``abs`` ignores
+    the rotation. This is the direction Qblox's thresholding rotation turns, and the one
+    :class:`~.channel_ops.DemodIntegration`'s ``phase`` turns.
     """
 
     op_type: Literal["discriminate"] = "discriminate"
     """The type discriminator, always "discriminate"."""
     target: VarName
-    """The target variable to store the discrimination result."""
+    """The ``bool`` variable the outcome is written to."""
     source: VarName | ScalarExpression
     """The record to discriminate, or a linear combination of records."""
     threshold: Threshold | ValueRef
-    """The threshold value for discrimination."""
+    """The threshold: a voltage, compared with the projected value."""
     rotation: Phase | ValueRef = Phase(0)
-    """Phase rotation to apply before discrimination."""
+    """Rotation before projection: the source is multiplied by e^(i*rotation); ``real`` compares I*cos - Q*sin."""
     compare: ComparisonMode = ComparisonMode.GreaterEqual
-    """The comparison mode to use."""
+    """How the projected value is compared with the threshold: true when ``value <compare> threshold`` holds."""
     project: ComplexToRealProjectionMode = ComplexToRealProjectionMode.RealPart
-    """The projection mode for complex to real conversion."""
+    """How the turned value is made real: ``real``, ``imag`` or ``abs``."""
 
     if TYPE_CHECKING:
 
@@ -400,7 +408,7 @@ class Store(DataOpBase):
     :attr:`mode` says how the folded loops are folded, given exactly when something is. A stored
     array variable's own axes follow, named by its declaration. The result's shape is
     therefore the program's to declare and the compiler's to work out; a store has no shape field.
-    The document validates the rules that involve the enclosing program (see
+    Validating the enclosing program checks the rules that involve it (see
     :mod:`~.results`): fold names must name enclosing loops, one key stored on several paths must
     agree, a buffered axis may not leave a slot unfilled.
     """

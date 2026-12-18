@@ -48,12 +48,13 @@ def example_gaussian_pulse():
                 "pulses.gaussian",
                 duration="50ns",
                 amplitude="100mV",
-                params={"sigma": "10"},  # Width parameter
+                params={"sigma": {"ns": 10}},  # Gaussian width
             ),
         )
 
         var_decl("result", "complex", unit="mV")
         # Measurement
+        barrier("qubit", "readout")  # measure after the pulse
         measure("readout", result_var="result", duration="1us", amplitude="50mV", integration=demod_integration())
 
     print(f"Created sequence with {len(seq.items)} operations")
@@ -86,14 +87,15 @@ def example_drag_pulse():
                 amplitude="120mV",
                 params={
                     "beta": 0.5,  # DRAG coefficient
-                    "sigma": "10ns",  # Gaussian width
-                    "delta": "200MHz",  # Anharmonicity
+                    "sigma": {"ns": 10},  # Gaussian width
+                    "delta": {"MHz": 200},  # Anharmonicity
                 },
             ),
         )
 
         var_decl("result", "complex", unit="mV")
         # Measurement
+        barrier("qubit", "readout")  # measure after the pulse
         measure("readout", result_var="result", duration="1us", amplitude="50mV", integration=demod_integration())
 
     print(f"Created sequence with {len(seq.items)} operations")
@@ -126,6 +128,7 @@ def example_triangle_pulse():
 
         var_decl("result", "complex", unit="mV")
         # Measurement
+        barrier("qubit", "readout")  # measure after the pulse
         measure("readout", result_var="result", duration="1us", amplitude="50mV", integration=demod_integration())
 
     print(f"Created sequence with {len(seq.items)} operations")
@@ -168,6 +171,7 @@ def example_iq_modulation():
 
         var_decl("result", "complex", unit="mV")
         # Measurement
+        barrier("qubit", "readout")  # measure after the pulse
         measure("readout", result_var="result", duration="1us", amplitude="50mV", integration=demod_integration())
 
     print(f"Created sequence with {len(seq.items)} operations")
@@ -197,23 +201,24 @@ def example_shaped_readout():
         # π pulse
         play(
             "qubit",
-            external_pulse("pulses.gaussian", duration="50ns", amplitude="100mV", params={"sigma": "10ns"}),
+            external_pulse("pulses.gaussian", duration="50ns", amplitude="100mV", params={"sigma": {"ns": 10}}),
         )
 
-        # Shaped readout pulse
+        # Shaped readout pulse, recorded while it plays: a measure with any pulse. The window lasts
+        # as long as the pulse.
         # Exponential rise matched to cavity fill time
-        play(
+        barrier("qubit", "readout")  # measure after the pulse
+        measure(
             "readout",
             external_pulse(
                 "pulses.exp_rise",
                 duration="2us",
                 amplitude="50mV",
-                params={"tau": "200ns"},  # Cavity time constant
+                params={"tau": {"ns": 200}},  # Cavity time constant
             ),
+            result_var="iq_trace",
+            integration=demod_integration(),
         )
-
-        # Record during shaped pulse
-        record("readout", "iq_trace", duration="2us", integration=demod_integration())
 
     print(f"Created sequence with {len(seq.items)} operations")
     print(seq.model_dump_json(indent=2))
@@ -241,21 +246,21 @@ def example_composite_pulse():
         set_phase("qubit", "0deg")
         play(
             "qubit",
-            external_pulse("pulses.gaussian", duration="50ns", amplitude="100mV", params={"sigma": "10ns"}),
+            external_pulse("pulses.gaussian", duration="50ns", amplitude="100mV", params={"sigma": {"ns": 10}}),
         )
 
         # Second pulse: X(3φ) with 3x longer duration
         set_phase("qubit", "180deg")
         play(
             "qubit",
-            external_pulse("pulses.gaussian", duration="150ns", amplitude="100mV", params={"sigma": "30ns"}),
+            external_pulse("pulses.gaussian", duration="150ns", amplitude="100mV", params={"sigma": {"ns": 30}}),
         )
 
         # Third pulse: X(φ)
         set_phase("qubit", "0deg")
         play(
             "qubit",
-            external_pulse("pulses.gaussian", duration="50ns", amplitude="100mV", params={"sigma": "10ns"}),
+            external_pulse("pulses.gaussian", duration="50ns", amplitude="100mV", params={"sigma": {"ns": 10}}),
         )
 
         # Reset phase
@@ -263,6 +268,7 @@ def example_composite_pulse():
 
         var_decl("result", "complex", unit="mV")
         # Measurement
+        barrier("qubit", "readout")  # measure after the pulse
         measure("readout", result_var="result", duration="1us", amplitude="50mV", integration=demod_integration())
 
     print(f"Created sequence with {len(seq.items)} operations")

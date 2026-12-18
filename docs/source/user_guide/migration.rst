@@ -2,34 +2,34 @@ Migrating from 0.x to 1.0
 =========================
 
 1.0 changes the builder API and the wire format. This page lists each change that breaks a 0.x
-program or document, and what to write instead. The :doc:`builder_guide` covers each feature in
+program or its JSON, and what to write instead. The :doc:`builder_guide` covers each feature in
 full.
 
-Documents
----------
+Programs
+--------
 
-A 1.0 document has a root object: the format version, the channels it uses, and the body. In 0.x,
-a sequence's operations were written out as they were.
+A 1.0 program's JSON document has a root object: the format version, the channels the program uses,
+and the body. In 0.x, a sequence's operations were written out as they were.
 
 .. code-block:: text
 
     0.x:  [ {"play": ...}, {"repeat": ...} ]
     1.0:  {"eq1_pulse": "1.0", "channels": {"q1_drive": {"direction": "out"}}, "body": [ ... ]}
 
-Build one with :func:`~eq1_pulse.builder.build_document`. It infers each channel's direction from
+Build one with :func:`~eq1_pulse.builder.build_program`. It infers each channel's direction from
 the operations that use it, and checks the whole program when the block closes:
 
 .. code-block:: python
 
     from eq1_pulse.builder import *
 
-    with build_document() as doc:
+    with build_program() as program:
         play("q1_drive", square_pulse(duration="20ns", amplitude="100mV"))
 
-    wire = doc.model_dump(mode="json")
+    wire = program.model_dump(mode="json")
 
-:func:`~eq1_pulse.builder.build_sequence` still builds a bare sequence, but only a document is
-checked as a whole program.
+:func:`~eq1_pulse.builder.build_sequence` still builds a bare sequence, but only a
+:class:`~eq1_pulse.models.PulseProgram` is checked as a whole program.
 
 Loops
 -----
@@ -58,7 +58,7 @@ when ``fold`` names a loop.
 
     from eq1_pulse.builder import *
 
-    with build_document():
+    with build_program():
         sweep_decl("vg", "float", unit="mV")
         var_decl("v", "float", unit="mV")
         var_decl("s", "bool")
@@ -91,7 +91,7 @@ It writes its result key directly, with its own axis, ``sample``.
 
     from eq1_pulse.builder import *
 
-    with build_document():
+    with build_program():
         with repeat(1000, var="shot"):
             trace("ro", "adc", duration="1us", time_of_flight="200ns", mode="average", fold=["shot"])
 
@@ -99,12 +99,58 @@ It writes its result key directly, with its own axis, ``sample``.
 ``unit`` is ``"V"`` (the default) or ``"mV"``. On the wire, ``trace`` takes ``"key"``, ``"dtype"``,
 ``"unit"``, ``"mode"`` and ``"fold"`` instead of ``"var"`` and ``"integration"``.
 
+Measurements
+------------
+
+The builder's ``measure()`` no longer takes a pair of channels. In 0.x, ``measure(("drive",
+"readout"), ...)`` played on the first channel and recorded on the second; it now raises
+``TypeError``. Write the ``play`` and the ``record`` on their own channels, after a ``barrier`` on
+both, so that they start together:
+
+.. code-block:: text
+
+    0.x:  measure(("drive", "readout"), result_var="s", duration="1us", amplitude="50mV",
+                  integration=full_integration())
+
+.. code-block:: python
+
+    from eq1_pulse.builder import *
+
+    with build_program():
+        var_decl("s", "complex", unit="mV")
+        barrier("drive", "readout")
+        play("drive", square_pulse(duration="1us", amplitude="50mV"))
+        record("readout", "s", duration="1us", integration=full_integration())
+
+With one channel, 0.x's ``measure()`` wrote a ``play`` followed by a ``record``. Operations on one
+channel run one after another, so the record began only after the pulse had ended. 1.0's
+``measure()`` writes one ``measure`` operation, which plays the pulse and records the response
+together. It also takes any pulse in place of ``duration`` and ``amplitude``, and a
+``time_of_flight``. A stored 0.x program with the ``play`` and the ``record`` still validates and
+keeps its meaning.
+
+0.x described ``time_of_flight`` only as a delay before an acquisition starts. 1.0 says how it
+affects timing. An acquisition's window opens one time of flight after the operation starts and
+lasts its duration. The channel moves on when the duration has passed, and the window stays open
+behind it. Anything that aligns the channel, such as a ``barrier`` or the end of a loop pass, waits
+for the window to close; a ``play`` or ``wait`` on the channel doesn't. A 0.x program that played on
+a channel straight after a ``record`` on it, expecting the record to hold the channel until its
+window closed, needs ``wait(channel, duration="stretch")`` in between: it waits exactly until the
+window closes.
+
 Conditionals
 ------------
 
 ``if_``'s argument is renamed from ``var`` to ``cond``, and on the wire ``{"if": {"var": ...}}``
 becomes ``{"if": {"cond": ...}}``. A call that passes the condition positionally is unchanged.
 ``elif_`` and ``else_`` are new.
+
+Discrimination
+--------------
+
+``discriminate`` no longer accepts ``project="phase"``, which compared the result's angle with a
+threshold in volts. ``"real"``, ``"imag"`` and ``"abs"`` remain. To separate results by their
+angle, turn the boundary between them upright with ``rotation`` and compare the ``"real"`` part.
 
 DC compensation
 ---------------
@@ -121,7 +167,7 @@ channels, and the wire field ``"channel"`` becomes the list ``"channels"``.
 
     from eq1_pulse.builder import *
 
-    with build_document():
+    with build_program():
         compensate_dc("g1", duration="reset")
         play("g1", square_pulse(duration="1us", amplitude="20mV"))
         compensate_dc("g1", "g2", duration="auto", max_amp="100mV")
@@ -138,20 +184,20 @@ what they mean, and two meanings may differ from what a 0.x program assumed:
 * **A sine pulse's frequency is relative to the carrier.** ``sine_pulse`` is a complex envelope,
   ``A·exp(i·2π·((f₁ − f₀)/(2T)·t + f₀)·t)``, played on top of the frame's carrier: its
   ``frequency`` and ``to_frequency`` are sidebands, at most half the target's sample rate either way.
-  A 0.x document that gave a carrier frequency there (``"5GHz"``) needs the sideband instead, with
+  A 0.x program that gave a carrier frequency there (``"5GHz"``) needs the sideband instead, with
   the carrier set by ``set_frequency``.
 * **``set_frequency`` takes an absolute frequency**, such as a qubit's; the compiler subtracts the
   local oscillator. A 0.x program that gave an intermediate frequency needs the absolute one.
 
 The rest only states what targets already did: ``set_phase`` sets the offset over the running
 carrier, ``shift_phase`` adds to it, frequency changes are continuous, and a frame change is held
-until the next play or record. ``reset_phase`` is new: it restarts the carriers of the channels it
-names, every declared channel when it names none, at one instant.
+until the next play or record. ``reset_phase`` is new: it resets the frames of the channels it
+names, every declared channel when it names none, carrier and offset both to 0.
 
 Durations
 ---------
 
-Nothing to migrate in a document. A document may now say ``"durations": "exact"`` to have a
+Nothing to migrate in a program. A program may now say ``"durations": "exact"`` to have a
 compiler refuse a duration off its target's grid instead of rounding it, and a duration may be
 written in ``ps``.
 
@@ -183,10 +229,14 @@ store mode ``"trace"``         removed: ``trace`` writes ``"key"`` directly
 ``dc_comp`` ``null`` duration  ``"reset"``
 ``sine`` ``"frequency"``       relative to the carrier: a sideband, not a carrier frequency
 ``set_frequency``              an absolute frequency, not one relative to the oscillator
+``discriminate`` ``"phase"``   removed: ``"real"``, ``"imag"`` or ``"abs"`` after a ``"rotation"``
 =============================  ==========================================================
 
-New in 1.0, nothing to migrate: ``while``, ``break`` and ``continue``; strict blocks; ramps on
-``step_pulse``; ``unrolled`` loops; ``time_of_flight`` on ``record``, ``measure`` and ``trace``;
-``real``, ``imag`` and ``conj``; ``discriminate`` over a linear combination of records;
-``switch``; ``reset_phase``; ``"durations"``; the ``ps`` unit; dimension checks on expressions;
-the pulse-function registry (``eq1_pulse.pulse_functions``).
+New in 1.0, nothing to migrate: ``elif``; ``while``, ``break`` and ``continue``; ``switch``;
+strict blocks; unrolled loops, as ``for_(..., unroll=True)`` or the builder's ``unrolled()``;
+``for_(..., order="zigzag")``; ramps on ``step_pulse``; the ``measure`` and ``measure_trace``
+operations; a ``time_of_flight`` on the builder's ``record()`` (the wire form had it already);
+``wait(..., duration="stretch")``; ``real``, ``imag`` and ``conj``; ``discriminate`` over a linear
+combination of records; ``reset_phase``; a ``duration`` on ``set_frequency`` and
+``shift_frequency``; ``"durations"``; the ``ps`` unit; dimension checks on expressions; the
+pulse-function registry (``eq1_pulse.pulse_functions``).

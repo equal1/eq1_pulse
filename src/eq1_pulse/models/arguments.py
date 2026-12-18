@@ -2,7 +2,7 @@
 
 A pulse program declares parameters and sweeps; :class:`ProgramArguments` is what a caller passes
 to run it. It is a first-class artifact -- a model, published in the schema -- so a stored
-experiment *and* the arguments it was run with are both validated (plan §16, §9 Q18).
+experiment *and* the arguments it was run with are both validated.
 
 The payload has two parts, kept deliberately apart:
 
@@ -13,8 +13,8 @@ The payload has two parts, kept deliberately apart:
 ``sweeps``
     a list of *levels*, outermost first. A level with one entry supplies a single sweep; a level
     with several supplies a group. The nesting the caller believes in is therefore visible in the
-    shape of the document, and ``check_arguments()`` compares that assertion against the program's
-    actual structure (plan §7, §16 check 3) -- it is not a second source of truth.
+    shape of the arguments, and ``check_arguments()`` compares that assertion against the program's
+    actual structure -- it is not a second source of truth.
 
 The two are separate fields because ``{"mV": [1, 2]}`` is a :class:`~.basic_types.ComplexVoltage`
 under :data:`~.data_ops.SymbolValue` and a two-item array sweep under :data:`SweepArgument`; one
@@ -24,8 +24,8 @@ error rather than a checker finding.
 
 This module validates only the payload's own shape -- one known unit key per qualified value, every
 level non-empty, no name repeated across levels. Whether a given payload *fits* a given program is
-``check_arguments()``' job (plan §16, T8); nothing here consults a program, and no ``externals``
-mapping appears, because those are resolved by the framework rather than supplied (plan §9).
+``check_arguments()``' job; nothing here consults a program, and no ``externals``
+mapping appears, because those are resolved by the framework rather than supplied.
 
 It imports :mod:`~.basic_types`, :mod:`~.data_ops` and :mod:`~.sweeps`, and nothing imports it
 back -- a leaf, like :mod:`~.sweeps`.
@@ -117,7 +117,7 @@ class ProgramArguments(LeanModel):
     Only the payload's own shape is validated here: every level is non-empty and no sweep name is
     supplied in two levels. Matching a payload against a particular program -- name coverage, unit
     agreement, nesting agreement -- is ``check_arguments()`` in :mod:`~.utilities`, which is where
-    a program is in scope (plan §16, §9 Q16).
+    a program is in scope.
     """
 
     # numpy arrays reach `sweeps` through `SweepValue`, and pydantic must be told they are welcome.
@@ -129,14 +129,14 @@ class ProgramArguments(LeanModel):
     sweeps: list[SweepLevel] = Field(default_factory=list)
     """The sweep values, as a list of levels outermost first. A one-entry level is a single sweep;
     a multi-entry level is a group. This is an *assertion* about the program's nesting, checked by
-    ``check_arguments()`` against the program's actual structure (plan §7, §16 check 3), not a
+    ``check_arguments()`` against the program's actual structure, not a
     second source of truth."""
 
     @model_validator(mode="after")
     def _validate_levels(self) -> Self:
         """Check that every level is non-empty and no sweep name appears in two of them.
 
-        Nothing here is checked against a program -- that is ``check_arguments()`` (plan §16).
+        Nothing here is checked against a program -- that is ``check_arguments()``.
 
         :return: These arguments, unchanged.
         :raises ValueError: If a level is empty, or a name is supplied in more than one level.

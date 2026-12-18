@@ -23,6 +23,7 @@ from eq1_pulse.builder import (
     full_integration,
     if_,
     measure,
+    measure_trace,
     param_decl,
     phase,
     play,
@@ -38,6 +39,7 @@ from eq1_pulse.builder import (
     square_pulse,
     step_pulse,
     store,
+    strict,
     sub_sequence,
     trace,
     trigger_pulse,
@@ -58,10 +60,13 @@ from eq1_pulse.models import (
     ExternalBlock,
     ExternalDecl,
     Iteration,
+    Measure,
+    MeasureTrace,
     OpSequence,
     ParameterDecl,
     Play,
     PulseDecl,
+    PulseRef,
     Record,
     Repetition,
     SetFrequency,
@@ -77,6 +82,7 @@ from eq1_pulse.models import (
     VariableDecl,
     VariableRef,
     Voltage,
+    Wait,
     WaitForTrigger,
 )
 from eq1_pulse.models.reference_types import ChannelRef, ExternalRef
@@ -600,21 +606,100 @@ class TestMeasurement:
             var_decl("result", "complex", unit="mV")
             measure("qubit", result_var="result", duration="1us", amplitude="50mV", integration=full_integration())
 
-        assert len(seq.items) == 3  # var_decl + play + record
+        assert len(seq.items) == 2  # var_decl + measure
+        op = seq.items[1]
+        assert isinstance(op, Measure)
+        assert isinstance(op.pulse, SquarePulse)
+        assert op.var.var == "result"
+        assert op.time_of_flight is None
 
-    def test_measure_tuple_channels(self):
-        """Test measure with tuple of channels."""
+    def test_measure_with_a_declared_pulse(self):
+        """A pulse may be given by name, with a scale and a time of flight."""
         with build_sequence() as seq:
             var_decl("result", "complex", unit="mV")
+            pulse_decl("ro", square_pulse(duration="2us", amplitude="30mV"))
             measure(
-                ("drive", "readout"),
+                "readout",
+                "ro",
                 result_var="result",
-                duration="1us",
-                amplitude="50mV",
-                integration=full_integration(),
+                integration=demod_integration(),
+                scale_amp=0.5,
+                time_of_flight="200ns",
             )
 
-        assert len(seq.items) == 3  # var_decl + play + record
+        op = seq.items[2]
+        assert isinstance(op, Measure)
+        assert op.pulse == PulseRef("ro")
+        assert op.scale_amp == 0.5
+        assert op.time_of_flight == Duration(ns=200)
+
+    def test_measure_needs_one_pulse(self):
+        """A pulse, or a duration and an amplitude: not both, and not neither."""
+        with build_sequence():
+            var_decl("result", "complex", unit="mV")
+            with pytest.raises(TypeError, match="not both"):
+                measure(
+                    "readout",
+                    square_pulse(duration="1us", amplitude="50mV"),
+                    result_var="result",
+                    duration="1us",
+                    integration=full_integration(),
+                )
+            with pytest.raises(TypeError, match="give a pulse, or a duration and an amplitude"):
+                measure("readout", result_var="result", duration="1us", integration=full_integration())
+
+    def test_measure_refuses_a_channel_pair(self):
+        """A measurement is on one inout channel; a pair is a play and a record after a barrier."""
+        with build_sequence():
+            var_decl("result", "complex", unit="mV")
+            with pytest.raises(TypeError, match="one inout channel"):
+                measure(
+                    ("drive", "readout"),  # type: ignore[arg-type]
+                    result_var="result",
+                    duration="1us",
+                    amplitude="50mV",
+                    integration=full_integration(),
+                )
+
+    def test_a_stretch_wait_closes_an_open_window(self):
+        """wait(..., duration="stretch") is written as the literal, inside a strict loop too."""
+        with build_sequence() as seq:
+            var_decl("result", "complex", unit="mV")
+            with strict():
+                with repeat(3, var="shot"):
+                    measure(
+                        "readout", result_var="result", duration="1us", amplitude="50mV", integration=full_integration()
+                    )
+                    wait("readout", duration="stretch")
+
+        loop = seq.items[1].body.items[0]  # type: ignore[union-attr]
+        op = loop.body.items[1]  # type: ignore[union-attr]
+        assert isinstance(op, Wait)
+        assert op.duration == "stretch"
+        assert op.model_dump(mode="json") == {"wait": {"channels": ["readout"], "duration": "stretch"}}
+
+    def test_a_misspelt_stretch_is_refused(self):
+        with pytest.raises(ValueError):
+            Wait("readout", duration="strech")  # type: ignore[call-overload]
+
+    def test_measure_trace(self):
+        """measure_trace() plays and traces together, writing the result key."""
+        with build_sequence() as seq:
+            with repeat(10, var="shot"):
+                measure_trace(
+                    "readout",
+                    key="adc",
+                    duration="1us",
+                    amplitude="50mV",
+                    time_of_flight="0ns",
+                    mode="average",
+                    fold=["shot"],
+                )
+
+        op = seq.items[0].body.items[0]  # type: ignore[union-attr]
+        assert isinstance(op, MeasureTrace)
+        assert (op.key, op.mode, op.fold) == ("adc", "average", ["shot"])
+        assert op.time_of_flight == Duration(ns=0)
 
     def test_record_operation(self):
         """Test record operation."""
@@ -653,8 +738,8 @@ class TestMeasurement:
                 threshold="0.5mV",
             )
 
-        # Should have: 2 var_decls + play + record + discriminate
-        assert len(seq.items) == 5
+        # Should have: 2 var_decls + measure + discriminate
+        assert len(seq.items) == 4
 
     def test_measure_and_discriminate_and_if(self):
         """Test measure, discriminate, and conditional."""
@@ -676,9 +761,9 @@ class TestMeasurement:
             with if_("state"):
                 play("qubit", square_pulse(duration="50ns", amplitude="100mV"))
 
-        # Should have: 2 var_decls + play + record + discriminate + conditional
-        assert len(seq.items) == 6
-        assert isinstance(seq.items[5], Conditional)
+        # Should have: 2 var_decls + measure + discriminate + conditional
+        assert len(seq.items) == 5
+        assert isinstance(seq.items[4], Conditional)
 
 
 class TestTraceAndCompensateDC:
@@ -1017,14 +1102,14 @@ class TestComplexScenarios:
             var_decl("state_q1", "bool")
 
             measure(
-                ("drive_q0", "readout_q0"),
+                "readout_q0",
                 result_var="raw_q0",
                 duration="1us",
                 amplitude="50mV",
                 integration=full_integration(),
             )
             measure(
-                ("drive_q1", "readout_q1"),
+                "readout_q1",
                 result_var="raw_q1",
                 duration="1us",
                 amplitude="50mV",
@@ -1033,8 +1118,8 @@ class TestComplexScenarios:
             discriminate(target="state_q0", source="raw_q0", threshold="0.45mV")
             discriminate(target="state_q1", source="raw_q1", threshold="0.52mV")
 
-        # 4 var_decls + 2 measures (each is play+record) + 2 discriminates = 10
-        assert len(seq.items) == 10
+        # 4 var_decls + 2 measures + 2 discriminates = 8
+        assert len(seq.items) == 8
 
 
 class TestSerialization:

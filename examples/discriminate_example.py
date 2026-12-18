@@ -18,7 +18,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
 from eq1_pulse.builder import *
-from eq1_pulse.builder import experimental
 
 
 def example_basic_discriminate():
@@ -98,51 +97,10 @@ def example_discriminate_with_rotation():
     return seq
 
 
-def example_discriminate_in_schedule():
-    """Example 3: Discrimination in a schedule context.
-
-    Note: Variable declarations (var_decl) must be done outside the schedule context.
-    This is a known limitation - variables should be declared before building the schedule.
-    """
-    print("=" * 70)
-    print("Example 3: Discriminate in Schedule")
-    print("=" * 70)
-
-    with experimental.build_schedule() as sched:
-        experimental.var_decl("result", "complex", unit="mV")
-        experimental.var_decl("bit", "bool")
-
-        # Perform measurement via sensor
-        meas_op = experimental.measure(
-            "readout",
-            result_var="result",
-            duration="1us",
-            amplitude="50mV",
-            integration=demod_integration(),
-            op_name="measurement",
-        )
-
-        # Discriminate immediately after measurement
-        experimental.discriminate(
-            target="bit",
-            source="result",
-            threshold="0.5mV",
-            ref_op=meas_op,
-            ref_pt="end",
-            rel_time="100ns",  # Small delay after measurement
-            op_name="discrimination",
-        )
-
-    print(f"Created schedule with {len(sched.items)} operations")
-    print(sched.model_dump_json(indent=2))
-    print()
-    return sched
-
-
 def example_multi_qubit_readout():
-    """Example 4: Multi-qubit readout with discrimination."""
+    """Example 3: Multi-qubit readout with discrimination."""
     print("=" * 70)
-    print("Example 4: Multi-Qubit Readout")
+    print("Example 3: Multi-Qubit Readout")
     print("=" * 70)
 
     with build_sequence() as seq:
@@ -183,7 +141,7 @@ def example_multi_qubit_readout():
 
 
 def example_spectroscopy_with_magnitude():
-    """Example 5: Spectroscopy measurement using magnitude projection.
+    """Example 4: Spectroscopy measurement using magnitude projection.
 
     Demonstrates using magnitude (abs) projection with demodulation integration
     for spectroscopy measurements. The scale_sin=-1 parameter inverts the sine
@@ -191,7 +149,7 @@ def example_spectroscopy_with_magnitude():
     well-defined or varies.
     """
     print("=" * 70)
-    print("Example 5: Spectroscopy with Magnitude Projection")
+    print("Example 4: Spectroscopy with Magnitude Projection")
     print("=" * 70)
 
     with build_sequence() as seq:
@@ -211,8 +169,9 @@ def example_spectroscopy_with_magnitude():
             # Apply spectroscopy pulse
             play("qubit", square_pulse(duration="10us", amplitude="20mV"))
 
-            # Measure with demodulation
+            # Measure with demodulation, after the spectroscopy pulse
             # Using scale_sin=-1 inverts the sine component (Q quadrature)
+            barrier("qubit", "readout")
             measure(
                 "readout",
                 result_var="spectroscopy_signal",
@@ -235,7 +194,8 @@ def example_spectroscopy_with_magnitude():
             # Store results
             store("spectroscopy", "peak_detected")  # one value per sweep point
 
-            # Wait for reset
+            # Wait for reset, from the end of the measurement
+            barrier("qubit", "readout")
             wait("qubit", duration="100us")
 
     print(f"Created sequence with {len(seq.items)} operations")
@@ -259,7 +219,6 @@ def main():
 
     example_basic_discriminate()
     example_discriminate_with_rotation()
-    example_discriminate_in_schedule()
     example_multi_qubit_readout()
     example_spectroscopy_with_magnitude()
 

@@ -1,4 +1,4 @@
-"""Checks on a whole program that no single operation can make, run by :class:`~.document.Document`.
+"""Checks on a whole program that no single operation can make, run by :class:`~.pulse_program.PulseProgram`.
 
 - **Leaving a loop.** A ``break`` or ``continue`` acts on the innermost enclosing ``for``,
   ``repeat`` or ``while``. One outside every loop is refused, and so is one whose innermost loop is

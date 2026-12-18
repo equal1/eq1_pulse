@@ -118,25 +118,31 @@ class StrictBase[BodyT](OpBase):
     consumer inserts no time inside the block, and moves nothing into it or out of it.
 
     Strict is about gaps, not rounding. Its durations go onto the target's timing grid as the
-    document's ``"durations"`` setting says (:class:`~.document.DurationPolicy`), so a strict block
-    does not make them exact; ``"exact"`` does, for the whole document. Rounding inside the block
+    program's ``"durations"`` setting says (:class:`~.pulse_program.DurationPolicy`), so a strict block
+    does not make them exact; ``"exact"`` does, for the whole program. Rounding inside the block
     keeps every coincidence: two points in time that coincide as written -- on two channels, or a
-    play and its record on one -- still coincide after rounding and padding, and where one depends
+    measurement's pulse and its window -- still coincide after rounding and padding, and where one depends
     on a run-time value, the consumer can show that only when both sides are the same expression.
 
-    A consumer that cannot keep all this refuses the document, naming the block, the channel and the
+    A consumer that cannot keep all this refuses the program, naming the block, the channel and the
     operation; it never adds a gap silently. It refuses, among others:
 
-    - a branch whose paths differ in length, a run-time computation that takes time, a loop whose
-      passes need set-up;
+    - a branch whose paths differ in length as written, a run-time computation that takes time, a
+      loop whose passes need set-up. With the paths made equal by explicit waits, a consumer runs
+      the branch at that length, leaving no residual on the skipped path;
+    - an operation that depends on a measured result before the target delivers it; a wait
+      covering the latency, written before it, makes it legal;
     - rounding that separates two points that coincide as written;
     - an operation shorter than the target's minimum instruction length that it cannot merge into a
       neighbour without moving a point in time;
     - an operation that aligns channels -- a ``barrier``, or a ``reset_phase`` or ``dc_comp`` over
       several channels -- unless they have already reached the same point;
-    - an operation whose realisation takes time the document does not give it, such as a
+    - an operation whose realisation takes time the program does not give it, such as a
       ``reset_phase`` without a ``duration`` that the target cannot fold into a play. A
-      ``duration`` covering the cost makes it legal.
+      ``duration`` covering the cost makes it legal;
+    - an operation an acquisition's open window would delay (see :mod:`~.channel_ops`),
+      the end of a loop pass or a branch included. A ``wait`` with ``duration="stretch"``, or one
+      covering the rest of the window, written before it, makes it legal.
 
     Any operation may sit inside, a nested strict block included, which adds nothing to the outer
     one. The block is neither a loop nor a branch: results stored inside it keep their axes.
@@ -334,8 +340,12 @@ class ConditionalBase[BodyT](OpBase):
     Wire form: ``{"if": {"cond": ..., "body": [...], "else": [...]}}``. An ``elif`` is an ``if``
     standing alone in the ``else`` body, which is what :func:`~eq1_pulse.builder.elif_` writes.
 
-    Only the path taken takes time: a skipped body is not padded (time saving is the default). A
-    frame change inside a body happens only on the path it is written on.
+    Only the path taken takes time: a skipped body is not padded (time saving is the default).
+    Where a target can't skip outright, a compiler may leave a residual on the skipped path, a few
+    nanoseconds per skipped instruction, and reports it. A condition that reads a measured result is
+    decided only once the target delivers it: a compiler delays the branch by that latency and
+    reports the delay. Inside a :class:`StrictBase` block neither is allowed, and the program writes
+    the waits. A frame change inside a body happens only on the path it is written on.
 
     :ivar op_type: Operation type, always "if" -- the sole key of its wire object
     :ivar cond: The condition: a symbol, a comparison, a boolean connective, or a literal boolean
@@ -355,7 +365,7 @@ class ConditionalBase[BodyT](OpBase):
     connective, or a literal boolean. An arithmetic node types the same as the rest of the union but
     is not a condition, so it is rejected here instead of at the framework that would otherwise have
     to reject it after the fact. Whether a symbol is a *boolean* is checked against the declarations
-    by :class:`~.document.Document`.
+    by :class:`~.pulse_program.PulseProgram`.
     """
     body: BodyT
     """The operations run when the condition holds."""
@@ -401,7 +411,7 @@ class WhileBase[BodyT](OpBase):
     max_passes: Annotated[Annotated[int, Field(ge=1)] | ValueRef | None, stage("bind")] = None
     """A hard stop: the loop ends after this many passes, as if its condition had failed.
 
-    A literal, or a value known before the run (a parameter or an external constant): a document
+    A literal, or a value known before the run (a parameter or an external constant): a program
     refuses one that reads a variable, a loop variable or a sweep, and the schema marks it ``bind``.
     It gives a compiler a bound for unrolling, padding and worst-case timing, and keeps a program
     from waiting forever on a condition that never fails. Without it the loop is unbounded.

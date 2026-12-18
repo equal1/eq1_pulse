@@ -9,10 +9,10 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from eq1_pulse.models.document import Document
+from eq1_pulse.models.pulse_program import PulseProgram
 
 
-def _doc(*body: Any) -> Document:
+def _doc(*body: Any) -> PulseProgram:
     decls = [
         {"var_decl": {"dtype": "float", "unit": "mV", "name": "v"}},
         {"var_decl": {"dtype": "float", "unit": "V", "name": "w"}},
@@ -21,7 +21,7 @@ def _doc(*body: Any) -> Document:
         {"var_decl": {"dtype": "bool", "name": "flag"}},
         {"extern_decl": {"dtype": "float", "unit": "MHz", "name": "cal.f"}},
     ]
-    return Document.model_validate(
+    return PulseProgram.model_validate(
         {"eq1_pulse": "1.0", "channels": {"q": {"direction": "out"}}, "body": [*decls, *body]}
     )
 
