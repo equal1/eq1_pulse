@@ -113,6 +113,8 @@ cd docs && ./generate_pdf.sh   # Builds LaTeX/PDF docs
 - Supported Python versions: change them in `[tool.eq1_pulse.ci]` only; `tests/ci/test_python_versions.py` checks
   every other place that names one.
 - Pre-commit hooks: ruff (lint+format), mypy, trailing whitespace, nb-clean
+- One ruff version: the `ruff` extra pins it, and `.pre-commit-config.yaml` uses the same `rev`; bump both together
+  (`tests/ci/test_run.py` fails when they differ).
 
 ## Common Pitfalls
 - **Conda activation**: IDE may not auto-activate `eq1_pulse-dev`; manually activate before terminal commands

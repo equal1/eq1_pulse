@@ -2,12 +2,14 @@
 
 import json
 import sys
+import tomllib
 from pathlib import Path
 from typing import Any
 
 import pytest
 import run
 from python_versions import ENV_FILE, REPO_ROOT, PythonVersions, load, render_env_file
+from ruamel.yaml import YAML
 from run import (
     STAMP_NAME,
     TASK_NAMES,
@@ -240,6 +242,16 @@ def test_a_new_env_goes_to_the_first_writable_envs_dir(tmp_path: Path) -> None:
 def test_lint_runs_ruff_check_and_ruff_format_check() -> None:
     steps = run.task_steps("lint", "3.12", Path("unused"))
     assert [step.commands for step in steps] == [(("ruff", "check", "."),), (("ruff", "format", "--check", "."),)]
+
+
+def test_the_ruff_extra_pins_the_ruff_of_pre_commit() -> None:
+    # The lint task runs the env's ruff: another version than pre-commit's could lint or format differently.
+    with (REPO_ROOT / ".pre-commit-config.yaml").open(encoding="utf-8") as f:
+        pre_commit: dict[str, Any] = YAML(typ="safe", pure=True).load(f)
+    (rev,) = [repo["rev"] for repo in pre_commit["repos"] if repo["repo"].endswith("/ruff-pre-commit")]
+    with (REPO_ROOT / "pyproject.toml").open("rb") as f:
+        pyproject = tomllib.load(f)
+    assert pyproject["project"]["optional-dependencies"]["ruff"] == [f"ruff=={rev.removeprefix('v')}"]
 
 
 def test_typecheck_targets_the_envs_version() -> None:

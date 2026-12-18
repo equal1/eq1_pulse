@@ -56,7 +56,9 @@ pytest = [
     # "pytest-html",
 ]
 
-ruff = ["ruff"]
+# One ruff for CI's lint task and pre-commit: the rev of ruff-pre-commit in .pre-commit-config.yaml
+# (tests/ci/test_run.py checks it). Bump both together.
+ruff = ["ruff==0.17.8"]
 
 doc = [
     "sphinx>=8.2.3",
