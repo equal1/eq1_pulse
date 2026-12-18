@@ -1,0 +1,125 @@
+# The CI: one workflow, each job one task of ci/run.py, which developers run locally as `python ci/run.py`.
+#
+# The jobs come from ci/run.py through the matrix job: `--print-matrix` lists one {task, python, experimental} entry
+# per job, the tasks and versions of [tool.eq1_pulse.ci] in pyproject.toml that a local run on every version runs
+# (except env, which ci-env runs in every job, and docs, which has a job of its own). Adding a task is a change to
+# ci/run.py alone. Required versions must pass; experimental ones run continue-on-error. ci-success needs every other
+# job: make it the only required check, so changing the versions (or the jobs) never touches branch protection.
+#
+# It runs on push, so on branch heads, never on a PR merged into its base: what it tested is what lands only when
+# branch protection requires a branch to be up to date with main before it merges.
+
+name: CI
+
+"on":
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # A newer push to a branch supersedes the running CI; every commit on main gets its own run.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # Conda's base Python runs ci/run.py, which runs each task in the job's eq1_pulse-ci-pyXY env.
+  CI_RUN: conda run -n base --no-capture-output python ci/run.py
+
+jobs:
+  matrix:
+    name: Jobs and Python versions
+    runs-on: self-hosted
+    timeout-minutes: 10
+    outputs:
+      tasks: ${{ steps.plan.outputs.tasks }}
+      default: ${{ steps.plan.outputs.default }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-conda
+      # --print-matrix prints the tasks= line.
+      - name: ci/run.py --print-matrix
+        id: plan
+        run: |
+          {
+            $CI_RUN --print-matrix
+            echo "default=$(conda run -n base python ci/python_versions.py default)"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  task:
+    name: ${{ matrix.task }} (${{ matrix.python }})
+    needs: matrix
+    runs-on: self-hosted
+    timeout-minutes: 60
+    continue-on-error: ${{ matrix.experimental }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.matrix.outputs.tasks) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Every task, not only build: setuptools-git-versioning derives eq1_pulse's version from the last tag when
+          # ci-env installs it. A shallow checkout has no tag.
+          fetch-depth: 0
+      - uses: ./.github/actions/ci-env
+        with:
+          python-version: ${{ matrix.python }}
+      # build makes the wheel the way `pip install git+...` does, so anything that breaks installation fails there.
+      - name: ci/run.py ${{ matrix.task }}
+        # A hung run would otherwise hold the runner until the job's timeout.
+        timeout-minutes: 30
+        run: $CI_RUN "$TASK" --python "$PYTHON_VERSION" --fail-experimental
+        env:
+          TASK: ${{ matrix.task }}
+          PYTHON_VERSION: ${{ matrix.python }}
+
+  docs:
+    name: docs
+    needs: matrix
+    if: >-
+      github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/docs-')
+      || startsWith(github.ref, 'refs/tags/v')
+    runs-on: self-hosted
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # git describe names the published version
+      - uses: ./.github/actions/ci-env
+        with:
+          python-version: ${{ needs.matrix.outputs.default }}
+      - name: ci/run.py docs
+        run: $CI_RUN docs --python "$PYTHON_VERSION"
+        env:
+          PYTHON_VERSION: ${{ needs.matrix.outputs.default }}
+      - name: Publish the docs
+        run: |
+          GIT_VERSION=$(git describe --tags --abbrev=6 --always)
+          html=$(echo .ci-local/*/"py$PYTHON_VERSION"/docs/html)
+          rsync --archive --delete --recursive --stats "$html/" "/local/work/phanos/eq1_pulse-docs/$GIT_VERSION/"
+        env:
+          PYTHON_VERSION: ${{ needs.matrix.outputs.default }}
+
+  ci-success:
+    name: ci-success
+    if: always()
+    needs: [matrix, task, docs]
+    runs-on: self-hosted
+    timeout-minutes: 5
+    steps:
+      - name: Check the other jobs
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        run: |
+          echo "$NEEDS"
+          if [ "$FAILED" = true ]; then
+            echo "A required job failed or was cancelled" >&2
+            exit 1
+          fi

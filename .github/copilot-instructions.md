@@ -41,6 +41,7 @@ conda activate eq1_pulse-dev  # REQUIRED before running any Python commands
 ```bash
 conda activate eq1_pulse-dev
 ./qa/run_all_qa.sh  # Runs pyright, mypy, pytest with coverage
+python ci/run.py --env eq1_pulse-dev lint typecheck test  # CI's tasks, as CI runs them, in this env
 ```
 
 ### Individual Tools
@@ -96,9 +97,22 @@ cd docs && ./generate_pdf.sh   # Builds LaTeX/PDF docs
 - Example files in `examples/` demonstrate builder API patterns
 
 ## CI/CD
-- GitHub Actions: `.github/workflows/` (ruff, mypy, pyright, pytest, sphinx)
+- One GitHub Actions workflow, `.github/workflows/ci.yml`, on every push. Each job runs one task of `ci/run.py` on
+  one Python version, the same script that runs the CI locally; the jobs come from `python ci/run.py --print-matrix`,
+  so adding or moving a task is a change to `ci/run.py` alone.
+  - `build`, `lint` (`ruff check`, `ruff format --check`): once, on `default-python`
+  - `audit` (`Requires-Python`), `typecheck` (mypy, pyright), `test` (pytest): on every version in
+    `[tool.eq1_pulse.ci]` of `pyproject.toml`; experimental versions don't block
+  - `docs` (Sphinx, then published): on `main`, `docs-*` branches and `v*` tags
+  - `ci-success`: needs all of the above; the one check branch protection should require
+- Each job's conda env, `eq1_pulse-ci-pyXY` (`setup/conda_envs/conda_env.yaml` with `python=X.Y`), comes from the
+  `.github/actions/ci-env` action, which caches it on the self-hosted runner.
+- The whole CI locally: `python ci/run.py` (standard library only; any Python >= 3.11 with conda, e.g.
+  `conda run -n base python ci/run.py`) builds the `eq1_pulse-ci-pyXY` envs and runs every task on every version;
+  `--env NAME` runs in an existing env instead. Logs go to `.ci-local/`. Details: the module docstring of `ci/run.py`.
+- Supported Python versions: change them in `[tool.eq1_pulse.ci]` only; `tests/ci/test_python_versions.py` checks
+  every other place that names one.
 - Pre-commit hooks: ruff (lint+format), mypy, trailing whitespace, nb-clean
-- Reusable workflow: `common-setup-workflow.yml` sets up Conda environment
 
 ## Common Pitfalls
 - **Conda activation**: IDE may not auto-activate `eq1_pulse-dev`; manually activate before terminal commands
