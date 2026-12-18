@@ -54,6 +54,10 @@ time of flight:
 - Some targets can't start an acquisition at the same instant as a play, so a :class:`Measure` or
   :class:`MeasureTrace` needs a time of flight above 0 there; they treat 0 as an operation shorter
   than their minimum. A :class:`Record` or :class:`Trace` takes 0.
+- Some targets are stricter: the time of flight is part of the channel's configuration, so it is
+  the same for every acquisition on the channel throughout a run, known before the run, and has a
+  minimum. They refuse a program that gives one channel's acquisitions different times of flight,
+  one known only at run time, or one below their minimum.
 - A :class:`Play` or a :class:`Wait` on the channel doesn't wait for it; a :class:`Wait` with
   ``duration="stretch"`` waits exactly until it closes.
 - Inside a strict block an operation the window would delay is refused; a stretch wait, or one

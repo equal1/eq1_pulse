@@ -500,6 +500,12 @@ operation shorter than their minimum (see `Time`_): raised to the minimum and re
 ``"round"``, refused under ``"exact"`` or inside a strict block. A ``record`` or ``trace`` takes a
 time of flight of 0.
 
+Some targets are stricter: the time of flight is part of the channel's configuration, so it is the
+same for every acquisition on the channel throughout a run, known before the run, and has a
+minimum. They refuse a program that gives one channel's acquisitions different times of flight,
+one known only at run time, or one below their minimum. A program meant for every target leaves
+``time_of_flight`` out and lets the channel's configured value apply.
+
 **A measurement plays and records together.** On one channel a ``play`` and a ``record`` run one
 after the other, so a pulse and the acquisition of its response are one operation, ``measure``, on
 an ``inout`` channel; ``measure_trace`` is the same with a ``trace``'s result. The pulse starts with
