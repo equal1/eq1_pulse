@@ -39,6 +39,7 @@ from eq1_pulse.builder import (
     square_pulse,
     step_pulse,
     store,
+    strict,
     sub_sequence,
     trace,
     trigger_pulse,
@@ -81,6 +82,7 @@ from eq1_pulse.models import (
     VariableDecl,
     VariableRef,
     Voltage,
+    Wait,
     WaitForTrigger,
 )
 from eq1_pulse.models.reference_types import ChannelRef, ExternalRef
@@ -658,6 +660,27 @@ class TestMeasurement:
                     amplitude="50mV",
                     integration=full_integration(),
                 )
+
+    def test_a_stretch_wait_closes_an_open_window(self):
+        """wait(..., duration="stretch") is written as the literal, inside a strict loop too."""
+        with build_sequence() as seq:
+            var_decl("result", "complex", unit="mV")
+            with strict():
+                with repeat(3, var="shot"):
+                    measure(
+                        "readout", result_var="result", duration="1us", amplitude="50mV", integration=full_integration()
+                    )
+                    wait("readout", duration="stretch")
+
+        loop = seq.items[1].body.items[0]  # type: ignore[union-attr]
+        op = loop.body.items[1]  # type: ignore[union-attr]
+        assert isinstance(op, Wait)
+        assert op.duration == "stretch"
+        assert op.model_dump(mode="json") == {"wait": {"channels": ["readout"], "duration": "stretch"}}
+
+    def test_a_misspelt_stretch_is_refused(self):
+        with pytest.raises(ValueError):
+            Wait("readout", duration="strech")  # type: ignore[call-overload]
 
     def test_measure_trace(self):
         """measure_trace() plays and traces together, writing the result key."""

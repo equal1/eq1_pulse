@@ -1697,7 +1697,7 @@
     },
     "Measure": {
       "additionalProperties": false,
-      "description": "Play a pulse and record the response on the same channel, together.\n\nThe pulse starts with the operation. The acquisition window lasts as long as the pulse and opens\n:attr:`time_of_flight` after the pulse starts. The result is a :class:`Record`'s: the mean of the\nsamples over the window, demodulated for :class:`DemodIntegration`, written to :attr:`var` as a\nvoltage in its declared unit.\n\nThe channel's timeline continues at the end of the pulse, so measurements on it run back to back\nwith no gap. The window stays open after that, hidden, for up to its time of flight, and whatever\naligns the channel waits for it to close: a ``barrier``, a frame change on its frame (delaying\nthe play the change is held to), a ``reset_phase``, ``dc_comp`` or external block over it, and\nthe end of a loop pass. So does the next acquisition on the channel: a ``record`` or ``trace``\nstarts, and another measurement's window opens, no earlier than it closes. A ``play`` or a\n``wait`` on the channel doesn't wait for it. Inside a strict block an operation the window would\ndelay is refused; a ``wait`` covering the rest of the window, written before it, makes it legal.\n\nA :class:`Play` and a :class:`Record` on one channel run one after the other; a window of another\nlength or another offset is a play on one channel and a record on another, aligned by a\n``barrier``.",
+      "description": "Play a pulse and record the response on the same channel, together.\n\nThe pulse starts with the operation. The acquisition window lasts as long as the pulse and opens\n:attr:`time_of_flight` after the pulse starts. The result is a :class:`Record`'s: the mean of the\nsamples over the window, demodulated for :class:`DemodIntegration`, written to :attr:`var` as a\nvoltage in its declared unit.\n\nThe channel's timeline continues at the end of the pulse, so measurements on it run back to back\nwith no gap. The window stays open after that, hidden, for up to its time of flight, and whatever\naligns the channel waits for it to close: a ``barrier``, a frame change on its frame (delaying\nthe play the change is held to), a ``reset_phase``, ``dc_comp`` or external block over it, and\nevery control-flow boundary -- a loop, conditional or ``unrolled`` block is entered with no window\nopen, and each of its passes, branches and bodies ends with none. So does the next acquisition\non the channel: a ``record`` or ``trace`` starts, and another measurement's window opens, no\nearlier than it closes. A ``play`` or a ``wait`` on the channel doesn't wait for it. Inside a\nstrict block an operation the window would delay is refused; a ``wait`` with ``duration=\"stretch\"``\non the channel, or one covering the rest of the window, written before it, makes it legal.\n\nA :class:`Play` and a :class:`Record` on one channel run one after the other; a window of another\nlength or another offset is a play on one channel and a record on another, aligned by a\n``barrier``.",
       "properties": {
         "measure": {
           "additionalProperties": false,
@@ -3843,7 +3843,7 @@
     },
     "Wait": {
       "additionalProperties": false,
-      "description": "Add wait of duration on channel(s).\n\nThe wait operations are scheduled to start as soon as possible on each channel.\n\nThe relative timing between channels is not guaranteed.\n\n``Wait`` is the more primitive counterpart of OpenQASM's multi-resource ``delay``, which\nconflates a barrier with a delay. The composite decomposes exactly:\n\n.. code-block:: text\n\n    import:   delay[d] a, b;   ->   barrier(a, b) ; wait(a, b, d)\n    export:   wait(a, b, d)    ->   delay[d] a;  delay[d] b;\n\nThe import identity holds because after ``barrier(a, b)`` both channels' cursors are equal, so\nan independent per-channel wait lands both ends at ``max(...) + d`` -- precisely the OpenQASM\nsemantics. The export identity holds because a single-resource ``delay`` advances only its own\ncursor.",
+      "description": "Add wait of duration on channel(s).\n\nThe wait operations are scheduled to start as soon as possible on each channel.\n\nThe relative timing between channels is not guaranteed.\n\n``Wait`` is the more primitive counterpart of OpenQASM's multi-resource ``delay``, which\nconflates a barrier with a delay. The composite decomposes exactly:\n\n.. code-block:: text\n\n    import:   delay[d] a, b;   ->   barrier(a, b) ; wait(a, b, d)\n    export:   wait(a, b, d)    ->   delay[d] a;  delay[d] b;\n\nThe import identity holds because after ``barrier(a, b)`` both channels' cursors are equal, so\nan independent per-channel wait lands both ends at ``max(...) + d`` -- precisely the OpenQASM\nsemantics. The export identity holds because a single-resource ``delay`` advances only its own\ncursor.\n\nA duration of ``\"stretch\"`` waits on each channel until a measurement's open window on it closes\n(see :class:`Measure`), and takes no time where none is open. The compiler works out how long:\ninside a strict block, it is how a program writes the wait for a window whose time of flight is\nthe channel's configured one.",
       "properties": {
         "wait": {
           "additionalProperties": false,
@@ -3864,6 +3864,10 @@
                 },
                 {
                   "$ref": "#/$defs/ValueRef"
+                },
+                {
+                  "const": "stretch",
+                  "type": "string"
                 }
               ],
               "title": "Duration",

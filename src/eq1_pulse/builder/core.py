@@ -1429,7 +1429,7 @@ def play(
 
 def wait(
     *channels: ChannelRefLike,
-    duration: DurationLike | SymbolRefLike | ExprLike,
+    duration: DurationLike | SymbolRefLike | ExprLike | Literal["stretch"],
 ) -> None:
     """Add wait operation on channel(s).
 
@@ -1437,7 +1437,8 @@ def wait(
     wait time to each channel independently.
 
     :param channels: Channel(s) to wait on
-    :param duration: Wait duration
+    :param duration: Wait duration, or ``"stretch"`` to wait until a measurement's open window on
+        each channel closes (see :func:`measure`); it takes no time where none is open
 
     Examples
 
@@ -1457,7 +1458,8 @@ def wait(
         raise _not_a_sequence_context("wait()")
 
     channels = tuple(as_channel_ref(ch) for ch in channels)  # type: ignore[assignment]
-    duration = _coerce_or_ref(duration, coerce=as_duration, param_name="duration", context="wait()")  # type: ignore[assignment]
+    if duration != "stretch":
+        duration = _coerce_or_ref(duration, coerce=as_duration, param_name="duration", context="wait()")  # type: ignore[assignment]
 
     op = Wait(*channels, duration=duration)  # type: ignore[arg-type]
 

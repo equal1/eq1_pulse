@@ -758,8 +758,10 @@ created using ``full_integration()`` or ``demod_integration()``.
 The channel continues at the end of the pulse, so measurements on it run back to back with no gap.
 The window stays open after that, hidden, for up to its time of flight, and whatever aligns the
 channel waits for it to close: a ``barrier``, a frame change, a ``reset_phase``, ``compensate_dc``
-or external block over it, and the end of a loop pass. So does the next ``record`` or ``trace`` on
-it. A window of another length or offset is a ``play()`` on one channel and a ``record()`` on
+or external block over it, and every control-flow boundary (entering a loop or a conditional, and
+the end of each pass, branch or case). So does the next ``record`` or ``trace`` on it. Inside a
+``strict`` block, write the wait yourself: ``wait(channel, duration="stretch")`` waits exactly
+until the window closes. A window of another length or offset is a ``play()`` on one channel and a ``record()`` on
 another, after a ``barrier()`` on both.
 
 Example:

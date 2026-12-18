@@ -288,8 +288,9 @@ refuses:
   ``wait`` operations, a consumer runs the branch at that length, leaving no residual;
 * an operation that depends on a result before the target delivers it. A ``wait`` covering the
   latency, written before the operation, makes it legal;
-* an operation a measurement's open window would delay (see `Acquisition`_). A ``wait`` covering
-  the rest of the window, written before it, makes it legal.
+* an operation a measurement's open window would delay (see `Acquisition`_), the end of a loop
+  pass or a branch included. A ``wait`` with ``"duration": "stretch"``, or one covering the rest of
+  the window, written before it, makes it legal.
 
 Operations on Channels
 ----------------------
@@ -301,7 +302,9 @@ Operations on Channels
 
 ``wait``
     ``channels`` and ``duration``: each channel idles for the duration, starting as soon as it can;
-    it doesn't align them. ``barrier`` and then ``wait`` is OpenQASM's multi-channel ``delay``.
+    it doesn't align them. ``barrier`` and then ``wait`` is OpenQASM's multi-channel ``delay``. A
+    ``duration`` of ``"stretch"`` waits until a measurement's open window on the channel closes, and
+    takes no time where none is open (see `Acquisition`_).
 
 ``barrier``
     ``channels``: each waits until all of them have reached the barrier.
@@ -421,8 +424,7 @@ next ``play``, ``record`` or ``measure`` on a channel of its frame, and applied 
 ``record`` demodulates with the frame, so it sees the change. Changes held to the same play apply in
 the order written: a reset first, then a ``set_phase`` or ``shift_phase`` written after it. A
 ``wait`` leaves a channel idle and applies no held change; a ``play`` of a zero-amplitude pulse is a
-play, and applies them. A compiler may apply a
-``shift_phase`` sooner, while nothing on the frame is running. ``set_phase`` and ``shift_phase`` may
+play, and applies them. A compiler may apply a ``shift_phase`` sooner, while nothing on the frame is running. ``set_phase`` and ``shift_phase`` may
 be written anywhere. ``set_frequency`` and ``reset_phase`` are refused while a ``play`` or
 ``record`` on a channel of the frame is still running, a measurement's open window included. In a
 run-time branch with no play after it, a held ``set_phase`` or ``set_frequency`` is carried in a
@@ -472,9 +474,12 @@ starts (left out, the channel's configured value). The channel continues at the 
 so measurements on it run back to back with no gap. The window stays open after that, hidden, for
 up to its time of flight, and whatever aligns the channel waits for it to close: a ``barrier``, a
 frame change on its frame (delaying the play the change is held to), a ``reset_phase``,
-``dc_comp`` or external block over it, and the end of a loop pass. So does the next acquisition on
-the channel: a ``record`` or ``trace`` starts, and another measurement's window opens, no earlier
-than it closes. A ``play`` or a ``wait`` on the channel doesn't wait for it. A window of another
+``dc_comp`` or external block over it, and every control-flow boundary: a loop, conditional or
+``unrolled`` block is entered with no window open, and each of its passes, branches and bodies ends
+with none. So does the next acquisition on the channel: a ``record`` or ``trace`` starts, and
+another measurement's window opens, no earlier than it closes. A ``play`` or a ``wait`` on the
+channel doesn't wait for it; a ``wait`` with ``"duration": "stretch"`` waits exactly until the
+window closes. A window of another
 length or offset is a ``play`` on one channel and a ``record`` on another, aligned by a ``barrier``.
 
 .. code-block:: json

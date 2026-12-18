@@ -227,23 +227,37 @@ class Wait(ChannelsOpBase):
     an independent per-channel wait lands both ends at ``max(...) + d`` -- precisely the OpenQASM
     semantics. The export identity holds because a single-resource ``delay`` advances only its own
     cursor.
+
+    A duration of ``"stretch"`` waits on each channel until a measurement's open window on it closes
+    (see :class:`Measure`), and takes no time where none is open. The compiler works out how long:
+    inside a strict block, it is how a program writes the wait for a window whose time of flight is
+    the channel's configured one.
     """
 
     op_type: Literal["wait"] = "wait"
     """The type discriminator, always "wait"."""
-    duration: Duration | ValueRef
-    """The duration to wait."""
+    duration: Duration | ValueRef | Literal["stretch"]
+    """The duration to wait, or ``"stretch"``: until a measurement's open window on the channel closes."""
 
     if TYPE_CHECKING:
 
         @overload
         def __init__(
-            self, /, *, channels: list[ChannelRefLike], duration: Duration | dict[str, float] | ValueRefLike, **data
+            self,
+            /,
+            *,
+            channels: list[ChannelRefLike],
+            duration: Duration | dict[str, float] | ValueRefLike | Literal["stretch"],
+            **data,
         ): ...
 
         @overload
         def __init__(
-            self, /, *channels: ChannelRefLike, duration: Duration | dict[str, float] | ValueRefLike, **data
+            self,
+            /,
+            *channels: ChannelRefLike,
+            duration: Duration | dict[str, float] | ValueRefLike | Literal["stretch"],
+            **data,
         ): ...
 
         def __init__(self, *args, **data): ...  # noqa: D107
@@ -549,10 +563,12 @@ class Measure(ChannelOpBase):
     with no gap. The window stays open after that, hidden, for up to its time of flight, and whatever
     aligns the channel waits for it to close: a ``barrier``, a frame change on its frame (delaying
     the play the change is held to), a ``reset_phase``, ``dc_comp`` or external block over it, and
-    the end of a loop pass. So does the next acquisition on the channel: a ``record`` or ``trace``
-    starts, and another measurement's window opens, no earlier than it closes. A ``play`` or a
-    ``wait`` on the channel doesn't wait for it. Inside a strict block an operation the window would
-    delay is refused; a ``wait`` covering the rest of the window, written before it, makes it legal.
+    every control-flow boundary -- a loop, conditional or ``unrolled`` block is entered with no window
+    open, and each of its passes, branches and bodies ends with none. So does the next acquisition
+    on the channel: a ``record`` or ``trace`` starts, and another measurement's window opens, no
+    earlier than it closes. A ``play`` or a ``wait`` on the channel doesn't wait for it. Inside a
+    strict block an operation the window would delay is refused; a ``wait`` with ``duration="stretch"``
+    on the channel, or one covering the rest of the window, written before it, makes it legal.
 
     A :class:`Play` and a :class:`Record` on one channel run one after the other; a window of another
     length or another offset is a play on one channel and a record on another, aligned by a

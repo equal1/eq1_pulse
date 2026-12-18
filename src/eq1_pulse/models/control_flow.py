@@ -140,8 +140,9 @@ class StrictBase[BodyT](OpBase):
     - an operation whose realisation takes time the program does not give it, such as a
       ``reset_phase`` without a ``duration`` that the target cannot fold into a play. A
       ``duration`` covering the cost makes it legal;
-    - an operation a measurement's open window would delay (:class:`~.channel_ops.Measure`). A
-      ``wait`` covering the rest of the window, written before it, makes it legal.
+    - an operation a measurement's open window would delay (:class:`~.channel_ops.Measure`),
+      the end of a loop pass or a branch included. A ``wait`` with ``duration="stretch"``, or one
+      covering the rest of the window, written before it, makes it legal.
 
     Any operation may sit inside, a nested strict block included, which adds nothing to the outer
     one. The block is neither a loop nor a branch: results stored inside it keep their axes.
