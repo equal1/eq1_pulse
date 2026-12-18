@@ -1437,7 +1437,7 @@ def wait(
     wait time to each channel independently.
 
     :param channels: Channel(s) to wait on
-    :param duration: Wait duration, or ``"stretch"`` to wait until a measurement's open window on
+    :param duration: Wait duration, or ``"stretch"`` to wait until an acquisition's open window on
         each channel closes (see :func:`measure`); it takes no time where none is open
 
     Examples
@@ -1719,7 +1719,9 @@ def record(
     """Record (acquire) data from a channel.
 
     The result is the mean of the (demodulated) samples over the window: a voltage, in the
-    variable's declared unit.
+    variable's declared unit. The channel moves on after *duration*, while the window, opened
+    *time_of_flight* after the record starts, stays open until it closes: whatever aligns the
+    channel waits for it (see :func:`measure`).
 
     :param channel: Channel to record from
     :param var: Variable to store the result

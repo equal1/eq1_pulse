@@ -25,8 +25,8 @@ across them.
   with one, it is applied where it is written.
 - :class:`SetPhase` and :class:`ShiftPhase` may be written anywhere; :class:`SetFrequency` and
   :class:`ResetPhase` are refused, by a compiler, while a play or record on a channel of the frame
-  is still running. A measurement's window counts as running until it closes, which may be after
-  its pulse has ended (see :class:`Measure`).
+  is still running. An acquisition's window counts as running until it closes, which may be after
+  its channel has moved on (see *Acquisition windows* below).
 - Frequencies are absolute: a compiler subtracts the line's local oscillator, read from the channel
   map. A frequency change is continuous: the carrier's phase carries over.
 - A frequency change counts from its own point in time, though it is held: a compiler that applies
@@ -35,6 +35,24 @@ across them.
   which restarts the carrier there, at the new frequency, with no history left to correct. Where
   the delay to that play is known only at run time, a compiler refuses the change. With a
   ``duration`` the change is applied at its own point in time and occupies that time on the channel.
+
+**Acquisition windows.** A :class:`Record`, :class:`Trace`, :class:`Measure` or
+:class:`MeasureTrace` acquires over a window that opens ``time_of_flight`` after the operation starts
+-- left out, the channel's configured time of flight -- and lasts the operation's duration, a
+measurement's being its pulse's. The channel's timeline continues when that duration has passed, so
+acquisitions on it run back to back with no gap, while the window stays open, hidden, for up to its
+time of flight:
+
+- Whatever aligns the channel waits for the window to close: a :class:`Barrier`, a frame change on
+  its frame (delaying the play the change is held to), a :class:`ResetPhase`, :class:`CompensateDC`
+  or external block over it, and every control-flow boundary -- a loop, conditional or ``unrolled``
+  block is entered with no window open, and each of its passes, branches and bodies ends with none.
+- On the channel, the next window opens no earlier than the open one closes, delaying the operation
+  that opens it if need be; back to back, with the same time of flight, nothing waits.
+- A :class:`Play` or a :class:`Wait` on the channel doesn't wait for it; a :class:`Wait` with
+  ``duration="stretch"`` waits exactly until it closes.
+- Inside a strict block an operation the window would delay is refused; a stretch wait, or one
+  covering the rest of the window, written before it, makes it legal.
 """
 
 from __future__ import annotations
@@ -228,7 +246,7 @@ class Wait(ChannelsOpBase):
     semantics. The export identity holds because a single-resource ``delay`` advances only its own
     cursor.
 
-    A duration of ``"stretch"`` waits on each channel until a measurement's open window on it closes
+    A duration of ``"stretch"`` waits on each channel until an acquisition's open window on it closes
     (see :class:`Measure`), and takes no time where none is open. The compiler works out how long:
     inside a strict block, it is how a program writes the wait for a window whose time of flight is
     the channel's configured one.
@@ -237,7 +255,7 @@ class Wait(ChannelsOpBase):
     op_type: Literal["wait"] = "wait"
     """The type discriminator, always "wait"."""
     duration: Duration | ValueRef | Literal["stretch"]
-    """The duration to wait, or ``"stretch"``: until a measurement's open window on the channel closes."""
+    """The duration to wait, or ``"stretch"``: until an acquisition's open window on the channel closes."""
 
     if TYPE_CHECKING:
 
@@ -436,6 +454,11 @@ class Record(ChannelOpBase):
 
     The result of the integration is saved into a scalar (complex) variable.
 
+    The window opens :attr:`time_of_flight` after the record starts and lasts :attr:`duration`; the
+    channel moves on when the duration has passed, and the window stays open until it closes (see
+    *Acquisition windows* in :mod:`~eq1_pulse.models.channel_ops`). A record is a :class:`Measure`
+    that plays no pulse.
+
     Further processing may be applied to the result, such as projection to real/imaginary parts,
     see :class:`Discriminate`.
     """
@@ -451,7 +474,8 @@ class Record(ChannelOpBase):
     integration: FullIntegration | DemodIntegration
     """The integration method to use."""
     time_of_flight: Duration | ValueRef | None = None
-    """Optional delay before starting acquisition."""
+    """The delay from the start of the record to the opening of its window; :obj:`None` applies the
+    channel's configured time of flight."""
 
     if TYPE_CHECKING:
 
@@ -497,7 +521,9 @@ class Trace(ChannelOpBase):
     that aren't folded, then ``sample``. The coordinates of ``sample`` are the sample times,
     measured from the start of the trace on the channel's timeline. The target sets the sample
     period, and so the number of samples, and reports the coordinates with the result: they carry
-    the time of flight and any offset at which the target opens its window.
+    the time of flight and any offset at which the target opens its window. The window's timing is a
+    :class:`Record`'s: the channel moves on after :attr:`duration`, and the window stays open until
+    it closes (see *Acquisition windows* in :mod:`~eq1_pulse.models.channel_ops`).
 
     Each sample is a voltage in :attr:`unit`: the consumer converts the hardware's own units and
     records the scale factor. A ``float`` trace reads a channel with one input, a ``complex`` trace
@@ -560,15 +586,9 @@ class Measure(ChannelOpBase):
     voltage in its declared unit.
 
     The channel's timeline continues at the end of the pulse, so measurements on it run back to back
-    with no gap. The window stays open after that, hidden, for up to its time of flight, and whatever
-    aligns the channel waits for it to close: a ``barrier``, a frame change on its frame (delaying
-    the play the change is held to), a ``reset_phase``, ``dc_comp`` or external block over it, and
-    every control-flow boundary -- a loop, conditional or ``unrolled`` block is entered with no window
-    open, and each of its passes, branches and bodies ends with none. So does the next acquisition
-    on the channel: a ``record`` or ``trace`` starts, and another measurement's window opens, no
-    earlier than it closes. A ``play`` or a ``wait`` on the channel doesn't wait for it. Inside a
-    strict block an operation the window would delay is refused; a ``wait`` with ``duration="stretch"``
-    on the channel, or one covering the rest of the window, written before it, makes it legal.
+    with no gap, while the window stays open, hidden, for up to its time of flight. What waits for
+    it to close is the same for every acquisition: see *Acquisition windows* in
+    :mod:`~eq1_pulse.models.channel_ops`. A :class:`Record` is a measurement that plays no pulse.
 
     A :class:`Play` and a :class:`Record` on one channel run one after the other; a window of another
     length or another offset is a play on one channel and a record on another, aligned by a

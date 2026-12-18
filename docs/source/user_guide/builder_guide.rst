@@ -731,7 +731,9 @@ Basic Measurement
 The result is the mean of the (demodulated) samples over the window, not their sum: a voltage, in the
 variable's declared unit. A discrimination threshold is therefore a voltage too. ``time_of_flight``
 is the delay from the start of the operation to the start of the acquisition window; left out, the
-target uses the time of flight it is configured with.
+target uses the time of flight it is configured with. The channel moves on when ``duration`` has
+passed, while the window stays open for up to its time of flight: records on one channel run back
+to back with no gap, and whatever aligns the channel waits for the window to close (see below).
 
 On one channel, a ``play()`` and a ``record()`` run one after the other, so the record starts when
 the pulse ends. ``measure()`` plays a pulse and records its response together, as one operation:
@@ -756,12 +758,12 @@ pulse and opens ``time_of_flight`` after the pulse starts. The ``integration`` p
 created using ``full_integration()`` or ``demod_integration()``.
 
 The channel continues at the end of the pulse, so measurements on it run back to back with no gap.
-The window stays open after that, hidden, for up to its time of flight, and whatever aligns the
-channel waits for it to close: a ``barrier``, a frame change, a ``reset_phase``, ``compensate_dc``
-or external block over it, and every control-flow boundary (entering a loop or a conditional, and
-the end of each pass, branch or case). So does the next ``record`` or ``trace`` on it. Inside a
-``strict`` block, write the wait yourself: ``wait(channel, duration="stretch")`` waits exactly
-until the window closes. A window of another length or offset is a ``play()`` on one channel and a
+The window stays open after that, hidden, for up to its time of flight, as a ``record()``'s does,
+and whatever aligns the channel waits for it to close: a ``barrier``, a frame change, a
+``reset_phase``, ``compensate_dc`` or external block over it, and every control-flow boundary
+(entering a loop or a conditional, and the end of each pass, branch or case). The next window on
+the channel opens no earlier than it closes. Inside a ``strict`` block, write the wait yourself:
+``wait(channel, duration="stretch")`` waits exactly until the window closes. A window of another length or offset is a ``play()`` on one channel and a
 ``record()`` on another, after a ``barrier()`` on both.
 
 Channels run independently until something aligns them, so a measurement written after a pulse on

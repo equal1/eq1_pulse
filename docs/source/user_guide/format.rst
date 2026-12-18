@@ -217,8 +217,10 @@ Time
 Operations on one channel run one after another, each starting when the previous one ends;
 operations on different channels run independently until something aligns them: a ``barrier``, a
 frame operation on a shared frame, or a ``reset_phase``, ``dc_comp`` or external block over several
-channels. A ``measure`` ends at the end of its pulse, but its window stays open for up to its time
-of flight, and whatever aligns its channel waits for the window to close (see `Acquisition`_). A ``wait`` on several channels doesn't align them: each starts its wait when it can. Nothing is padded implicitly: an
+channels. An acquisition's window opens a time of flight after the operation starts and stays open
+that long after the channel moves on, and whatever aligns the channel waits for it to close (see
+`Acquisition`_). A ``wait`` on several channels doesn't align them: each starts its wait when it
+can. Nothing is padded implicitly: an
 ``if`` whose branch is skipped, a ``switch`` case not taken and a loop left early take only the
 time of the path that runs. Where a target can't skip outright, a compiler may leave a residual on
 the skipped path, a few nanoseconds per skipped instruction, so a longer body leaves more (Qblox's
@@ -289,7 +291,7 @@ refuses:
   ``wait`` operations, a consumer runs the branch at that length, leaving no residual;
 * an operation that depends on a result before the target delivers it. A ``wait`` covering the
   latency, written before the operation, makes it legal;
-* an operation a measurement's open window would delay (see `Acquisition`_), the end of a loop
+* an operation an acquisition's open window would delay (see `Acquisition`_), the end of a loop
   pass or a branch included. A ``wait`` with ``"duration": "stretch"``, or one covering the rest of
   the window, written before it, makes it legal.
 
@@ -304,7 +306,7 @@ Operations on Channels
 ``wait``
     ``channels`` and ``duration``: each channel idles for the duration, starting as soon as it can;
     it doesn't align them. ``barrier`` and then ``wait`` is OpenQASM's multi-channel ``delay``. A
-    ``duration`` of ``"stretch"`` waits until a measurement's open window on the channel closes, and
+    ``duration`` of ``"stretch"`` waits until an acquisition's open window on the channel closes, and
     takes no time where none is open (see `Acquisition`_).
 
 ``barrier``
@@ -427,7 +429,7 @@ the order written: a reset first, then a ``set_phase`` or ``shift_phase`` writte
 ``wait`` leaves a channel idle and applies no held change; a ``play`` of a zero-amplitude pulse is a
 play, and applies them. A compiler may apply a ``shift_phase`` sooner, while nothing on the frame is running. ``set_phase`` and ``shift_phase`` may
 be written anywhere. ``set_frequency`` and ``reset_phase`` are refused while a ``play`` or
-``record`` on a channel of the frame is still running, a measurement's open window included. In a
+``record`` on a channel of the frame is still running, an acquisition's open window included. In a
 run-time branch with no play after it, a held ``set_phase`` or ``set_frequency`` is carried in a
 run-time variable to the next play: that is allowed, at that cost, which a compiler may warn about.
 
@@ -461,27 +463,39 @@ Acquisition
 **A recorded value is a mean.** A ``record``'s result is the mean of its samples over its window,
 demodulated with the frame for ``{"integration_type": "demod"}`` (which also takes an optional
 ``phase``, ``scale_cos`` and ``scale_sin``), not their sum. It is a voltage in the variable's
-declared unit, and a ``discriminate`` threshold is a voltage too. ``time_of_flight`` is the delay
-from the start of the operation to the start of the acquisition window; left out, the target uses
-the time of flight it is configured with. A consumer returns results in their declared units, and
-records for each result a scale factor combining the window length, the hardware's own scaling and
-the unit conversion.
+declared unit, and a ``discriminate`` threshold is a voltage too. A consumer returns results in
+their declared units, and records for each result a scale factor combining the window length, the
+hardware's own scaling and the unit conversion.
+
+**Acquisition windows.** Every acquisition -- a ``record``, ``trace``, ``measure`` or
+``measure_trace`` -- has a window that opens ``time_of_flight`` after the operation starts (left
+out, the channel's configured value) and lasts its ``duration``, a measurement's being its pulse's.
+The channel continues when the duration has passed, so acquisitions on it run back to back with no
+gap, while the window stays open, hidden, for up to its time of flight:
+
+.. code-block:: text
+
+    time of flight 200 ns, windows of 1 us
+    measure, measure:  pulse    [0 ----- 1000][1000 ----- 2000]
+                       window       [200 ----- 1200][1200 ----- 2200]
+    record, record:    channel  [0 ----- 1000][1000 ----- 2000]
+                       window       [200 ----- 1200][1200 ----- 2200]
+
+Whatever aligns the channel waits for the window to close: a ``barrier``, a frame change on its
+frame (delaying the play the change is held to), a ``reset_phase``, ``dc_comp`` or external block
+over it, and every control-flow boundary: a loop, conditional or ``unrolled`` block is entered with
+no window open, and each of its passes, branches and bodies ends with none. On the channel, the
+next window opens no earlier than the open one closes, delaying the operation that opens it if need
+be; back to back, with the same time of flight, nothing waits. A ``play`` or a ``wait`` on the
+channel doesn't wait for it; a ``wait`` with ``"duration": "stretch"`` waits exactly until it
+closes.
 
 **A measurement plays and records together.** On one channel a ``play`` and a ``record`` run one
 after the other, so a pulse and the acquisition of its response are one operation, ``measure``, on
 an ``inout`` channel; ``measure_trace`` is the same with a ``trace``'s result. The pulse starts with
-the operation, and the window, as long as the pulse, opens ``time_of_flight`` after the pulse
-starts (left out, the channel's configured value). The channel continues at the end of the pulse,
-so measurements on it run back to back with no gap. The window stays open after that, hidden, for
-up to its time of flight, and whatever aligns the channel waits for it to close: a ``barrier``, a
-frame change on its frame (delaying the play the change is held to), a ``reset_phase``,
-``dc_comp`` or external block over it, and every control-flow boundary: a loop, conditional or
-``unrolled`` block is entered with no window open, and each of its passes, branches and bodies ends
-with none. So does the next acquisition on the channel: a ``record`` or ``trace`` starts, and
-another measurement's window opens, no earlier than it closes. A ``play`` or a ``wait`` on the
-channel doesn't wait for it; a ``wait`` with ``"duration": "stretch"`` waits exactly until the
-window closes. A window of another
-length or offset is a ``play`` on one channel and a ``record`` on another, aligned by a ``barrier``.
+the operation and the window lasts as long as the pulse: a ``record`` is a ``measure`` that plays
+no pulse. A window of another length or offset is a ``play`` on one channel and a ``record`` on
+another, aligned by a ``barrier``.
 
 .. code-block:: json
 
