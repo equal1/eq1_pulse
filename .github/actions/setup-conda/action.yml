@@ -1,0 +1,23 @@
+# Makes conda usable in the job's later steps on the self-hosted runners.
+
+name: Set up conda
+description: Set LC_ALL and HOME, and put the runner's conda on the PATH (no env activated).
+
+runs:
+  using: composite
+  steps:
+    - name: Set LC_ALL and HOME
+      shell: bash
+      run: |
+        echo "HOME=$HOME" >> "$GITHUB_ENV"
+        echo "LC_ALL=C.utf8" >> "$GITHUB_ENV"
+
+    # equal1/setup-miniconda is v4.1.0 plus one fix: it uses the conda the runner's .env names in $CONDA on
+    # aarch64 too (upstream does so on x64 only), so jobs reuse the runner's Miniconda instead of reinstalling it.
+    - name: Set up conda
+      uses: equal1/setup-miniconda@v4.1.0-equal1.1
+      with:
+        activate-environment: ""
+        conda-solver: libmamba
+        # conda_env.yaml uses conda-forge only; without this, conda adds the defaults channel implicitly (and warns).
+        conda-remove-defaults: "true"
