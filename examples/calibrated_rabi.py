@@ -56,9 +56,11 @@ def example_calibrated_rabi():
 
         with repeat(var("n_shots"), var="shot"):
             play("q0_drive", square_pulse(duration="25ns", amplitude=ext("q0.pi_amp")))
+            barrier("q0_drive", "q0_readout")  # record after the pulse
             record("q0_readout", "iq", duration="1us", integration=full_integration())
             discriminate("state", "iq", threshold=ext("readout.threshold"))
             store("p1", "state", mode="average", fold=["shot"])  # P(1): the shots averaged
+            barrier("q0_drive", "q0_readout")  # relax after the record
             wait("q0_drive", duration="10us")
 
     print(f"Created sequence with {len(seq.items)} operations")

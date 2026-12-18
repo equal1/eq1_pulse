@@ -219,6 +219,7 @@ Control Flow
 
         with while_(var("state"), axis="attempt", max_passes=5):
             play("qubit", correction_pulse)
+            barrier("qubit", "readout")
             measure("readout", result_var="iq", duration="1us", amplitude="30mV",
                     integration=full_integration())
             discriminate("state", "iq", threshold="0.5mV")

@@ -159,7 +159,8 @@ def example_complex_program():
                 # Apply pulse with variable amplitude
                 play("qubit", square_pulse(duration="100ns", amplitude="100mV"), scale_amp=var("scale"))
 
-                # Measure
+                # Measure after the pulse
+                barrier("qubit", "readout")
                 measure(
                     "readout",
                     result_var="measurement",
@@ -173,7 +174,8 @@ def example_complex_program():
                 with if_("excited"):
                     play("qubit", square_pulse(duration="1us", amplitude="200mV"))
 
-                # Wait between experiments
+                # Wait between experiments, from the end of the measurement
+                barrier("qubit", "readout")
                 wait("qubit", "readout", duration="10us")
 
     print(f"Created complex sequence with {len(seq.items)} operation(s)")

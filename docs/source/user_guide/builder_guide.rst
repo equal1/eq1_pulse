@@ -761,8 +761,12 @@ channel waits for it to close: a ``barrier``, a frame change, a ``reset_phase``,
 or external block over it, and every control-flow boundary (entering a loop or a conditional, and
 the end of each pass, branch or case). So does the next ``record`` or ``trace`` on it. Inside a
 ``strict`` block, write the wait yourself: ``wait(channel, duration="stretch")`` waits exactly
-until the window closes. A window of another length or offset is a ``play()`` on one channel and a ``record()`` on
-another, after a ``barrier()`` on both.
+until the window closes. A window of another length or offset is a ``play()`` on one channel and a
+``record()`` on another, after a ``barrier()`` on both.
+
+Channels run independently until something aligns them, so a measurement written after a pulse on
+another channel would run during it. Put a ``barrier()`` on both channels before the measurement,
+and, in a loop, another after it, so the next pass's pulse waits for the measurement.
 
 Example:
 
@@ -1359,9 +1363,11 @@ the store doesn't fold is an axis of the result (see `Storing Results`_):
     with repeat(100, var="shot"):
         with for_("amp", sweep("amps")):
             play("qubit", square_pulse(duration="50ns", amplitude=var("amp")))
+            barrier("qubit", "readout")
             measure("readout", result_var="iq", duration="1us", amplitude="30mV",
                     integration=full_integration())
             store("iq", "iq", mode="average", fold=["shot"])  # shape: (len(amps),)
+            barrier("qubit", "readout")
 
 Affine Transforms and Materialisation
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -1584,6 +1590,7 @@ Example:
         with for_("freq", freqs):
             set_frequency("qubit", var("freq"))
             play("qubit", pulse)
+            barrier("qubit", "readout")  # measure after the pulse
             measure(
                 "readout",
                 result_var="result",
@@ -1592,6 +1599,7 @@ Example:
                 integration=demod_integration(),
             )
             store("spectrum", "result")  # shape: (101,)
+            barrier("qubit", "readout")  # the next pulse after the measurement
 
 **Several variables in lock-step.** A list of variables and a list of iterables advance together,
 like Python's ``zip()``. Such a loop has no single variable to name its axis, so ``axis`` is
@@ -1634,9 +1642,11 @@ Use it when the body differs per value in ways one loop body can't express, such
     var_decl("iq", "complex", unit="mV")
     for q in unrolled("qubit", ["q1", "q2"]):
         play(f"{q}_drive", pulse)
+        barrier("q1_drive", "q2_drive", "q1_readout", "q2_readout")
         measure(f"{q}_readout", result_var="iq", duration="1us", amplitude="30mV",
                 integration=full_integration())
         store("iq", "iq")  # shape: (2,), its axis "qubit"
+        barrier("q1_drive", "q2_drive", "q1_readout", "q2_readout")
 
 A key stored in exactly one copy has no such axis, and one stored in some copies but not all is
 refused.
@@ -1773,6 +1783,7 @@ Example, repeat until success, at most three attempts:
 
     with while_(True, axis="attempt", max_passes=3):
         play("q1_drive", square_pulse(duration="40ns", amplitude="80mV"))
+        barrier("q1_drive", "q1_readout")
         measure("q1_readout", result_var="raw", duration="1us", amplitude="30mV",
                 integration=demod_integration())
         assign("ok", expr(var("raw")).real > 0.2)
@@ -1843,6 +1854,7 @@ Example:
 
     with for_("amp", range(0, 100, 5)):
         play("qubit", square_pulse(duration="100ns", amplitude=var("amp")))
+        barrier("qubit", "readout")
         measure(
             "readout",
             result_var="result",
@@ -1851,6 +1863,7 @@ Example:
             integration=full_integration(),
         )
         store("rabi_data", "result")  # one value per amplitude: the loop is an axis
+        barrier("qubit", "readout")
 
 Advanced Patterns
 -----------------
@@ -1939,7 +1952,8 @@ Here's a complete Rabi oscillation experiment:
                 # Apply variable-amplitude pulse
                 play("qubit", square_pulse(duration="100ns", amplitude=var("amp")))
 
-                # Measure
+                # Measure, after the pulse: the channels run independently until aligned
+                barrier("qubit", "readout")
                 measure(
                     "readout",
                     result_var="raw",
@@ -1959,7 +1973,8 @@ Here's a complete Rabi oscillation experiment:
                 # "shot" is folded; "amp" stays an axis, so the result has shape (50,)
                 store("population", "state", mode="average", fold=["shot"])
 
-                # Wait for qubit to relax
+                # Wait for qubit to relax, from the end of the measurement
+                barrier("qubit", "readout")
                 wait("qubit", duration="10us")
 
     # Store it: the program's JSON document
@@ -2255,10 +2270,11 @@ Here's a complete example combining these building blocks for a multi-qubit expe
 
     # ========== Readout ==========
 
-    def dispersive_readout(drive: str, readout: str, result: str):
-        """Standard dispersive readout."""
-        play(drive, square_pulse(duration="2us", amplitude="40mV"))
-        record(readout, result, duration="2us", integration=full_integration())
+    def dispersive_readout(qubit: str, readout: str, result: str):
+        """Standard dispersive readout, after the qubit's gates."""
+        barrier(qubit, readout)
+        measure(readout, result_var=result, duration="2us", amplitude="40mV",
+                integration=full_integration())
 
     # ========== Use in sequence context ==========
 
@@ -2272,7 +2288,7 @@ Here's a complete example combining these building blocks for a multi-qubit expe
         x90_gate("q0")
 
         # Readout
-        dispersive_readout("drive0", "readout0", "state")
+        dispersive_readout("q0", "readout0", "state")
 
 This example demonstrates:
 

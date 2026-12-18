@@ -4,11 +4,13 @@
 This script demonstrates two debug/calibration operations that sit alongside ordinary
 measurement:
 
-- ``trace()``: the raw samples of a channel's input, written straight into a result -- there is
-  no variable, since nothing in the program can read a raw trace. The result's last axis is
-  ``sample``, whose coordinates (the sample times) the target reports. This is the tool used to
-  calibrate ``time_of_flight`` (the delay between playing a readout pulse and its signal arriving
-  at the input), and more generally to look at the unprocessed readout signal.
+- ``measure_trace()``: a readout pulse played and its raw response captured on the same channel,
+  written straight into a result -- there is no variable, since nothing in the program can read a
+  raw trace. The result's last axis is ``sample``, whose coordinates (the sample times, from the
+  start of the pulse) the target reports. This is the tool used to calibrate ``time_of_flight``
+  (the delay between playing a readout pulse and its signal arriving at the input), and more
+  generally to look at the unprocessed readout signal. ``trace()`` captures an input on its own,
+  for a window that isn't the pulse's.
 - ``compensate_dc()``: plays a square wave sized to bring a channel's accumulated (integrated)
   output back to a zero average, to counter DC offset built up by asymmetric pulse sequences.
 
@@ -40,18 +42,26 @@ def example_raw_adc_trace_for_time_of_flight():
     with build_program() as program:
         with repeat(500, var="shot"):
             # Averaging raw samples needs the readout carrier at the same phase on every shot, or
-            # the shots cancel out: reset the frames of both channels at the top of each shot.
-            # Nothing is reset between shots unless the program says so.
-            reset_phase("readout_drive", "readout")
-            play("readout_drive", square_pulse(duration="1us", amplitude="50mV"))
-            # The result "adc" has one axis, "sample": the shot loop is folded into the mean.
-            trace("readout", "adc", duration="1us", time_of_flight="0ns", mode="average", fold=["shot"])
-            wait("readout_drive", duration="1us")  # let the resonator empty before the next shot
+            # the shots cancel out: restart it at the top of each shot. Nothing is reset between
+            # shots unless the program says so.
+            reset_phase("readout")
+            # The pulse and its trace together; the result "adc" has one axis, "sample": the shot
+            # loop is folded into the mean.
+            measure_trace(
+                "readout",
+                key="adc",
+                duration="1us",
+                amplitude="50mV",
+                time_of_flight="0ns",
+                mode="average",
+                fold=["shot"],
+            )
+            wait("readout", duration="1us")  # let the resonator empty before the next shot
 
     print(program.model_dump_json(indent=2))
     print()
     print("Find the edge in 'adc' offline: its sample coordinate is the time of flight,")
-    print("which you then pass as time_of_flight= to record() and trace().")
+    print("which you then pass as time_of_flight= to measure() and measure_trace().")
     print()
     return program
 
@@ -64,17 +74,17 @@ def example_single_shot_trace_with_time_of_flight():
 
     with build_program() as program:
         with repeat(100, var="shot"):
-            play("readout_drive", square_pulse(duration="1us", amplitude="50mV"))
             # mode="last" keeps the last shot rather than the mean: the noise is still in it.
-            trace(
+            measure_trace(
                 "readout",
-                "adc_single",
+                key="adc_single",
                 duration="1us",
+                amplitude="50mV",
                 time_of_flight="148ns",  # e.g. measured with Example 1
                 mode="last",
                 fold=["shot"],
             )
-            wait("readout_drive", duration="1us")
+            wait("readout", duration="1us")
 
     print(program.model_dump_json(indent=2))
     print()

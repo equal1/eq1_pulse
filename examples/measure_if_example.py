@@ -205,8 +205,9 @@ def example_active_reset():
                 # Found in the ground state: done
                 break_()
 
-            # Wait between attempts
+            # Wait between attempts, then measure again after the flip
             wait("qubit", duration="1us")
+            barrier("qubit", "readout")
 
     print(f"Created sequence with {len(seq.items)} operations")
     print(seq.model_dump_json(indent=2))

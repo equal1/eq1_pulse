@@ -79,6 +79,7 @@ def example_basic_t2star():
                 )
 
                 # Measurement via sensor (complex variable with demod)
+                barrier("qubit", "readout")  # measure after the pulse
                 measure(
                     "readout",
                     result_var="raw_result",
@@ -96,6 +97,7 @@ def example_basic_t2star():
                 store("ramsey", "qubit_state", mode="average", fold=["shot"])  # population per point
 
                 # Wait for qubit to relax
+                barrier("qubit", "readout")  # relax after the measurement
                 wait("qubit", duration="20us")
 
     print(f"Created program with {len(program.body.items)} operations")
@@ -156,6 +158,7 @@ def example_t2star_with_detuning():
                 shift_frequency("qubit", "-5MHz")
 
                 # Measure via sensor (complex variable with demod)
+                barrier("qubit", "readout")  # measure after the pulse
                 measure(
                     "readout",
                     result_var="raw_result",
@@ -173,6 +176,7 @@ def example_t2star_with_detuning():
                 store("ramsey_detuned", "qubit_state", mode="average", fold=["shot"])  # population per point
 
                 # Wait
+                barrier("qubit", "readout")  # relax after the measurement
                 wait("qubit", duration="20us")
 
     print(f"Created program with {len(program.body.items)} operations")
@@ -236,6 +240,7 @@ def example_t2star_echo():
                 )
 
                 # Measure via sensor (complex variable with demod)
+                barrier("qubit", "readout")  # measure after the pulse
                 measure(
                     "readout",
                     result_var="raw_result",
@@ -253,6 +258,7 @@ def example_t2star_echo():
                 store("echo", "qubit_state", mode="average", fold=["shot"])  # population per point
 
                 # Wait
+                barrier("qubit", "readout")  # relax after the measurement
                 wait("qubit", duration="30us")
 
     print(f"Created program with {len(program.body.items)} operations")
@@ -320,6 +326,7 @@ def example_cpmg_sequence():
                     )
 
                     # Measure via sensor (complex variable with demod)
+                    barrier("qubit", "readout")  # measure after the pulse
                     measure(
                         "readout",
                         result_var="raw_result",
@@ -337,6 +344,7 @@ def example_cpmg_sequence():
                     store("cpmg", "qubit_state", mode="average", fold=["shot"])  # population per point
 
                     # Wait
+                    barrier("qubit", "readout")  # relax after the measurement
                     wait("qubit", duration="50us")
 
     print(f"Created program with {len(program.body.items)} operations")
@@ -394,6 +402,7 @@ def example_t2star_vs_magnetic_field():
                 )
 
                 # Measure via sensor (complex variable with demod)
+                barrier("qubit", "readout")  # measure after the pulse
                 measure(
                     "readout",
                     result_var="raw_result",
@@ -411,6 +420,7 @@ def example_t2star_vs_magnetic_field():
                 store("ramsey", "qubit_state", mode="average", fold=["shot"])  # population per point
 
                 # Wait
+                barrier("qubit", "readout")  # relax after the measurement
                 wait("qubit", duration="20us")
 
     print(f"Created program with {len(program.body.items)} operations")
@@ -472,6 +482,7 @@ def example_phase_tomography():
                     set_phase("qubit", "0deg")
 
                     # Measure via sensor (complex variable with demod)
+                    barrier("qubit", "readout")  # measure after the pulse
                     measure(
                         "readout",
                         result_var="raw_result",
@@ -489,6 +500,7 @@ def example_phase_tomography():
                     store("tomography", "qubit_state", mode="average", fold=["shot"])  # population per point
 
                     # Wait
+                    barrier("qubit", "readout")  # relax after the measurement
                     wait("qubit", duration="20us")
 
     print(f"Created program with {len(program.body.items)} operations")

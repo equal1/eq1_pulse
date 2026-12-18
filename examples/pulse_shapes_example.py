@@ -54,6 +54,7 @@ def example_gaussian_pulse():
 
         var_decl("result", "complex", unit="mV")
         # Measurement
+        barrier("qubit", "readout")  # measure after the pulse
         measure("readout", result_var="result", duration="1us", amplitude="50mV", integration=demod_integration())
 
     print(f"Created sequence with {len(seq.items)} operations")
@@ -94,6 +95,7 @@ def example_drag_pulse():
 
         var_decl("result", "complex", unit="mV")
         # Measurement
+        barrier("qubit", "readout")  # measure after the pulse
         measure("readout", result_var="result", duration="1us", amplitude="50mV", integration=demod_integration())
 
     print(f"Created sequence with {len(seq.items)} operations")
@@ -126,6 +128,7 @@ def example_triangle_pulse():
 
         var_decl("result", "complex", unit="mV")
         # Measurement
+        barrier("qubit", "readout")  # measure after the pulse
         measure("readout", result_var="result", duration="1us", amplitude="50mV", integration=demod_integration())
 
     print(f"Created sequence with {len(seq.items)} operations")
@@ -168,6 +171,7 @@ def example_iq_modulation():
 
         var_decl("result", "complex", unit="mV")
         # Measurement
+        barrier("qubit", "readout")  # measure after the pulse
         measure("readout", result_var="result", duration="1us", amplitude="50mV", integration=demod_integration())
 
     print(f"Created sequence with {len(seq.items)} operations")
@@ -200,9 +204,11 @@ def example_shaped_readout():
             external_pulse("pulses.gaussian", duration="50ns", amplitude="100mV", params={"sigma": {"ns": 10}}),
         )
 
-        # Shaped readout pulse
+        # Shaped readout pulse, recorded while it plays: a measure with any pulse. The window lasts
+        # as long as the pulse.
         # Exponential rise matched to cavity fill time
-        play(
+        barrier("qubit", "readout")  # measure after the pulse
+        measure(
             "readout",
             external_pulse(
                 "pulses.exp_rise",
@@ -210,10 +216,9 @@ def example_shaped_readout():
                 amplitude="50mV",
                 params={"tau": {"ns": 200}},  # Cavity time constant
             ),
+            result_var="iq_trace",
+            integration=demod_integration(),
         )
-
-        # Record during shaped pulse
-        record("readout", "iq_trace", duration="2us", integration=demod_integration())
 
     print(f"Created sequence with {len(seq.items)} operations")
     print(seq.model_dump_json(indent=2))
@@ -263,6 +268,7 @@ def example_composite_pulse():
 
         var_decl("result", "complex", unit="mV")
         # Measurement
+        barrier("qubit", "readout")  # measure after the pulse
         measure("readout", result_var="result", duration="1us", amplitude="50mV", integration=demod_integration())
 
     print(f"Created sequence with {len(seq.items)} operations")

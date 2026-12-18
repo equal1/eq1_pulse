@@ -45,6 +45,7 @@ A program, stored, is a JSON document with one object at its root:
             }
           }
         },
+        {"barrier": {"channels": ["q1_drive", "q1_readout"]}},
         {
           "record": {
             "channel": "q1_readout",

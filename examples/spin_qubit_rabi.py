@@ -66,6 +66,7 @@ def example_amplitude_rabi():
                 )
 
                 # Measure qubit state via sensor (complex variable with demod)
+                barrier("qubit", "readout")  # measure after the pulse
                 measure(
                     "readout",
                     result_var="raw_result",
@@ -83,6 +84,7 @@ def example_amplitude_rabi():
                 store("rabi_amp", "qubit_state", mode="average", fold=["shot"])  # population per point
 
                 # Wait for qubit to relax back to ground state
+                barrier("qubit", "readout")  # relax after the measurement
                 wait("qubit", duration="10us")
 
     print(f"Created program with {len(program.body.items)} operations")
@@ -127,6 +129,7 @@ def example_time_rabi():
                 )
 
                 # Measure via sensor (complex variable with demod)
+                barrier("qubit", "readout")  # measure after the pulse
                 measure(
                     "readout",
                     result_var="raw_result",
@@ -144,6 +147,7 @@ def example_time_rabi():
                 store("rabi_time", "qubit_state", mode="average", fold=["shot"])  # population per point
 
                 # Relaxation time
+                barrier("qubit", "readout")  # relax after the measurement
                 wait("qubit", duration="10us")
 
     print(f"Created program with {len(program.body.items)} operations")
@@ -194,6 +198,7 @@ def example_frequency_rabi():
                 )
 
                 # Measure via sensor (complex variable with demod)
+                barrier("qubit", "readout")  # measure after the pulse
                 measure(
                     "readout",
                     result_var="raw_result",
@@ -211,6 +216,7 @@ def example_frequency_rabi():
                 store("spectroscopy", "qubit_state", mode="average", fold=["shot"])  # population per point
 
                 # Wait
+                barrier("qubit", "readout")  # relax after the measurement
                 wait("qubit", duration="10us")
 
     print(f"Created program with {len(program.body.items)} operations")
@@ -260,6 +266,7 @@ def example_2d_rabi():
                     )
 
                     # Measure via sensor (complex variable with demod)
+                    barrier("qubit", "readout")  # measure after the pulse
                     measure(
                         "readout",
                         result_var="raw_result",
@@ -277,6 +284,7 @@ def example_2d_rabi():
                     store("rabi_2d", "qubit_state", mode="average", fold=["shot"])  # population per point
 
                     # Wait
+                    barrier("qubit", "readout")  # relax after the measurement
                     wait("qubit", duration="10us")
 
     print(f"Created program with {len(program.body.items)} operations")
@@ -329,6 +337,7 @@ def example_rabi_with_detuning():
                     )
 
                     # Measure via sensor (complex variable with demod)
+                    barrier("qubit", "readout")  # measure after the pulse
                     measure(
                         "readout",
                         result_var="raw_result",
@@ -346,6 +355,7 @@ def example_rabi_with_detuning():
                     store("rabi_detuned", "qubit_state", mode="average", fold=["shot"])  # population per point
 
                     # Wait
+                    barrier("qubit", "readout")  # relax after the measurement
                     wait("qubit", duration="10us")
 
                 # Reset frequency shift for next detuning
@@ -395,6 +405,7 @@ def example_pulsed_rabi():
                 )
 
                 # Measure via sensor (complex variable with demod)
+                barrier("qubit", "readout")  # measure after the pulse
                 measure(
                     "readout",
                     result_var="raw_result",
@@ -412,6 +423,7 @@ def example_pulsed_rabi():
                 store("rabi_gaussian", "qubit_state", mode="average", fold=["shot"])  # population per point
 
                 # Wait
+                barrier("qubit", "readout")  # relax after the measurement
                 wait("qubit", duration="10us")
 
     print(f"Created program with {len(program.body.items)} operations")

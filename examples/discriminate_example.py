@@ -169,8 +169,9 @@ def example_spectroscopy_with_magnitude():
             # Apply spectroscopy pulse
             play("qubit", square_pulse(duration="10us", amplitude="20mV"))
 
-            # Measure with demodulation
+            # Measure with demodulation, after the spectroscopy pulse
             # Using scale_sin=-1 inverts the sine component (Q quadrature)
+            barrier("qubit", "readout")
             measure(
                 "readout",
                 result_var="spectroscopy_signal",
@@ -193,7 +194,8 @@ def example_spectroscopy_with_magnitude():
             # Store results
             store("spectroscopy", "peak_detected")  # one value per sweep point
 
-            # Wait for reset
+            # Wait for reset, from the end of the measurement
+            barrier("qubit", "readout")
             wait("qubit", duration="100us")
 
     print(f"Created sequence with {len(seq.items)} operations")

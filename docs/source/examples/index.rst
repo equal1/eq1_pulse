@@ -199,6 +199,7 @@ Use channel names that match your hardware:
 
     # Instead of generic "qubit"
     play("Q1_XY", pulse)
+    barrier("Q1_XY", "Q1_RO")
     measure("Q1_RO", ...)
 
 Adding Measurements
