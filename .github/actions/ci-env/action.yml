@@ -1,0 +1,69 @@
+# The conda env a CI job runs ci/run.py tasks in: eq1_pulse-ci-pyXY, as `python ci/run.py env` builds it locally.
+# The runner keeps its envs in a local cache, keyed on the env's fingerprint (conda_env.yaml with python=X.Y in place
+# of its python, and the dependencies in pyproject.toml), so a dependency change builds a new env.
+
+name: eq1_pulse CI env
+description: Restore eq1_pulse-ci-pyXY from the runner's cache, or build it with ci/run.py env; install eq1_pulse[dev].
+
+inputs:
+  python-version:
+    description: The Python X.Y of the env
+    required: true
+
+outputs:
+  env-name:
+    description: The env's name, e.g. eq1_pulse-ci-py313
+    value: ${{ steps.env.outputs.name }}
+
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/setup-conda
+
+    # name=, path= and fingerprint=: path is where ci/run.py looks for the env, so the cache restores it there.
+    - name: Name the env
+      id: env
+      shell: bash
+      env:
+        PYTHON_VERSION: ${{ inputs.python-version }}
+      run: conda run -n base python ci/run.py --print-env --python "$PYTHON_VERSION" | tee -a "$GITHUB_OUTPUT"
+
+    - name: Restore the env
+      id: restore
+      uses: equal1/local-cache/restore@v5.2
+      with:
+        path: ${{ steps.env.outputs.path }}
+        clean-key: ${{ runner.name }}-${{ steps.env.outputs.name }}-
+        key: ${{ runner.name }}-${{ steps.env.outputs.name }}-${{ steps.env.outputs.fingerprint }}
+        base: /local/scratch/phanos/conda-env-cache
+        rsync: true
+
+    # Reuses a restored env whose stamp matches the fingerprint and that has all its conda packages' files, builds one
+    # otherwise (and then writes built=true to $GITHUB_OUTPUT); installs eq1_pulse[dev] either way. A built env is
+    # saved below even on a cache hit: a hit alone doesn't mean the entry is good.
+    - name: Build the env, install eq1_pulse[dev]
+      id: build
+      shell: bash
+      env:
+        PYTHON_VERSION: ${{ inputs.python-version }}
+      run: conda run -n base --no-capture-output python ci/run.py env --python "$PYTHON_VERSION"
+
+    # Not equal1/local-cache/save: a newer push cancels the running CI, and a save cut short leaves a partial entry
+    # under the key, which later jobs would restore as a broken env. save_env.sh copies detached, so cancelling the job
+    # doesn't stop it, and renames a complete copy into place. (ci/run.py rebuilds an env restored incomplete anyway.)
+    - name: Save the env (not cancellable)
+      if: steps.build.outputs.built == 'true'
+      shell: bash
+      env:
+        ENV_PATH: ${{ steps.restore.outputs.cache-path }}
+        CACHE_BASE: ${{ steps.restore.outputs.cache-base }}
+        CACHE_KEY: ${{ steps.restore.outputs.cache-key }}
+      run: bash "$GITHUB_ACTION_PATH/save_env.sh" "$ENV_PATH" "$CACHE_BASE" "$CACHE_KEY"
+
+    - name: Clean up conda, show the cache's disk use
+      if: steps.build.outputs.built == 'true'
+      shell: bash
+      run: |
+        conda clean -a -y
+        du -sh /local/scratch/phanos/conda-env-cache/* 2>/dev/null | sort -h | tail -20 || true
+        df -h /local/scratch || true

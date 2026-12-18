@@ -2,6 +2,8 @@ channels:
   - conda-forge
   # - defaults
 dependencies:
+  # The setup scripts use this line as it is. CI (ci/run.py) swaps it for python=X.Y, one env per version of
+  # [tool.eq1_pulse.ci] in pyproject.toml, through ci/python_versions.py: keep it the only python dependency.
   - python>=3.12,<3.13
   - uv
   - graphviz

@@ -7,6 +7,8 @@ readme = "README.md"
 requires-python = ">=3.12"
 classifiers = [
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     # "License :: OSI Approved :: Apache Software License 2.0",
     "Operating System :: OS Independent",
 ]
@@ -54,7 +56,9 @@ pytest = [
     # "pytest-html",
 ]
 
-ruff = ["ruff"]
+# One ruff for CI's lint task and pre-commit: the rev of ruff-pre-commit in .pre-commit-config.yaml
+# (tests/ci/test_run.py checks it). Bump both together.
+ruff = ["ruff==0.17.8"]
 
 doc = [
     "sphinx>=8.2.3",
@@ -153,7 +157,9 @@ filterwarnings = [
 
 [tool.mypy]
 # Some mypy configurations
-mypy_path = "$MYPY_CONFIG_FILE_DIR/src"
+python_version = "3.12"  # the minimum of [tool.eq1_pulse.ci]; CI's typecheck task passes each version
+# ci/: its scripts import each other as top-level modules, and so does tests/ci/.
+mypy_path = "$MYPY_CONFIG_FILE_DIR/src,$MYPY_CONFIG_FILE_DIR/ci"
 modules = ["eq1_pulse"]
 exclude = ["^docs/source/"]
 check_untyped_defs = true
@@ -173,9 +179,23 @@ plugins = ['pydantic.mypy']
 sqlite_cache = true
 
 [tool.pyright]
-pythonVersion = "3.12"
+pythonVersion = "3.12"  # the minimum of [tool.eq1_pulse.ci]; CI's typecheck task passes each version
+# src: pyright adds it by itself only when extraPaths is unset.
+# ci: its scripts import each other as top-level modules, and so does tests/ci/.
+extraPaths = ["src", "ci"]
 
 reportWildcardImportFromLibrary = "information"
 
 [tool.uv]
 #prerelease = "allow" # not recommended
+
+[tool.eq1_pulse.ci]
+# The one place that lists the supported Python versions. tests/ci/test_python_versions.py checks every other place
+# that names one; ci/python_versions.py reads this table for CI and ci/run.py.
+python-versions = ["3.12", "3.13"]  # tested and required; the first one is the minimum
+experimental-python-versions = []   # e.g. "3.14": tested, but doesn't block merges
+default-python = "3.12"             # CI's once tasks run on it; conda_env.yaml's own python spec must admit it
+
+[tool.eq1_pulse.ci.requires-python-allowlist]
+# Installed packages whose Requires-Python may exclude the running interpreter, as
+# "distribution name" = "the reason it works anyway". ci/audit_requires_python.py fails on any other.

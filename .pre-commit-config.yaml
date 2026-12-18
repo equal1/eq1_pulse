@@ -13,11 +13,11 @@ repos:
       - id: no-commit-to-branch
         args: [--branch, main]
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    # Ruff version.
-    rev: v0.9.4
+    # Ruff version: the one pinned in the ruff extra of pyproject.toml, which CI's lint task runs. Bump both together.
+    rev: v0.17.8
     hooks:
       # Run the linter.
-      - id: ruff
+      - id: ruff-check
         args: ["--fix", "--line-length", "120"]
       # Run the formatter.
       - id: ruff-format

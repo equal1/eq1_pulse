@@ -54,6 +54,9 @@ coverage.xml
 .hypothesis/
 .pytest_cache/
 
+# ci/run.py: logs, JUnit XML, wheels and docs of the local CI runs
+.ci-local/
+
 # Translations
 *.mo
 *.pot
