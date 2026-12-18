@@ -99,12 +99,58 @@ It writes its result key directly, with its own axis, ``sample``.
 ``unit`` is ``"V"`` (the default) or ``"mV"``. On the wire, ``trace`` takes ``"key"``, ``"dtype"``,
 ``"unit"``, ``"mode"`` and ``"fold"`` instead of ``"var"`` and ``"integration"``.
 
+Measurements
+------------
+
+The builder's ``measure()`` no longer takes a pair of channels. In 0.x, ``measure(("drive",
+"readout"), ...)`` played on the first channel and recorded on the second; it now raises
+``TypeError``. Write the ``play`` and the ``record`` on their own channels, after a ``barrier`` on
+both, so that they start together:
+
+.. code-block:: text
+
+    0.x:  measure(("drive", "readout"), result_var="s", duration="1us", amplitude="50mV",
+                  integration=full_integration())
+
+.. code-block:: python
+
+    from eq1_pulse.builder import *
+
+    with build_program():
+        var_decl("s", "complex", unit="mV")
+        barrier("drive", "readout")
+        play("drive", square_pulse(duration="1us", amplitude="50mV"))
+        record("readout", "s", duration="1us", integration=full_integration())
+
+With one channel, 0.x's ``measure()`` wrote a ``play`` followed by a ``record``. Operations on one
+channel run one after another, so the record began only after the pulse had ended. 1.0's
+``measure()`` writes one ``measure`` operation, which plays the pulse and records the response
+together. It also takes any pulse in place of ``duration`` and ``amplitude``, and a
+``time_of_flight``. A stored 0.x program with the ``play`` and the ``record`` still validates and
+keeps its meaning.
+
+0.x described ``time_of_flight`` only as a delay before an acquisition starts. 1.0 says how it
+affects timing. An acquisition's window opens one time of flight after the operation starts and
+lasts its duration. The channel moves on when the duration has passed, and the window stays open
+behind it. Anything that aligns the channel, such as a ``barrier`` or the end of a loop pass, waits
+for the window to close; a ``play`` or ``wait`` on the channel doesn't. A 0.x program that played on
+a channel straight after a ``record`` on it, expecting the record to hold the channel until its
+window closed, needs ``wait(channel, duration="stretch")`` in between: it waits exactly until the
+window closes.
+
 Conditionals
 ------------
 
 ``if_``'s argument is renamed from ``var`` to ``cond``, and on the wire ``{"if": {"var": ...}}``
 becomes ``{"if": {"cond": ...}}``. A call that passes the condition positionally is unchanged.
 ``elif_`` and ``else_`` are new.
+
+Discrimination
+--------------
+
+``discriminate`` no longer accepts ``project="phase"``, which compared the result's angle with a
+threshold in volts. ``"real"``, ``"imag"`` and ``"abs"`` remain. To separate results by their
+angle, turn the boundary between them upright with ``rotation`` and compare the ``"real"`` part.
 
 DC compensation
 ---------------
@@ -183,12 +229,14 @@ store mode ``"trace"``         removed: ``trace`` writes ``"key"`` directly
 ``dc_comp`` ``null`` duration  ``"reset"``
 ``sine`` ``"frequency"``       relative to the carrier: a sideband, not a carrier frequency
 ``set_frequency``              an absolute frequency, not one relative to the oscillator
+``discriminate`` ``"phase"``   removed: ``"real"``, ``"imag"`` or ``"abs"`` after a ``"rotation"``
 =============================  ==========================================================
 
 New in 1.0, nothing to migrate: ``elif``; ``while``, ``break`` and ``continue``; ``switch``;
 strict blocks; unrolled loops, as ``for_(..., unroll=True)`` or the builder's ``unrolled()``;
-``for_(..., order="zigzag")``; ramps on ``step_pulse``; ``time_of_flight`` on ``record``,
-``measure`` and ``trace``; ``real``, ``imag`` and ``conj``; ``discriminate`` over a linear
+``for_(..., order="zigzag")``; ramps on ``step_pulse``; the ``measure`` and ``measure_trace``
+operations; a ``time_of_flight`` on the builder's ``record()`` (the wire form had it already);
+``wait(..., duration="stretch")``; ``real``, ``imag`` and ``conj``; ``discriminate`` over a linear
 combination of records; ``reset_phase``; a ``duration`` on ``set_frequency`` and
 ``shift_frequency``; ``"durations"``; the ``ps`` unit; dimension checks on expressions; the
 pulse-function registry (``eq1_pulse.pulse_functions``).

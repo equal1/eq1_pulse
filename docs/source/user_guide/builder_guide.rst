@@ -764,9 +764,10 @@ and whatever aligns the channel waits for it to close: a ``barrier``, a frame ch
 (entering a loop or a conditional, and the end of each pass, branch or case). The next window on
 the channel opens no earlier than it closes: each window opens at its own operation's start plus
 that operation's time of flight, so with equal times of flight back-to-back windows meet, and a
-difference in the times of flight is exactly the gap. Inside a ``strict`` block, write the wait yourself:
-``wait(channel, duration="stretch")`` waits exactly until the window closes. A window of another length or offset is a ``play()`` on one channel and a
-``record()`` on another, after a ``barrier()`` on both.
+difference in the times of flight is exactly the gap. Inside a ``strict`` block, write the wait
+yourself: ``wait(channel, duration="stretch")`` waits exactly until the window closes. A window of
+another length or offset is a ``play()`` on one channel and a ``record()`` on another, after a
+``barrier()`` on both.
 
 Channels run independently until something aligns them, so a measurement written after a pulse on
 another channel would run during it. Put a ``barrier()`` on both channels before the measurement,
