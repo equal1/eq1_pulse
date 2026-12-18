@@ -30,11 +30,11 @@ jobs:
           echo HOME=$HOME >> $GITHUB_ENV
           echo LC_ALL=C.utf8 >> $GITHUB_ENV
 
+      # equal1/setup-miniconda is v4.1.0 plus one fix: it uses the conda the runner's .env names in $CONDA on
+      # aarch64 too (upstream does so on x64 only), so jobs reuse the runner's Miniconda instead of reinstalling it.
       - name: Setup Conda
-        uses: conda-incubator/setup-miniconda@v4.1.0
+        uses: equal1/setup-miniconda@v4.1.0-equal1.1
         with:
-          # miniconda-version: py314_26.10.0-0
-          installer-url: file:///local/work/phanos/tool_cache/Miniconda3-latest-Linux-aarch64.sh
           activate-environment: ""
           # auto-update-conda: false
           # auto-activate-base: false
