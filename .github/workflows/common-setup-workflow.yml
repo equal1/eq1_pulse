@@ -33,6 +33,7 @@ jobs:
       - name: Setup Conda
         uses: conda-incubator/setup-miniconda@v4.1.0
         with:
+          miniconda-version: py314_26.10.0-0
           activate-environment: ""
           # auto-update-conda: false
           # auto-activate-base: false
