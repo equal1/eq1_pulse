@@ -33,7 +33,8 @@ jobs:
       - name: Setup Conda
         uses: conda-incubator/setup-miniconda@v4.1.0
         with:
-          miniconda-version: py314_26.10.0-0
+          # miniconda-version: py314_26.10.0-0
+          installer-url: file:///local/work/phanos/tool_cache/Miniconda3-latest-Linux-aarch64.sh
           activate-environment: ""
           # auto-update-conda: false
           # auto-activate-base: false
