@@ -136,7 +136,7 @@ class TestProgramValidation:
 
     @pytest.mark.parametrize(
         ("channel", "direction", "needed"),
-        [("q1_drive", "in", "out"), ("q1_readout", "out", "in"), ("q1_readout", "in", "out")],
+        [("q1_drive", "in", "out"), ("q1_readout", "out", "inout"), ("q1_readout", "in", "inout")],
     )
     def test_direction_mismatch_is_refused(self, channel, direction, needed):
         wire = _readout_program().model_dump(mode="json")

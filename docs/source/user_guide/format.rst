@@ -216,7 +216,8 @@ Time
 Operations on one channel run one after another, each starting when the previous one ends;
 operations on different channels run independently until something aligns them: a ``barrier``, a
 frame operation on a shared frame, or a ``reset_phase``, ``dc_comp`` or external block over several
-channels. A ``wait`` on several channels doesn't align them: each starts its wait when it can. Nothing is padded implicitly: an
+channels. A ``measure`` ends at the end of its pulse, but its window stays open for up to its time
+of flight, and whatever aligns its channel waits for the window to close (see `Acquisition`_). A ``wait`` on several channels doesn't align them: each starts its wait when it can. Nothing is padded implicitly: an
 ``if`` whose branch is skipped, a ``switch`` case not taken and a loop left early take only the
 time of the path that runs. Where a target can't skip outright, a compiler may leave a residual on
 the skipped path, a few nanoseconds per skipped instruction, so a longer body leaves more (Qblox's
@@ -273,7 +274,7 @@ the result rules, a strict block is neither a loop nor a branch.
 
 Strict is about gaps, not rounding: durations inside the block are rounded as the program's
 ``"durations"`` says. Rounding keeps every coincidence, though. Two points in time that coincide as
-written (on two channels, or a play and its record on one channel) still coincide after rounding
+written (on two channels, or a measurement's pulse and its window) still coincide after rounding
 and padding, or the consumer refuses, naming them; a point that depends on a run-time value counts
 as kept only when both sides are the same expression. Inside a strict block, a consumer also
 refuses:
@@ -286,7 +287,9 @@ refuses:
 * a branch whose paths differ in length as written. With the paths made equal by explicit
   ``wait`` operations, a consumer runs the branch at that length, leaving no residual;
 * an operation that depends on a result before the target delivers it. A ``wait`` covering the
-  latency, written before the operation, makes it legal.
+  latency, written before the operation, makes it legal;
+* an operation a measurement's open window would delay (see `Acquisition`_). A ``wait`` covering
+  the rest of the window, written before it, makes it legal.
 
 Operations on Channels
 ----------------------
@@ -314,6 +317,16 @@ Operations on Channels
 ``trace``
     ``channel``, ``key``, ``duration`` and optional ``time_of_flight``, ``dtype``, ``unit``,
     ``mode`` and ``fold`` (see `Acquisition`_).
+
+``measure``
+    ``channel``, ``pulse``, ``var``, ``integration`` and optional ``scale_amp`` and
+    ``time_of_flight``: a pulse played and recorded together, the window as long as the pulse (see
+    `Acquisition`_). Needs an ``inout`` channel.
+
+``measure_trace``
+    ``channel``, ``pulse``, ``key`` and optional ``scale_amp``, ``time_of_flight``, ``dtype``,
+    ``unit``, ``mode`` and ``fold``: a pulse played and traced together, timed as a ``measure``.
+    Needs an ``inout`` channel.
 
 ``dc_comp``
     DC compensation (see `DC Compensation`_).
@@ -404,16 +417,16 @@ A frame is a carrier, running at the frame's frequency, and a phase offset over 
     {"reset_phase": {"channels": ["q1_drive", "q1_readout"], "duration": {"ns": 4}}}
 
 **When a frame change applies.** A frame change takes no time in the program. It is held until the
-next ``play`` or ``record`` on a channel of its frame, and applied there; a ``record`` demodulates
-with the frame, so it sees the change. Changes held to the same play apply in the order written: a
-reset first, then a ``set_phase`` or ``shift_phase`` written after it. A ``wait`` leaves a channel
-idle and applies no held change;
-a ``play`` of a zero-amplitude pulse is a play, and applies them. A compiler may apply a
+next ``play``, ``record`` or ``measure`` on a channel of its frame, and applied there; a
+``record`` demodulates with the frame, so it sees the change. Changes held to the same play apply in
+the order written: a reset first, then a ``set_phase`` or ``shift_phase`` written after it. A
+``wait`` leaves a channel idle and applies no held change; a ``play`` of a zero-amplitude pulse is a
+play, and applies them. A compiler may apply a
 ``shift_phase`` sooner, while nothing on the frame is running. ``set_phase`` and ``shift_phase`` may
 be written anywhere. ``set_frequency`` and ``reset_phase`` are refused while a ``play`` or
-``record`` on a channel of the frame is still running. In a run-time branch with no play after it,
-a held ``set_phase`` or ``set_frequency`` is carried in a run-time variable to the next play: that
-is allowed, at that cost, which a compiler may warn about.
+``record`` on a channel of the frame is still running, a measurement's open window included. In a
+run-time branch with no play after it, a held ``set_phase`` or ``set_frequency`` is carried in a
+run-time variable to the next play: that is allowed, at that cost, which a compiler may warn about.
 
 **A frequency change counts from its own point in time.** A compiler that applies it at the next
 play corrects the carrier's phase as if it had been applied where it is written, unless a
@@ -450,6 +463,24 @@ from the start of the operation to the start of the acquisition window; left out
 the time of flight it is configured with. A consumer returns results in their declared units, and
 records for each result a scale factor combining the window length, the hardware's own scaling and
 the unit conversion.
+
+**A measurement plays and records together.** On one channel a ``play`` and a ``record`` run one
+after the other, so a pulse and the acquisition of its response are one operation, ``measure``, on
+an ``inout`` channel; ``measure_trace`` is the same with a ``trace``'s result. The pulse starts with
+the operation, and the window, as long as the pulse, opens ``time_of_flight`` after the pulse
+starts (left out, the channel's configured value). The channel continues at the end of the pulse,
+so measurements on it run back to back with no gap. The window stays open after that, hidden, for
+up to its time of flight, and whatever aligns the channel waits for it to close: a ``barrier``, a
+frame change on its frame (delaying the play the change is held to), a ``reset_phase``,
+``dc_comp`` or external block over it, and the end of a loop pass. So does the next acquisition on
+the channel: a ``record`` or ``trace`` starts, and another measurement's window opens, no earlier
+than it closes. A ``play`` or a ``wait`` on the channel doesn't wait for it. A window of another
+length or offset is a ``play`` on one channel and a ``record`` on another, aligned by a ``barrier``.
+
+.. code-block:: json
+
+    {"measure": {"channel": "q1_readout", "pulse": {"pulse_name": "readout_pulse"}, "var": "iq",
+                 "integration": {"integration_type": "demod"}}}
 
 **Directions.** The frame is the reference: a tone that leads the frame by an angle :math:`\alpha`
 records at :math:`+\alpha`, so raising the frame's phase by :math:`\theta` turns the record by

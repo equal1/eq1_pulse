@@ -47,6 +47,8 @@ from ..models.channel_ops import (
     CompensateDC,
     DemodIntegration,
     FullIntegration,
+    Measure,
+    MeasureTrace,
     Play,
     Record,
     ResetPhase,
@@ -85,7 +87,7 @@ from ..models.pulse_program import (
     infer_channel_directions,
 )
 from ..models.pulse_types import PulseType
-from ..models.reference_types import PulseRef, VariableRef
+from ..models.reference_types import ChannelTarget, PulseRef, VariableRef
 from ..models.sequence import (
     Conditional,
     Iteration,
@@ -190,6 +192,7 @@ __all__ = (
     "indices",
     "len_",
     "measure",
+    "measure_trace",
     "nested_sequence",
     "param_decl",
     "phase",
@@ -2061,75 +2064,166 @@ def assign(
     _add_to_sequence(context, op)
 
 
+def _measurement_pulse(
+    pulse: PulseType | str | PulseRefLike | None,
+    duration: DurationLike | None,
+    amplitude: AmplitudeLike | None,
+    context: str,
+) -> PulseType | PulseRef:
+    """The pulse a measurement plays: *pulse*, or a square pulse of *duration* and *amplitude*."""
+    if pulse is not None:
+        if duration is not None or amplitude is not None:
+            raise TypeError(f"{context}: give a pulse, or a duration and an amplitude for a square pulse, not both")
+        if isinstance(pulse, PulseRef | str) or (isinstance(pulse, dict) and "pulse_name" in pulse):
+            return as_pulse_ref(pulse)
+        return pulse  # type: ignore[return-value]
+    if duration is None or amplitude is None:
+        raise TypeError(f"{context}: give a pulse, or a duration and an amplitude for a square pulse")
+    return square_pulse(duration=duration, amplitude=amplitude)
+
+
+def _measurement_channel(channel: Any, context: str) -> ChannelTarget:
+    if isinstance(channel, tuple):
+        raise TypeError(
+            f"{context} measures on one inout channel. To play on one channel and record on another, "
+            "write a barrier on both, then a play and a record"
+        )
+    return as_channel_ref(channel)
+
+
 def measure(
-    channel: ChannelRefLike | tuple[ChannelRefLike, ChannelRefLike],
+    channel: ChannelRefLike,
+    pulse: PulseType | str | PulseRefLike | None = None,
     *,
     result_var: str | VariableRefLike,
-    duration: DurationLike,
-    amplitude: AmplitudeLike,
     integration: FullIntegration | DemodIntegration,
+    duration: DurationLike | None = None,
+    amplitude: AmplitudeLike | None = None,
+    scale_amp: float | complex | str | SymbolRefLike | ExprLike | None = None,
     time_of_flight: DurationLike | SymbolRefLike | ExprLike | None = None,
 ) -> None:
-    """Perform a measurement (simultaneous play + record).
+    """Measure: play a pulse and record the response on the same channel, together.
 
-    This is a convenience function that creates a square pulse play operation
-    and a record operation that execute simultaneously.
+    The window lasts as long as the pulse and opens *time_of_flight* after the pulse starts. The
+    channel continues at the end of the pulse, so measurements run back to back with no gap, while
+    anything that aligns the channel waits for the window to close
+    (:class:`~eq1_pulse.models.channel_ops.Measure` gives the rules). A :func:`play` and a
+    :func:`record` on one channel run one after the other.
 
-    :param channel: Channel for measurement. Can be a single channel (used for both
-        drive and readout) or a tuple of (drive_channel, readout_channel)
+    :param channel: The channel, which plays and records (``inout``)
+    :param pulse: The pulse to play; or leave it out and give *duration* and *amplitude* for a
+        square pulse
     :param result_var: Variable to store the measurement result
-    :param duration: Measurement duration
-    :param amplitude: Measurement pulse amplitude
     :param integration: Integration configuration (use :func:`full_integration` or :func:`demod_integration`)
+    :param duration: The square pulse's duration, and so the window's
+    :param amplitude: The square pulse's amplitude
+    :param scale_amp: Optional amplitude scaling of the pulse
     :param time_of_flight: Delay from the start of the pulse to the start of the acquisition window,
-        or :obj:`None` to use the target's configured time of flight
+        or :obj:`None` to use the channel's configured time of flight
 
     Examples
 
     .. code-block:: python
 
         from eq1_pulse.builder import (
-            build_sequence, measure, var_decl,
+            build_sequence, measure, pulse_decl, square_pulse, var_decl,
             full_integration, demod_integration
         )
 
         var_decl("result", "complex", unit="mV")
         with build_sequence() as seq:
-            # Single channel with full integration
-            measure("qubit", result_var="result",
+            # A square pulse, with full integration
+            measure("readout", result_var="result",
                     duration="1us", amplitude="50mV",
                     integration=full_integration())
 
-            # Separate drive and readout channels with demodulation
-            measure(("drive", "readout"), result_var="result",
-                    duration="1us", amplitude="50mV",
+            # A declared pulse, with demodulation
+            pulse_decl("readout_pulse", square_pulse(duration="2us", amplitude="30mV"))
+            measure("readout", "readout_pulse", result_var="result",
                     integration=demod_integration(phase="0deg"))
     """
-    # Fail fast if there is no active (sequence) context, matching the other operations.
     context = _current_context("measure()")
     if not _in_sequence(context):
         raise _not_a_sequence_context("measure()")
 
-    # Parse channel parameter
-    if isinstance(channel, tuple):
-        drive_channel, readout_channel = channel
-    else:
-        drive_channel = readout_channel = channel
-
-    # Create measurement pulse
-    meas_pulse = square_pulse(duration=duration, amplitude=amplitude)
-
-    # Add operations sequentially.
-    # Note: In a true measurement, play and record should be simultaneous.
-    # This requires the backend to handle the timing correctly.
-    play(drive_channel, meas_pulse)
-    record(
-        readout_channel,
-        result_var,
-        duration=duration,
+    op = Measure(
+        channel=_measurement_channel(channel, "measure()"),
+        pulse=_measurement_pulse(pulse, duration, amplitude, "measure()"),
+        scale_amp=_validate_or_pass_through(scale_amp, param_name="scale_amp", context="measure()"),  # type: ignore[arg-type]
+        var=_validate_variable_ref(result_var),
         integration=integration,
-        time_of_flight=time_of_flight,
+        time_of_flight=_coerce_or_ref(
+            time_of_flight, coerce=as_duration, param_name="time_of_flight", context="measure()"
+        ),  # type: ignore[arg-type]
     )
+    _add_to_sequence(context, op)
+
+
+def measure_trace(
+    channel: ChannelRefLike,
+    pulse: PulseType | str | PulseRefLike | None = None,
+    *,
+    key: str,
+    duration: DurationLike | None = None,
+    amplitude: AmplitudeLike | None = None,
+    scale_amp: float | complex | str | SymbolRefLike | ExprLike | None = None,
+    time_of_flight: DurationLike | SymbolRefLike | ExprLike | None = None,
+    dtype: TraceDType = "float",
+    unit: TraceUnit = "V",
+    mode: TraceModeLike | None = None,
+    fold: list[str] | tuple[str, ...] = (),
+) -> None:
+    """Play a pulse and capture the raw samples of the response on the same channel, together.
+
+    The timing is :func:`measure`'s; the result is :func:`trace`'s, written straight to *key*, with
+    the sample times measured from the start of the pulse.
+
+    :param channel: The channel, which plays and records (``inout``)
+    :param pulse: The pulse to play; or leave it out and give *duration* and *amplitude* for a
+        square pulse
+    :param key: The result the samples are written to
+    :param duration: The square pulse's duration, and so the window's
+    :param amplitude: The square pulse's amplitude
+    :param scale_amp: Optional amplitude scaling of the pulse
+    :param time_of_flight: Delay from the start of the pulse to the start of the window, or
+        :obj:`None` to use the channel's configured time of flight
+    :param dtype: ``"float"`` (the default) for a channel with one input, ``"complex"`` for one
+        with two (I + jQ)
+    :param unit: The voltage unit of the samples: ``"V"`` (the default) or ``"mV"``
+    :param mode: How the loops in *fold* are folded: ``"last"`` or ``"average"``
+    :param fold: Axis names of enclosing loops to fold; every other enclosing loop is an axis
+
+    Examples
+
+    .. code-block:: python
+
+        from eq1_pulse.builder import *
+
+        # Time-of-flight calibration: the mean raw trace over 500 shots, from the pulse's start
+        with build_program():
+            with repeat(500, var="shot"):
+                measure_trace("readout", key="adc", duration="1us", amplitude="50mV",
+                              time_of_flight="0ns", mode="average", fold=["shot"])
+                wait("readout", duration="1us")
+    """
+    context = _current_context("measure_trace()")
+    if not _in_sequence(context):
+        raise _not_a_sequence_context("measure_trace()")
+
+    op = MeasureTrace(
+        channel=_measurement_channel(channel, "measure_trace()"),
+        pulse=_measurement_pulse(pulse, duration, amplitude, "measure_trace()"),
+        scale_amp=_validate_or_pass_through(scale_amp, param_name="scale_amp", context="measure_trace()"),  # type: ignore[arg-type]
+        key=key,
+        time_of_flight=_coerce_or_ref(
+            time_of_flight, coerce=as_duration, param_name="time_of_flight", context="measure_trace()"
+        ),  # type: ignore[arg-type]
+        dtype=dtype,
+        unit=unit,
+        mode=mode,  # type: ignore[arg-type]
+        fold=list(fold),
+    )
+    _add_to_sequence(context, op)
 
 
 def external_block(

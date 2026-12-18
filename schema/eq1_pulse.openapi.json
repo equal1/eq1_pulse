@@ -818,6 +818,12 @@
             "$ref": "#/components/schemas/Trace"
           },
           {
+            "$ref": "#/components/schemas/Measure"
+          },
+          {
+            "$ref": "#/components/schemas/MeasureTrace"
+          },
+          {
             "$ref": "#/components/schemas/CompensateDC"
           },
           {
@@ -913,6 +919,12 @@
           },
           {
             "$ref": "#/components/schemas/Trace"
+          },
+          {
+            "$ref": "#/components/schemas/Measure"
+          },
+          {
+            "$ref": "#/components/schemas/MeasureTrace"
           },
           {
             "$ref": "#/components/schemas/CompensateDC"
@@ -1838,6 +1850,202 @@
           }
         ],
         "title": "Magnitude"
+      },
+      "Measure": {
+        "additionalProperties": false,
+        "description": "Play a pulse and record the response on the same channel, together.\n\nThe pulse starts with the operation. The acquisition window lasts as long as the pulse and opens\n:attr:`time_of_flight` after the pulse starts. The result is a :class:`Record`'s: the mean of the\nsamples over the window, demodulated for :class:`DemodIntegration`, written to :attr:`var` as a\nvoltage in its declared unit.\n\nThe channel's timeline continues at the end of the pulse, so measurements on it run back to back\nwith no gap. The window stays open after that, hidden, for up to its time of flight, and whatever\naligns the channel waits for it to close: a ``barrier``, a frame change on its frame (delaying\nthe play the change is held to), a ``reset_phase``, ``dc_comp`` or external block over it, and\nthe end of a loop pass. So does the next acquisition on the channel: a ``record`` or ``trace``\nstarts, and another measurement's window opens, no earlier than it closes. A ``play`` or a\n``wait`` on the channel doesn't wait for it. Inside a strict block an operation the window would\ndelay is refused; a ``wait`` covering the rest of the window, written before it, makes it legal.\n\nA :class:`Play` and a :class:`Record` on one channel run one after the other; a window of another\nlength or another offset is a play on one channel and a record on another, aligned by a\n``barrier``.",
+        "properties": {
+          "measure": {
+            "additionalProperties": false,
+            "properties": {
+              "channel": {
+                "$ref": "#/components/schemas/ChannelTarget",
+                "x-eq1-resource": "channel",
+                "x-eq1-stage": "bind"
+              },
+              "integration": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/FullIntegration"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DemodIntegration"
+                  }
+                ],
+                "title": "Integration"
+              },
+              "pulse": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/PulseType"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PulseRef"
+                  }
+                ],
+                "title": "Pulse"
+              },
+              "scale_amp": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ValueRef"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Scale Amp",
+                "x-eq1-dimension": "none",
+                "x-eq1-stage": "run"
+              },
+              "time_of_flight": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Duration"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ValueRef"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Time Of Flight",
+                "x-eq1-dimension": "time",
+                "x-eq1-stage": "run"
+              },
+              "var": {
+                "$ref": "#/components/schemas/VarName"
+              }
+            },
+            "required": [
+              "channel",
+              "pulse",
+              "var",
+              "integration"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "measure"
+        ],
+        "title": "Measure",
+        "type": "object"
+      },
+      "MeasureTrace": {
+        "additionalProperties": false,
+        "description": "Play a pulse and capture the raw samples of the response on the same channel, together.\n\nThe timing is a :class:`Measure`'s: the window lasts as long as the pulse and opens\n:attr:`time_of_flight` after the pulse starts; the channel continues at the end of the pulse,\nand whatever aligns it waits for the window to close. The result is a :class:`Trace`'s, written straight to\n:attr:`key`, with the sample times measured from the start of the pulse. Time-of-flight\ncalibration is the usual use: a trace with a time of flight of 0 shows where the pulse arrives.\n\n:attr:`mode` and :attr:`fold` follow :class:`~.data_ops.Store`'s rules. Every trace of one key,\nfrom a :class:`Trace` or a :class:`MeasureTrace`, is the same operation apart from where it sits\n(see :mod:`~.results`).",
+        "properties": {
+          "measure_trace": {
+            "additionalProperties": false,
+            "properties": {
+              "channel": {
+                "$ref": "#/components/schemas/ChannelTarget",
+                "x-eq1-resource": "channel",
+                "x-eq1-stage": "bind"
+              },
+              "dtype": {
+                "$ref": "#/components/schemas/TraceDType",
+                "default": "float"
+              },
+              "fold": {
+                "items": {
+                  "$ref": "#/components/schemas/IdentifierStr"
+                },
+                "title": "Fold",
+                "type": "array"
+              },
+              "key": {
+                "title": "Key",
+                "type": "string",
+                "x-eq1-resource": "stream"
+              },
+              "mode": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/TraceMode"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "pulse": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/PulseType"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PulseRef"
+                  }
+                ],
+                "title": "Pulse"
+              },
+              "scale_amp": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ValueRef"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Scale Amp",
+                "x-eq1-dimension": "none",
+                "x-eq1-stage": "run"
+              },
+              "time_of_flight": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Duration"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ValueRef"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Time Of Flight",
+                "x-eq1-dimension": "time",
+                "x-eq1-stage": "run"
+              },
+              "unit": {
+                "$ref": "#/components/schemas/TraceUnit",
+                "default": "V"
+              }
+            },
+            "required": [
+              "channel",
+              "pulse",
+              "key"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "measure_trace"
+        ],
+        "title": "MeasureTrace",
+        "type": "object"
       },
       "Megahertz": {
         "additionalProperties": false,

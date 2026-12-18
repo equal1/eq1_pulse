@@ -2,7 +2,9 @@
 
 These models define various operations that can be performed on channels,
 including playing pulses, waiting, setting frequencies and phases,
-and recording data.
+and recording data. A :class:`Measure` or :class:`MeasureTrace` plays a pulse and acquires its
+response on one channel, together; a :class:`Play` and a :class:`Record` on one channel run one after
+the other.
 
 **Frames.** Each channel has a frame: a carrier at the frame's frequency, and a phase offset over
 it. Channels share a frame only where the target's channel map says so; a frame operation acts on
@@ -12,18 +14,19 @@ across them.
 - A program starts with each frame at the frequency the channel map gives it, an offset of 0 and
   its carrier reset. Within a run nothing is reset implicitly -- frames carry over between the
   passes of a shot loop -- and nothing carries over between runs.
-- A frame change takes no time in the program. It is held until the next :class:`Play` or
-  :class:`Record` on a channel of its frame, and applied there; a record demodulates with the frame,
-  so it sees the change. Changes held to the same play apply in the order written. A :class:`Wait`
-  leaves a channel idle and applies no held change; a play of a zero-amplitude pulse is a play, and
-  applies them.
+- A frame change takes no time in the program. It is held until the next :class:`Play`,
+  :class:`Record` or :class:`Measure` on a channel of its frame, and applied there; a record
+  demodulates with the frame, so it sees the change. Changes held to the same play apply in the
+  order written. A :class:`Wait` leaves a channel idle and applies no held change; a play of a
+  zero-amplitude pulse is a play, and applies them.
 - A :class:`ResetPhase` resets the whole frame: from it, the carrier's phase and the offset are both
   0, so a :class:`SetPhase` or :class:`ShiftPhase` after it sets the offset from 0. Without a
   ``duration`` it is held like the other changes, and the carrier starts at the next play or record;
   with one, it is applied where it is written.
 - :class:`SetPhase` and :class:`ShiftPhase` may be written anywhere; :class:`SetFrequency` and
   :class:`ResetPhase` are refused, by a compiler, while a play or record on a channel of the frame
-  is still running.
+  is still running. A measurement's window counts as running until it closes, which may be after
+  its pulse has ended (see :class:`Measure`).
 - Frequencies are absolute: a compiler subtracts the line's local oscillator, read from the channel
   map. A frequency change is continuous: the carrier's phase carries over.
 - A frequency change counts from its own point in time, though it is held: a compiler that applies
@@ -57,10 +60,13 @@ if TYPE_CHECKING:
 __all__ = (
     "Barrier",
     "ChannelOpBase",
+    "ChannelUse",
     "CompensateDC",
     "DemodIntegration",
     "FullIntegration",
     "IntegrationType",
+    "Measure",
+    "MeasureTrace",
     "Play",
     "Record",
     "ResetPhase",
@@ -75,6 +81,10 @@ __all__ = (
     "Wait",
     "WaitForTrigger",
 )
+
+
+type ChannelUse = Literal["out", "in", "inout"]
+"""The direction an operation needs its channel to have: ``inout`` for one that plays and acquires."""
 
 
 class IntegrationType(LeanModel):
@@ -125,7 +135,7 @@ class DemodIntegration(IntegrationType):
 class ChannelOpBase(OpBase):
     """Base class for operations involving a single channel."""
 
-    _channel_use_: ClassVar[Literal["out", "in"] | None] = None
+    _channel_use_: ClassVar[ChannelUse | None] = None
     """The direction this operation needs its channel to have, or :obj:`None` for either.
 
     A :class:`~.pulse_program.PulseProgram` refuses an operation whose channel is declared without it.
@@ -141,7 +151,7 @@ class ChannelOpBase(OpBase):
 class Play(ChannelOpBase):
     """Play a pulse on a channel."""
 
-    _channel_use_: ClassVar[Literal["out", "in"] | None] = "out"
+    _channel_use_: ClassVar[ChannelUse | None] = "out"
 
     op_type: Literal["play"] = "play"
     """The operation type discriminator, always set to "play"."""
@@ -162,7 +172,7 @@ class Play(ChannelOpBase):
 class ChannelsOpBase(OpBase):
     """Base class for operations involving multiple channels."""
 
-    _channel_use_: ClassVar[Literal["out", "in"] | None] = None
+    _channel_use_: ClassVar[ChannelUse | None] = None
     """The direction this operation needs each of its channels to have, or :obj:`None` for either."""
 
     channels: list[ChannelTarget]
@@ -254,7 +264,7 @@ class WaitForTrigger(ChannelOpBase):
         barrier(a, b) ; wait_for_trigger(a) ; wait_for_trigger(b)
     """
 
-    _channel_use_: ClassVar[Literal["out", "in"] | None] = "in"
+    _channel_use_: ClassVar[ChannelUse | None] = "in"
 
     op_type: Literal["wait_for_trigger"] = "wait_for_trigger"
     """The type discriminator, always "wait_for_trigger"."""
@@ -416,7 +426,7 @@ class Record(ChannelOpBase):
     see :class:`Discriminate`.
     """
 
-    _channel_use_: ClassVar[Literal["out", "in"] | None] = "in"
+    _channel_use_: ClassVar[ChannelUse | None] = "in"
 
     op_type: Literal["record"] = "record"
     """The type discriminator, always "record"."""
@@ -483,7 +493,7 @@ class Trace(ChannelOpBase):
     is the same operation, apart from where it sits (see :mod:`~.results`).
     """
 
-    _channel_use_: ClassVar[Literal["out", "in"] | None] = "in"
+    _channel_use_: ClassVar[ChannelUse | None] = "in"
 
     op_type: Literal["trace"] = "trace"
     """The type discriminator, always "trace"."""
@@ -527,6 +537,121 @@ class Trace(ChannelOpBase):
         return self
 
 
+class Measure(ChannelOpBase):
+    """Play a pulse and record the response on the same channel, together.
+
+    The pulse starts with the operation. The acquisition window lasts as long as the pulse and opens
+    :attr:`time_of_flight` after the pulse starts. The result is a :class:`Record`'s: the mean of the
+    samples over the window, demodulated for :class:`DemodIntegration`, written to :attr:`var` as a
+    voltage in its declared unit.
+
+    The channel's timeline continues at the end of the pulse, so measurements on it run back to back
+    with no gap. The window stays open after that, hidden, for up to its time of flight, and whatever
+    aligns the channel waits for it to close: a ``barrier``, a frame change on its frame (delaying
+    the play the change is held to), a ``reset_phase``, ``dc_comp`` or external block over it, and
+    the end of a loop pass. So does the next acquisition on the channel: a ``record`` or ``trace``
+    starts, and another measurement's window opens, no earlier than it closes. A ``play`` or a
+    ``wait`` on the channel doesn't wait for it. Inside a strict block an operation the window would
+    delay is refused; a ``wait`` covering the rest of the window, written before it, makes it legal.
+
+    A :class:`Play` and a :class:`Record` on one channel run one after the other; a window of another
+    length or another offset is a play on one channel and a record on another, aligned by a
+    ``barrier``.
+    """
+
+    _channel_use_: ClassVar[ChannelUse | None] = "inout"
+
+    op_type: Literal["measure"] = "measure"
+    """The type discriminator, always "measure"."""
+    pulse: PulseType | PulseRef
+    """The pulse played; the window lasts as long as it does."""
+    scale_amp: float | complex | ValueRef | None = None
+    """Optional amplitude scaling factor for the pulse."""
+    var: VarName
+    """The variable the result is written to."""
+    integration: FullIntegration | DemodIntegration
+    """The integration method to use."""
+    time_of_flight: Duration | ValueRef | None = None
+    """The delay from the start of the pulse to the opening of the window; :obj:`None` applies the
+    channel's configured time of flight."""
+
+    if TYPE_CHECKING:
+
+        def __init__(  # noqa: D107
+            self,
+            /,
+            channel: ChannelRefLike,
+            *,
+            pulse: PulseType | PulseRefLike,
+            var: VariableRefLike,
+            integration: FullIntegration | DemodIntegration,
+            scale_amp: float | complex | ValueRefLike | None = None,
+            time_of_flight: DurationLike | ValueRefLike | None = None,
+            **data,
+        ): ...
+
+
+class MeasureTrace(ChannelOpBase):
+    """Play a pulse and capture the raw samples of the response on the same channel, together.
+
+    The timing is a :class:`Measure`'s: the window lasts as long as the pulse and opens
+    :attr:`time_of_flight` after the pulse starts; the channel continues at the end of the pulse,
+    and whatever aligns it waits for the window to close. The result is a :class:`Trace`'s, written straight to
+    :attr:`key`, with the sample times measured from the start of the pulse. Time-of-flight
+    calibration is the usual use: a trace with a time of flight of 0 shows where the pulse arrives.
+
+    :attr:`mode` and :attr:`fold` follow :class:`~.data_ops.Store`'s rules. Every trace of one key,
+    from a :class:`Trace` or a :class:`MeasureTrace`, is the same operation apart from where it sits
+    (see :mod:`~.results`).
+    """
+
+    _channel_use_: ClassVar[ChannelUse | None] = "inout"
+
+    op_type: Literal["measure_trace"] = "measure_trace"
+    """The type discriminator, always "measure_trace"."""
+    pulse: PulseType | PulseRef
+    """The pulse played; the window lasts as long as it does."""
+    scale_amp: float | complex | ValueRef | None = None
+    """Optional amplitude scaling factor for the pulse."""
+    key: Annotated[str, resource("stream")]
+    """The result the samples are written to."""
+    time_of_flight: Duration | ValueRef | None = None
+    """The delay from the start of the pulse to the opening of the window; :obj:`None` applies the
+    channel's configured time of flight."""
+    dtype: TraceDType = "float"
+    """``float`` (the default) or ``complex``."""
+    unit: TraceUnit = "V"
+    """The voltage unit of the samples: ``V`` (the default) or ``mV``."""
+    mode: TraceMode | None = None
+    """How the loops in :attr:`fold` are folded: ``last`` or ``average``. Given exactly when
+    :attr:`fold` names a loop."""
+    fold: list[IdentifierStr] = Field(default_factory=list)
+    """The axis names of the enclosing loops to fold, by :attr:`mode`. Every other loop is an axis."""
+
+    if TYPE_CHECKING:
+
+        def __init__(  # noqa: D107
+            self,
+            /,
+            channel: ChannelRefLike,
+            *,
+            pulse: PulseType | PulseRefLike,
+            key: str,
+            scale_amp: float | complex | ValueRefLike | None = None,
+            time_of_flight: DurationLike | ValueRefLike | None = None,
+            dtype: TraceDType = "float",
+            unit: TraceUnit = "V",
+            mode: TraceModeLike | None = None,
+            fold: list[str] | None = None,
+            **data,
+        ): ...
+
+    @model_validator(mode="after")
+    def _validate_fold(self) -> Self:
+        check_fold("measure_trace", self.key, self.mode, self.fold)
+        return self
+
+
 class CompensateDC(ChannelsOpBase):
     """Apply DC offset compensation to one or more channels.
 
@@ -554,7 +679,7 @@ class CompensateDC(ChannelsOpBase):
     The rise and fall times are also included in the total duration of the compensation pulse.
     """
 
-    _channel_use_: ClassVar[Literal["out", "in"] | None] = "out"
+    _channel_use_: ClassVar[ChannelUse | None] = "out"
 
     op_type: Literal["dc_comp"] = "dc_comp"
     """The type discriminator, always "dc_comp"."""
@@ -628,6 +753,8 @@ type ChannelOp = Annotated[
     | ResetPhase
     | Record
     | Trace
+    | Measure
+    | MeasureTrace
     | CompensateDC,
     OperationDiscriminator(),
 ]
@@ -653,4 +780,6 @@ SetPhase.model_rebuild()
 ShiftPhase.model_rebuild()
 Record.model_rebuild()
 Trace.model_rebuild()
+Measure.model_rebuild()
+MeasureTrace.model_rebuild()
 CompensateDC.model_rebuild()

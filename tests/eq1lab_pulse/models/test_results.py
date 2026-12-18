@@ -20,6 +20,7 @@ from eq1_pulse.builder import (
     indices,
     len_,
     measure,
+    measure_trace,
     param_decl,
     play,
     record,
@@ -74,9 +75,9 @@ class TestTheReadoutExample:
         assert (loop["count"], loop["var"]) == (1000, "shot")
         inner = loop["body"][0]["for"]
         assert inner["order"] == "zigzag"
-        assert inner["body"][2]["record"]["time_of_flight"] == {"ns": 200}
-        assert inner["body"][4] == {"store": {"key": "iq_avg", "source": "iq", "mode": "average", "fold": ["shot"]}}
-        assert inner["body"][5] == {"store": {"key": "shots", "source": "s"}}
+        assert inner["body"][1]["measure"]["time_of_flight"] == {"ns": 200}
+        assert inner["body"][3] == {"store": {"key": "iq_avg", "source": "iq", "mode": "average", "fold": ["shot"]}}
+        assert inner["body"][4] == {"store": {"key": "shots", "source": "s"}}
         assert PulseProgram.model_validate(wire) == doc
 
 
@@ -295,6 +296,49 @@ class TestTraces:
                 var_decl("s", "bool")
                 trace("ro", "adc", duration="1us")
                 store("adc", "s")
+
+    def test_a_measure_trace_writes_a_trace(self):
+        with build_program() as doc:
+            with repeat(500, var="shot"):
+                measure_trace(
+                    "ro",
+                    key="adc",
+                    duration="1us",
+                    amplitude="50mV",
+                    time_of_flight="0ns",
+                    mode="average",
+                    fold=["shot"],
+                )
+        assert doc.model_dump(mode="json")["body"][0]["repeat"]["body"] == [
+            {
+                "measure_trace": {
+                    "channel": "ro",
+                    "pulse": {"pulse_type": "square", "duration": {"us": 1}, "amplitude": {"mV": 50}},
+                    "key": "adc",
+                    "time_of_flight": {"ns": 0},
+                    "mode": "average",
+                    "fold": ["shot"],
+                }
+            }
+        ]
+        assert doc.channels["ro"].direction == "inout"
+
+    def test_a_measure_trace_follows_the_trace_rules(self):
+        with _refused("measure_trace 'adc': loop 'attempt' is a while loop"):
+            with build_program():
+                with while_(True, axis="attempt", max_passes=10):
+                    measure_trace("ro", key="adc", duration="1us", amplitude="50mV")
+
+    def test_a_trace_and_a_measure_trace_of_one_key_are_refused(self):
+        with _refused("every trace of one key is the same operation, apart from where it sits"):
+            with build_program():
+                var_decl("s", "bool")
+                with repeat(100, var="shot"):
+                    record("ro2", "s", duration="1us", integration=full_integration())
+                    with if_(var("s")):
+                        trace("ro", "adc", duration="1us", mode="average", fold=["shot"])
+                    with else_():
+                        measure_trace("ro", key="adc", duration="1us", amplitude="50mV", mode="average", fold=["shot"])
 
     def test_a_loop_axis_named_sample_is_refused(self):
         with _refused("trace 'adc': an enclosing loop's axis is named 'sample'"):

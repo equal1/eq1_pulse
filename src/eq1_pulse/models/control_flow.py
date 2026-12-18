@@ -121,7 +121,7 @@ class StrictBase[BodyT](OpBase):
     program's ``"durations"`` setting says (:class:`~.pulse_program.DurationPolicy`), so a strict block
     does not make them exact; ``"exact"`` does, for the whole program. Rounding inside the block
     keeps every coincidence: two points in time that coincide as written -- on two channels, or a
-    play and its record on one -- still coincide after rounding and padding, and where one depends
+    measurement's pulse and its window -- still coincide after rounding and padding, and where one depends
     on a run-time value, the consumer can show that only when both sides are the same expression.
 
     A consumer that cannot keep all this refuses the program, naming the block, the channel and the
@@ -139,7 +139,9 @@ class StrictBase[BodyT](OpBase):
       several channels -- unless they have already reached the same point;
     - an operation whose realisation takes time the program does not give it, such as a
       ``reset_phase`` without a ``duration`` that the target cannot fold into a play. A
-      ``duration`` covering the cost makes it legal.
+      ``duration`` covering the cost makes it legal;
+    - an operation a measurement's open window would delay (:class:`~.channel_ops.Measure`). A
+      ``wait`` covering the rest of the window, written before it, makes it legal.
 
     Any operation may sit inside, a nested strict block included, which adds nothing to the outer
     one. The block is neither a loop nor a branch: results stored inside it keep their axes.

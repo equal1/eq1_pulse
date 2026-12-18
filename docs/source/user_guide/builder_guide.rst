@@ -733,22 +733,34 @@ variable's declared unit. A discrimination threshold is therefore a voltage too.
 is the delay from the start of the operation to the start of the acquisition window; left out, the
 target uses the time of flight it is configured with.
 
-The ``measure()`` function plays a square pulse and records at the same time:
+On one channel, a ``play()`` and a ``record()`` run one after the other, so the record starts when
+the pulse ends. ``measure()`` plays a pulse and records its response together, as one operation:
 
 .. code-block:: python
 
     measure(
         channel,
+        pulse=None,
         *,
         result_var,
-        duration,
-        amplitude,
         integration,
+        duration=None,
+        amplitude=None,
+        scale_amp=None,
         time_of_flight=None
     )
 
-``channel`` is one channel, used for both, or a ``(drive, readout)`` pair. The ``integration``
-parameter must be created using ``full_integration()`` or ``demod_integration()``.
+``channel`` plays and records, so it is ``inout``. Give a ``pulse`` (a pulse or a declared pulse's
+name), or a ``duration`` and an ``amplitude`` for a square pulse. The window lasts as long as the
+pulse and opens ``time_of_flight`` after the pulse starts. The ``integration`` parameter must be
+created using ``full_integration()`` or ``demod_integration()``.
+
+The channel continues at the end of the pulse, so measurements on it run back to back with no gap.
+The window stays open after that, hidden, for up to its time of flight, and whatever aligns the
+channel waits for it to close: a ``barrier``, a frame change, a ``reset_phase``, ``compensate_dc``
+or external block over it, and the end of a loop pass. So does the next ``record`` or ``trace`` on
+it. A window of another length or offset is a ``play()`` on one channel and a ``record()`` on
+another, after a ``barrier()`` on both.
 
 Example:
 
@@ -865,6 +877,10 @@ flight and any offset at which the target opens its window.
 * ``time_of_flight`` is the delay from the start of the trace to the opening of its window;
   :obj:`None` applies the channel's configured value.
 
+``measure_trace()`` is ``measure()`` with a trace's result: it plays a pulse and traces its
+response together, the samples timed from the start of the pulse. It takes ``key``, ``dtype``,
+``unit``, ``mode`` and ``fold`` in place of ``result_var`` and ``integration``.
+
 The main use is calibrating the time of flight: the delay between playing a readout pulse and its
 signal arriving at the input. Trace with no time of flight, average over shots, and read the delay
 to the signal's edge off the mean trace:
@@ -873,13 +889,13 @@ to the signal's edge off the mean trace:
 
     with build_program():
         with repeat(500, var="shot"):
-            reset_phase("readout_drive", "readout")
-            play("readout_drive", square_pulse(duration="1us", amplitude="50mV"))
-            trace("readout", "adc", duration="1us", time_of_flight="0ns", mode="average", fold=["shot"])
-            wait("readout_drive", duration="1us")  # let the resonator empty
+            reset_phase("readout")
+            measure_trace("readout", key="adc", duration="1us", amplitude="50mV",
+                          time_of_flight="0ns", mode="average", fold=["shot"])
+            wait("readout", duration="1us")  # let the resonator empty
 
 Averaging raw samples needs the readout carrier at the same phase on every shot, or the shots cancel
-out: ``reset_phase`` at the top of the shot resets the frames of both channels together.
+out: ``reset_phase`` at the top of the shot restarts the readout carrier.
 
 ``mode="last"`` keeps one shot instead, to see the noise. A target with one scope memory can keep
 only one trace key, and folds every loop around it.
@@ -2022,7 +2038,7 @@ The JSON structure shows:
 4. **The loop body**:
 
    - **Play operation**: the variable-amplitude square pulse on the qubit channel
-   - **Measurement**: ``measure`` writes a readout pulse and a record on the readout channel
+   - **Measurement**: ``measure`` plays the readout pulse and records its response on the readout channel
    - **Discrimination**: a threshold comparison classifying the qubit's state
    - **Data storage**: the state averaged over the folded ``shot`` loop
    - **Wait operation**: the qubit relaxing between measurements

@@ -69,7 +69,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Final, Literal
 from pydantic import BaseModel, Field, RootModel, model_validator
 
 from .base_models import LeanModel, NoExtrasModel
-from .channel_ops import ChannelOpBase, ChannelsOpBase
+from .channel_ops import ChannelOpBase, ChannelsOpBase, ChannelUse
 from .identifier_str import IdentifierStr
 from .program_checks import check_control_flow, check_dimensions, check_types
 from .reference_types import ChannelRef
@@ -105,7 +105,7 @@ class ChannelDirection(StrEnum):
     In = "in"
     InOut = "inout"
 
-    def allows(self, use: Literal["out", "in"]) -> bool:
+    def allows(self, use: ChannelUse) -> bool:
         """Whether a channel declared with this direction allows an operation needing *use*."""
         return self is ChannelDirection.InOut or self.value == use
 
@@ -123,7 +123,7 @@ class ChannelDecl(LeanModel):
     """The direction the program needs: ``out``, ``in`` or ``inout``."""
 
 
-def channel_uses(node: Any) -> Iterator[tuple[str, Literal["out", "in"] | None]]:
+def channel_uses(node: Any) -> Iterator[tuple[str, ChannelUse | None]]:
     """Yield every literal channel name *node* reaches, with the direction its operation needs.
 
     Channels given as external references are not yielded: their names are known only once they
@@ -133,7 +133,7 @@ def channel_uses(node: Any) -> Iterator[tuple[str, Literal["out", "in"] | None]]
     :return: An iterator of ``(channel name, needed direction or None)``.
     """
 
-    def walk(value: Any, use: Literal["out", "in"] | None) -> Iterator[tuple[str, Literal["out", "in"] | None]]:
+    def walk(value: Any, use: ChannelUse | None) -> Iterator[tuple[str, ChannelUse | None]]:
         if isinstance(value, ChannelRef):
             yield value.root, use
         elif isinstance(value, RootModel):
@@ -156,8 +156,8 @@ def channel_uses(node: Any) -> Iterator[tuple[str, Literal["out", "in"] | None]]
 def infer_channel_directions(body: Any) -> dict[str, ChannelDirection]:
     """Infer the direction each channel *body* uses needs.
 
-    A channel only played on is ``out``, one only recorded from is ``in``, one used both ways is
-    ``inout``. A channel no operation needs a direction of -- only waited on, or only changing its
+    A channel only played on is ``out``, one only recorded from is ``in``, one used both ways, or
+    measured on, is ``inout``. A channel no operation needs a direction of -- only waited on, or only changing its
     frame -- is ``out``.
 
     :param body: The program, or any part of one.
@@ -166,7 +166,9 @@ def infer_channel_directions(body: Any) -> dict[str, ChannelDirection]:
     uses: dict[str, set[str]] = {}
     for name, use in channel_uses(body):
         found = uses.setdefault(name, set())
-        if use is not None:
+        if use == "inout":
+            found.update(("out", "in"))
+        elif use is not None:
             found.add(use)
     return {
         name: ChannelDirection.InOut

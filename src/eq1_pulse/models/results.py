@@ -1,9 +1,9 @@
 """The result rules a whole program has to satisfy, checked by :class:`~.pulse_program.PulseProgram`.
 
-A :class:`~.data_ops.Store` and a :class:`~.channel_ops.Trace` each check what they can see by
-themselves, such as a ``mode`` given exactly when ``fold`` names a loop. What involves the program
-around them is checked here, by walking the body once. Both write a result, and the rules below
-say "store" for either:
+A :class:`~.data_ops.Store` and a :class:`~.channel_ops.Trace` or :class:`~.channel_ops.MeasureTrace`
+each check what they can see by themselves, such as a ``mode`` given exactly when ``fold`` names a
+loop. What involves the program around them is checked here, by walking the body once. Each writes
+a result, and the rules below say "store" for any of them and "trace" for either trace:
 
 - **Every loop is an axis.** Each loop enclosing a store -- a ``repeat``, a ``for``, a ``while``,
   an ``unrolled`` -- is an axis of its result unless the store lists it in ``fold``. Axis names along a
@@ -50,7 +50,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import BaseModel, RootModel
 from pydantic_core import to_json
 
-from .channel_ops import Trace
+from .channel_ops import MeasureTrace, Trace
 from .data_ops import ParameterDecl, Store, VariableDecl
 from .expressions import SweepExpr
 from .program_checks import leaves_early
@@ -85,7 +85,7 @@ class _Loop:
 class _Site:
     """A store or a trace, with the loops and branches around it."""
 
-    op: Store | Trace
+    op: Store | Trace | MeasureTrace
     loops: tuple[_Loop, ...]
     branches: tuple[tuple[int, int, int], ...]
     """``(node, branch index, loop depth)`` for every conditional body (0 the ``if``, 1 the ``else``;
@@ -183,7 +183,7 @@ def _walk_items(
             program.sweeps.extend(spec.name for spec in item.sweeps)
         elif isinstance(item, Store):
             program.sites.append(_Site(item, loops, branches, program.variables.get(item.source.var)))
-        elif isinstance(item, Trace):
+        elif isinstance(item, Trace | MeasureTrace):
             program.sites.append(_Site(item, loops, branches))
         elif isinstance(item, Repetition):
             own = _names(item.var)
@@ -327,7 +327,7 @@ def _check_sites(program: _Program, unrolled_bodies: dict[int, int], conditional
                     )
             loop_axes = tuple(loop.axis for loop in axes)
             loop_extents = tuple(loop.extent for loop in axes)
-            if isinstance(site.op, Trace):
+            if isinstance(site.op, Trace | MeasureTrace):
                 if SAMPLE_AXIS in loop_axes:
                     raise ValueError(
                         f"{_name(site)}: an enclosing loop's axis is named {SAMPLE_AXIS!r}, the name of the "
