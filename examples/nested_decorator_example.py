@@ -9,11 +9,12 @@ schedule API.
 """
 
 from eq1_pulse.builder import (
+    barrier,
     build_sequence,
     full_integration,
+    measure,
     nested_sequence,
     play,
-    record,
     shift_phase,
     square_pulse,
     var_decl,
@@ -40,10 +41,9 @@ def x_gate(qubit: str):
 
 
 @nested_sequence
-def readout_sequence(drive_ch: str, readout_ch: str, result_var: str):
-    """Perform readout measurement."""
-    play(drive_ch, square_pulse(duration="1us", amplitude="50mV"))
-    record(readout_ch, var=result_var, duration="1us", integration=full_integration())
+def readout_sequence(readout_ch: str, result_var: str):
+    """Perform readout measurement: the readout pulse and its record, together."""
+    measure(readout_ch, result_var=result_var, duration="1us", amplitude="50mV", integration=full_integration())
 
 
 def example_nested_sequence():
@@ -58,8 +58,9 @@ def example_nested_sequence():
         x_gate("qubit0")
         hadamard_gate("qubit0")
 
-        # Measurement block
-        readout_sequence("drive0", "readout0", "readout")
+        # Measurement block, after the gates: channels run independently until aligned
+        barrier("qubit0", "readout0")
+        readout_sequence("readout0", "readout")
 
     print(f"Sequence has {len(seq.items)} items")
     print("Structure:")
@@ -67,7 +68,8 @@ def example_nested_sequence():
     print("  2. Hadamard gate (sub-sequence)")
     print("  3. X gate (sub-sequence)")
     print("  4. Hadamard gate (sub-sequence)")
-    print("  5. Readout sequence (sub-sequence)")
+    print("  5. Barrier: the readout waits for the gates")
+    print("  6. Readout sequence (sub-sequence)")
 
     return seq
 
@@ -97,8 +99,9 @@ def example_advanced_composition():
         # Multiple measurements
         var_decl("result0", "complex", unit="mV")
         var_decl("result1", "complex", unit="mV")
-        readout_sequence("drive0", "readout0", "result0")
-        readout_sequence("drive1", "readout1", "result1")
+        barrier("qubit0", "qubit1", "readout0", "readout1")
+        readout_sequence("readout0", "result0")
+        readout_sequence("readout1", "result1")
 
     print(f"Sequence has {len(seq.items)} items")
     print("Demonstrates:")

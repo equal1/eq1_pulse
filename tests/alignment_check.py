@@ -83,8 +83,10 @@ class _Walk:
                 if other != here and here not in since:
                     self.problems.add(f"play on {here!r} after a measurement on {other!r}, with no barrier between")
             played[here] = frozenset({here})
-        elif isinstance(item, Barrier | CompensateDC | ExternalBlock):
-            self.align((played, acquired), _names(item))
+        elif isinstance(item, Barrier | ExternalBlock) or (isinstance(item, CompensateDC) and item.duration != "reset"):
+            self.align((played, acquired), _names(item))  # a dc_comp "reset" plays nothing and aligns nothing
+        elif isinstance(item, OpSequence):  # a sub_sequence() or @nested_sequence block, inline
+            played, acquired = self.sequence(item, played, acquired)
         elif isinstance(item, ResetPhase):
             self.align((played, acquired), _names(item) or self.program_channels)
         elif isinstance(item, Strict):

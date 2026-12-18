@@ -2019,17 +2019,12 @@ The program's JSON document, with short objects kept on one line:
                         }
                       }
                     },
+                    {"barrier": {"channels": ["qubit", "readout"]}},
                     {
-                      "play": {
+                      "measure": {
                         "channel": "readout",
-                        "pulse": {"pulse_type": "square", "duration": {"us": 1}, "amplitude": {"mV": 30}}
-                      }
-                    },
-                    {
-                      "record": {
-                        "channel": "readout",
+                        "pulse": {"pulse_type": "square", "duration": {"us": 1}, "amplitude": {"mV": 30}},
                         "var": "raw",
-                        "duration": {"us": 1},
                         "integration": {"integration_type": "demod"}
                       }
                     },
@@ -2037,6 +2032,7 @@ The program's JSON document, with short objects kept on one line:
                     {
                       "store": {"key": "population", "source": "state", "mode": "average", "fold": ["shot"]}
                     },
+                    {"barrier": {"channels": ["qubit", "readout"]}},
                     {"wait": {"channels": ["qubit"], "duration": {"us": 10}}}
                   ]
                 }
@@ -2050,17 +2046,18 @@ The program's JSON document, with short objects kept on one line:
 The JSON structure shows:
 
 1. **The root object**: the format version, and the channels the program uses with the direction
-   each needs (``readout`` is played on and recorded from, so it is ``inout``)
+   each needs (``readout`` is measured on, which plays and records, so it is ``inout``)
 2. **Variable declarations**: the amplitude, the raw measurement and the discriminated state
 3. **The shot loop**, ``repeat`` with its counter ``shot``, around **the amplitude loop**, ``for``
    over 50 values from 0 to 100 mV
 4. **The loop body**:
 
    - **Play operation**: the variable-amplitude square pulse on the qubit channel
+   - **Barrier**: the readout waits for the pulse; the channels run independently until aligned
    - **Measurement**: ``measure`` plays the readout pulse and records its response on the readout channel
    - **Discrimination**: a threshold comparison classifying the qubit's state
    - **Data storage**: the state averaged over the folded ``shot`` loop
-   - **Wait operation**: the qubit relaxing between measurements
+   - **Barrier and wait**: the qubit relaxing from the end of the measurement
 
 This JSON can be passed to a compiler for control hardware, or used for simulation and analysis.
 
@@ -2114,10 +2111,10 @@ Use ``@nested_sequence`` to create reusable operation blocks in sequence context
         play(qubit, square_pulse(duration="20ns", amplitude="150mV"))
 
     @nested_sequence
-    def readout_sequence(drive_ch: str, readout_ch: str, result_var: str):
-        """Perform readout measurement."""
-        play(drive_ch, square_pulse(duration="1us", amplitude="50mV"))
-        record(readout_ch, result_var, duration="1us", integration=full_integration())
+    def readout_sequence(readout_ch: str, result_var: str):
+        """Perform readout measurement: the readout pulse and its record, together."""
+        measure(readout_ch, result_var=result_var, duration="1us", amplitude="50mV",
+                integration=full_integration())
 
     # Use the building blocks in a sequence
     with build_sequence() as seq:
@@ -2127,7 +2124,8 @@ Use ``@nested_sequence`` to create reusable operation blocks in sequence context
         x_gate("qubit0")
         hadamard_gate("qubit0")
 
-        readout_sequence("drive0", "readout0", "readout")
+        barrier("qubit0", "readout0")  # the readout waits for the gates
+        readout_sequence("readout0", "readout")
 
 **Key Points:**
 
@@ -2169,8 +2167,9 @@ You can compose building blocks together:
         # Multiple readouts
         var_decl("result0", "complex", unit="mV")
         var_decl("result1", "complex", unit="mV")
-        readout_sequence("drive0", "readout0", "result0")
-        readout_sequence("drive1", "readout1", "result1")
+        barrier("qubit0", "qubit1", "readout0", "readout1")
+        readout_sequence("readout0", "result0")
+        readout_sequence("readout1", "result1")
 
 .. note::
 
@@ -2215,7 +2214,6 @@ Best Practices
 
        @nested_sequence
        def readout_sequence(
-           drive_ch: str,
            readout_ch: str,
            result_var: str
        ) -> None:

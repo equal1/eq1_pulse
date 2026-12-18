@@ -341,7 +341,7 @@ Operations on Channels
     An opaque block reserving channels (see `External Blocks`_).
 
 The frame operations are described under `Frames`_. A measurement, the builder's ``measure()``, is
-written as a ``play`` and a ``record``.
+one ``measure`` operation: the pulse and its acquisition together (see `Acquisition`_).
 
 Pulses
 ------

@@ -264,16 +264,10 @@ JSON Output
           }
         },
         {
-          "play": {
+          "measure": {
             "channel": "qubit",
-            "pulse": {"pulse_type": "square", "duration": {"us": 1}, "amplitude": {"mV": 30}}
-          }
-        },
-        {
-          "record": {
-            "channel": "qubit",
+            "pulse": {"pulse_type": "square", "duration": {"us": 1}, "amplitude": {"mV": 30}},
             "var": "result",
-            "duration": {"us": 1},
             "integration": {"integration_type": "demod"}
           }
         }
