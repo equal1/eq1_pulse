@@ -1001,8 +1001,9 @@ program can be resubmitted as those values change without rebuilding the IR:
 * An **external constant** (:func:`~eq1_pulse.builder.extern_decl`) is looked up by name in a
   calibration store when the program is submitted -- a qubit's drive frequency, a readout
   threshold. It is declared with ``extern_decl()`` and referenced with :func:`~eq1_pulse.builder.ext`,
-  never with ``var()``. Names follow ``identifier[index].attribute``, e.g. ``"q0.f01"``,
-  ``"q0[1].amp"``, ``"readout.threshold"`` -- only the leading identifier is mandatory.
+  never with ``var()``. A name is a dotted path, e.g. ``"q0.f01"``, ``"q0[1].amp"``,
+  ``"readout.threshold"`` or ``"qubits.0.f01"`` -- only the leading identifier is mandatory. A later
+  segment may be a plain number. The exact meaning of the string is implementation-defined.
 
 Both declarations accept an optional ``unit``, an optional ``default`` (used if no value is
 supplied or resolved at submission time), and optional ``min=``/``max=``/``allowed=`` limits.

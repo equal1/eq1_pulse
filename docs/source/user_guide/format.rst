@@ -159,10 +159,24 @@ angle       ``rad``, ``deg``, ``turns``, ``half_turns``
 * ``param_decl``: a parameter, supplied by the caller for each run, with an optional ``default``
   and ``limits``.
 * ``extern_decl``: an external constant, read from the target's calibration at the bind step, under
-  a dotted name such as ``q1.f01``.
+  a dotted name such as ``q1.f01`` (the grammar is below).
 * ``sweep_decl``: a sweep, a list the caller supplies; ``sweep_group`` groups sweeps that advance
   together.
 * ``pulse_decl``: a named pulse, played by reference as ``{"pulse_name": "x90"}``.
+
+An external constant's name is a path:
+
+.. code-block:: text
+
+    external_symbol ::= first ( "." segment )*
+    first           ::= identifier ( "[" integer "]" )?
+    segment         ::= ( identifier | integer ) ( "[" integer "]" )?
+
+``integer`` is ASCII digits. A name is kept exactly as written: ``qubits.0`` and ``qubits[0]`` are
+different strings, and so are ``qubits.0`` and ``qubits.00``. The exact meaning of the string is
+implementation-defined.
+:func:`~eq1_pulse.utilities.external_symbol.split_external_symbol` is a reference implementation,
+provided as an example.
 
 A declaration holds from where it is written to the end of the sequence it is in, including the
 nested sequences, branches and loop bodies inside it. One written in a nested body ends with that

@@ -104,8 +104,39 @@ def test_channel_ref_schema_is_a_string_in_both_modes():
     assert schema == ChannelRef.model_json_schema(mode="serialization")
 
 
-EXTERNAL_SYMBOLS_ACCEPTED = ["q0", "q0[1]", "q0.f01", "q0[1].amp", "chip.q0[3].readout.threshold"]
-EXTERNAL_SYMBOLS_REJECTED = ["1q", "q0[]", "q0.", "q0[a]", 'q0["aux"]', "q0[-1]", "", "q0..f01"]
+EXTERNAL_SYMBOLS_ACCEPTED = [
+    "q0",
+    "q0[1]",
+    "q0.f01",
+    "q0[1].amp",
+    "chip.q0[3].readout.threshold",
+    "qubits.0",
+    "qubits.0.f01",
+    "qubits.00.f01",
+    "qubits.0.levels[1]",
+    "qubits.0[1].f01",
+]
+EXTERNAL_SYMBOLS_REJECTED = [
+    "1q",
+    "q0[]",
+    "q0.",
+    "q0[a]",
+    'q0["aux"]',
+    "q0[-1]",
+    "",
+    "q0..f01",
+    "0.f01",
+    "0",
+    "0[1]",
+    "q0.1q",
+    "q0.-1",
+    "q0.1e3",
+    "q0.\u0661",
+    "q0[0][1]",
+    "q0\n",
+    "q0[1]\n",
+    "q0.0\n",
+]
 
 
 @pytest.mark.parametrize("symbol", EXTERNAL_SYMBOLS_ACCEPTED)
