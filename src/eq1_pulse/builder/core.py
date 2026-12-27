@@ -87,7 +87,7 @@ from ..models.pulse_program import (
     infer_channel_directions,
 )
 from ..models.pulse_types import PulseType
-from ..models.reference_types import ChannelTarget, PulseRef, VariableRef
+from ..models.reference_types import ChannelTarget, ExternalRef, PulseRef, VariableRef
 from ..models.sequence import (
     Conditional,
     Iteration,
@@ -1092,7 +1092,7 @@ def var_decl(
     shape: tuple[int, ...] | None = None,
     unit: str | None = None,
     axes: tuple[str, ...] | None = None,
-) -> None:
+) -> VariableRef:
     """Declare a variable for use in the current context.
 
     Variables should be declared before they are used in iterations or conditionals.
@@ -1105,6 +1105,8 @@ def var_decl(
     :param unit: Optional unit string (e.g., "mV", "ns", "GHz") for the variable
     :param axes: Names for the variable's own axes, one per entry of *shape*. A stored array
         variable's axes follow the loop axes of its result, so storing one needs them
+
+    :return: A reference to the variable, as ``var(name)`` gives it
 
     Examples
 
@@ -1131,6 +1133,7 @@ def var_decl(
     if not _in_sequence(context):
         raise _not_a_sequence_context("var_decl()")
     _add_to_sequence(context, var_decl_obj)
+    return VariableRef(name)
 
 
 def _build_limits(
@@ -1165,7 +1168,7 @@ def param_decl(
     min: SymbolValueLike | None = None,
     max: SymbolValueLike | None = None,
     allowed: list[SymbolValueLike] | None = None,
-) -> None:
+) -> VariableRef:
     """Declare a parameter for use in the current context.
 
     A parameter is a variable whose value is supplied by the caller when the program is
@@ -1185,6 +1188,8 @@ def param_decl(
     :param min: Smallest allowed value, or :obj:`None` if unbounded below
     :param max: Largest allowed value, or :obj:`None` if unbounded above
     :param allowed: Set of allowed values, or :obj:`None` if not restricted to a fixed set
+
+    :return: A reference to the parameter, as ``var(name)`` gives it
 
     Examples
 
@@ -1218,6 +1223,7 @@ def param_decl(
     if not _in_sequence(context):
         raise _not_a_sequence_context("param_decl()")
     _add_to_sequence(context, param_decl_obj)
+    return VariableRef(name)
 
 
 def extern_decl(
@@ -1230,7 +1236,7 @@ def extern_decl(
     min: SymbolValueLike | None = None,
     max: SymbolValueLike | None = None,
     allowed: list[SymbolValueLike] | None = None,
-) -> None:
+) -> ExternalRef:
     """Declare an external constant for use in the current context.
 
     An external constant is a symbol resolved outside the program: its value is looked up per
@@ -1249,6 +1255,8 @@ def extern_decl(
     :param min: Smallest allowed value, or :obj:`None` if unbounded below
     :param max: Largest allowed value, or :obj:`None` if unbounded above
     :param allowed: Set of allowed values, or :obj:`None` if not restricted to a fixed set
+
+    :return: A reference to the external constant, as ``ext(name)`` gives it
 
     Examples
 
@@ -1277,12 +1285,13 @@ def extern_decl(
     if not _in_sequence(context):
         raise _not_a_sequence_context("extern_decl()")
     _add_to_sequence(context, extern_decl_obj)
+    return ExternalRef(name)
 
 
 def pulse_decl(
     name: str,
     pulse: PulseType,
-) -> None:
+) -> PulseRef:
     """Declare a pulse for use in the current context.
 
     Pulses can be declared and given a name, then referenced later using
@@ -1291,6 +1300,8 @@ def pulse_decl(
 
     :param name: Name of the pulse (must be a valid identifier)
     :param pulse: The pulse definition (e.g., from :func:`square_pulse`, :func:`sine_pulse`)
+
+    :return: A reference to the pulse, as ``pulse_ref(name)`` gives it
 
     Examples
 
@@ -1314,6 +1325,7 @@ def pulse_decl(
     if not _in_sequence(context):
         raise _not_a_sequence_context("pulse_decl()")
     _add_to_sequence(context, pulse_decl_obj)
+    return PulseRef(name)
 
 
 # ============================================================================

@@ -1,8 +1,9 @@
 """Operator-overloading wrapper that builds :data:`~eq1_pulse.models.expressions.Expression` trees.
 
-:func:`expr` is the sole entry point. Nothing outside this module reads the string/dict/zero
-authoring grammars again -- the raw-value branch of :class:`Expr`'s constructor delegates to
-:func:`~eq1_pulse.builder._coerce.as_symbol_value`, the one place those grammars live since #10.
+:func:`expr` wraps a value, and :class:`~.reference_types.VariableRef` and
+:class:`~.reference_types.ExternalRef` take the same operators without it. Nothing outside this module
+reads the string/dict/zero authoring grammars again -- the raw-value branch of :class:`Expr`'s constructor
+delegates to :func:`~eq1_pulse.builder._coerce.as_symbol_value`, the one place those grammars live since #10.
 """
 
 from __future__ import annotations
@@ -64,7 +65,8 @@ class Expr:
     comparison and pydantic relies on it, so overloading it here would make the same operator mean
     two different things depending on what it is applied to. Use :meth:`eq` / :meth:`ne` instead.
     ``and``, ``or`` and ``not`` cannot be overloaded in Python at all -- they coerce their operands
-    to :class:`bool` -- so :meth:`and_`, :meth:`or_` and :meth:`not_` stand in for them. Because
+    to :class:`bool` -- so :meth:`and_`, :meth:`or_` and :meth:`not_` stand in for them, and an
+    :class:`Expr` has no truth value: :meth:`__bool__` raises. Because
     ``__eq__`` is not overloaded, instances are compared and hashed by identity; :attr:`__hash__` is
     set to :obj:`None` regardless, since a wrapper with working ``<`` but object-identity ``==``
     would otherwise be silently hashable in a way that looks meaningful but is not.
@@ -121,6 +123,19 @@ class Expr:
             )
         positions = index if isinstance(index, tuple) else (index,)
         return Expr(IndexExpr(index_op="[]", operand=node, indices=[expr(p).unwrap() for p in positions]))
+
+    def __bool__(self) -> Never:
+        """Refuse a truth value, which ``and``, ``or``, ``not`` and a chained comparison ask for.
+
+        ``a > 0 and b > 0`` would otherwise be ``b > 0``, and ``0 < a < 1`` would be ``a < 1``.
+
+        :return: Never returns.
+        :raises TypeError: Always.
+        """
+        raise TypeError(
+            "an expression has no truth value while the program is built: use .and_(), .or_() and .not_() "
+            "instead of and, or and not, and write a < b < c as two comparisons joined with .and_()"
+        )
 
     def __iter__(self) -> Never:
         """Refuse iteration, which :meth:`__getitem__` would otherwise make silently infinite.
@@ -209,6 +224,38 @@ class Expr:
         :return: An :class:`Expr` wrapping the comparison.
         """
         return Expr(CompareExpr(compare_op="!=", lhs=self.unwrap(), rhs=expr(other).unwrap()))
+
+    def lt(self, other: _ExprOperand) -> Expr:
+        """Build the same comparison as ``self < other``.
+
+        :param other: The value to compare against.
+        :return: An :class:`Expr` wrapping the comparison.
+        """
+        return self < other
+
+    def le(self, other: _ExprOperand) -> Expr:
+        """Build the same comparison as ``self <= other``.
+
+        :param other: The value to compare against.
+        :return: An :class:`Expr` wrapping the comparison.
+        """
+        return self <= other
+
+    def gt(self, other: _ExprOperand) -> Expr:
+        """Build the same comparison as ``self > other``.
+
+        :param other: The value to compare against.
+        :return: An :class:`Expr` wrapping the comparison.
+        """
+        return self > other
+
+    def ge(self, other: _ExprOperand) -> Expr:
+        """Build the same comparison as ``self >= other``.
+
+        :param other: The value to compare against.
+        :return: An :class:`Expr` wrapping the comparison.
+        """
+        return self >= other
 
     def and_(self, other: _ExprOperand) -> Expr:
         """Build a :class:`~.expressions.LogicalExpr` ANDing this expression with *other*.

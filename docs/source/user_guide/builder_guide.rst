@@ -1042,32 +1042,32 @@ builder. They are particularly useful for:
 * Scaling amplitude or duration based on a parameter
 * Encoding conditional logic in predicates
 
-**Why ``expr()`` is required**
+**Where the operators come from**
 
-The builder reads authoring forms like ``"10us"`` and ``"80mV"`` in function parameters and
-resolves them to canonical unit objects before constructing models. Expressions work differently:
-operators like ``+``, ``*``, and ``<`` are not available on plain values or references because
-they would be evaluated immediately by Python.
-
-Use ``expr()`` to wrap values into an ``Expr`` wrapper, which overloads operators to build an
-expression tree:
+The operators are on the references to values, ``var()`` and ``ext()``, and on a ``sweep()``. A
+declaration returns the same reference, so it can be kept and used as it is:
 
 .. code-block:: python
 
     from eq1_pulse.builder import *
     from eq1_pulse.models import Amplitude
 
-    var_decl("scale", "float", unit="mV")
-    param_decl("detuning", "float", unit="MHz")
-    extern_decl("q0.f01", "float", unit="GHz")
+    with build_sequence():
+        scale = var_decl("scale", "float", unit="mV")
+        detuning = param_decl("detuning", "float", unit="MHz")
+        f01 = extern_decl("q0.f01", "float", unit="GHz")
 
-    # Use expr() to build expressions
-    scaled_amplitude = expr(var("scale")) * Amplitude("80mV")
-    detuned_frequency = expr(ext("q0.f01")) + expr(var("detuning"))
+        # Use expressions in operations
+        play("drive", square_pulse(duration="25ns", amplitude=scale * Amplitude("80mV")))
+        set_frequency("drive", f01 + detuning)
 
-    # Use expressions in operations
-    play("drive", square_pulse(duration="25ns", amplitude=scaled_amplitude))
-    set_frequency("drive", detuned_frequency)
+``var_decl()`` and ``param_decl()`` return what ``var()`` does, ``extern_decl()`` what ``ext()``
+does, ``sweep_decl()`` what ``sweep()`` does, and ``pulse_decl()`` what ``pulse_ref()`` does.
+
+``expr()`` wraps a value into an ``Expr``, which builds the expression tree. It is needed where
+there is no reference yet, such as a literal on its own: ``expr("100MHz")``. A plain value is
+otherwise read in authoring forms like ``"10us"`` and ``"80mV"``, and an operator on it would be
+evaluated immediately by Python.
 
 **Supported operators**
 
@@ -1075,18 +1075,21 @@ Arithmetic:
 
 * ``+``, ``-``, ``*``, ``/``, ``%`` — standard arithmetic operations
 * ``abs(expr)`` — absolute value via ``CallExpr(function="abs")``
-* Reflected forms: ``2 * expr(var("a"))`` works as well as ``expr(var("a")) * 2``
+* Reflected forms: ``2 * var("a")`` works as well as ``var("a") * 2``
 
 Comparison:
 
-* ``<``, ``<=``, ``>``, ``>=`` — produce predicates for use in conditionals
+* ``<``, ``<=``, ``>``, ``>=`` — produce predicates for use in conditionals; ``.lt()``, ``.le()``,
+  ``.gt()`` and ``.ge()`` are the same comparisons by name
 * ``.eq()``, ``.ne()`` — use these methods instead of ``==`` and ``!=``, which return
   boolean values (not expressions)
 
 Logical:
 
 * ``.and_()``, ``.or_()``, ``.not_()`` — logical operations; Python keywords ``and``, ``or``,
-  ``not`` cannot be overloaded
+  ``not`` cannot be overloaded. Neither an expression nor a ``var()`` or ``ext()`` reference has a
+  truth value, so ``a > 0 and b > 0``, ``0 < a < 1`` and ``not a`` raise a :obj:`TypeError`; write
+  ``(a > 0).and_(b > 0)`` and ``a.not_()``
 
 Functions:
 
