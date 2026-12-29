@@ -56,6 +56,8 @@ def np_complex_1d_array_validate(value: object) -> np.ndarray:
             raise ValueError(f"array items are not numeric: {exc}") from exc
     if value.ndim != 2 or value.shape[1] != 2:
         raise ValueError("Array must be 2-dimensional with shape (N, 2)")
+    if np.iscomplexobj(value):  # the conversion to float below would drop the imaginary parts
+        raise ValueError("Array of shape (N, 2) holds (real, imag) pairs, so its items must be real, not complex")
 
     float_type, complex_type = _detect_optimal_float_to_complex_type(value)
     c_array_float: np.ndarray[Any, np.dtype[np.floating[Any]]]

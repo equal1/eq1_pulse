@@ -117,6 +117,21 @@ def test_complex_1d_array_rejects_pairs_of_expressions():
         adapter.validate_python([[{"var": "x"}, {"var": "y"}]])
 
 
+@pytest.mark.parametrize(
+    "pairs",
+    [
+        [[1 + 2j, 3 + 4j]],
+        [[1, 3j]],
+        np.array([[1, 3]], dtype=np.complex64),
+    ],
+)
+def test_complex_1d_array_rejects_pairs_of_complex_numbers(pairs: Any):
+    """The items of a pair are a real and an imaginary part; reading complex ones would drop their imaginary parts."""
+    adapter: TypeAdapter[Any] = TypeAdapter(NumpyComplexArray1D, config=NumpyArrayConfig)
+    with pytest.raises(ValidationError, match="must be real, not complex"):
+        adapter.validate_python(pairs)
+
+
 @pytest.mark.parametrize("length", [2, 3])
 def test_loop_items_that_are_expressions_are_a_validation_error(length: int):
     """Loop items are numbers. Lists of two look like a complex array, and get the same answer as any other length."""
