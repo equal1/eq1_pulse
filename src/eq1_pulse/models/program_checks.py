@@ -1,7 +1,8 @@
 """Checks on a whole program that no single operation can make, run by :class:`~.pulse_program.PulseProgram`.
 
-- **Declarations.** Every variable or parameter read or written, external constant and pulse named
-  is declared: a ``var_decl`` or ``param_decl``, an ``extern_decl``, a ``pulse_decl``. A loop binds
+- **Declarations.** Every variable or parameter read or written, external constant, pulse and sweep
+  named is declared: a ``var_decl`` or ``param_decl``, an ``extern_decl``, a ``pulse_decl``, a
+  ``sweep_decl`` or ``sweep_group``. A loop binds
   its own variables for its body: a ``repeat``'s counter and a ``for``'s variables, which a
   ``var_decl`` may also declare, to give them a dtype or a unit.
 - **Leaving a loop.** A ``break`` or ``continue`` acts on the innermost enclosing ``for``,
@@ -143,10 +144,11 @@ class _Declared:
     """Variables, parameters and, inside a loop, the variables it binds."""
     externals: set[str] = field(default_factory=set)
     pulses: set[str] = field(default_factory=set)
+    sweeps: set[str] = field(default_factory=set)
 
     def scope(self) -> _Declared:
         """A copy for a nested body, whose declarations end with it."""
-        return _Declared(set(self.variables), set(self.externals), set(self.pulses))
+        return _Declared(set(self.variables), set(self.externals), set(self.pulses), set(self.sweeps))
 
     def require(self, value: Any) -> None:
         """Refuse a reference anywhere in *value*, operations' bodies excluded, to a name not declared."""
@@ -159,6 +161,9 @@ class _Declared:
         elif isinstance(value, PulseRef):
             if value.pulse_name not in self.pulses:
                 raise ValueError(f"pulse {value.pulse_name!r} is not declared: declare it with pulse_decl")
+        elif isinstance(value, SweepExpr):
+            if value.sweep not in self.sweeps:
+                raise ValueError(f"sweep {value.sweep!r} is not declared: declare it with sweep_decl")
         elif isinstance(value, OpSequence):
             return
         elif isinstance(value, RootModel):
@@ -175,7 +180,7 @@ class _Declared:
 
 
 def check_declarations(body: OpSequence) -> None:
-    """Refuse a reference to a variable, external constant or pulse that is not declared where it is used.
+    """Refuse a reference to a variable, external constant, pulse or sweep not declared where it is used.
 
     :param body: The program.
     :raises ValueError: At the first undeclared name.
@@ -192,6 +197,10 @@ def _check_declarations(sequence: OpSequence, declared: _Declared) -> None:
             declared.variables.add(item.name)
         elif isinstance(item, ExternalDecl):
             declared.externals.add(str(item.name))
+        elif isinstance(item, SweepDecl):
+            declared.sweeps.add(item.name)
+        elif isinstance(item, SweepGroup):
+            declared.sweeps.update(spec.name for spec in item.sweeps)
         elif isinstance(item, Repetition):
             declared.require(item.count)
         elif isinstance(item, Iteration):

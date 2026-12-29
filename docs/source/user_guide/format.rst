@@ -186,7 +186,7 @@ body, and may shadow an outer declaration of the same name while it lasts.
 
 A loop binds its own variables for its body: a ``repeat``'s counter and a ``for``'s variables. A
 ``var_decl`` may also declare a ``for``'s variable, to give it a ``dtype`` or a ``unit``. Reading a
-variable, parameter or external constant, or playing a named pulse, where none is declared is
+variable, parameter, external constant or sweep, or playing a named pulse, where none is declared is
 refused, and so is writing to an undeclared variable.
 
 **References.** A variable or a parameter is read as ``{"var": "amp"}``, an external constant as
