@@ -18,9 +18,8 @@ target's configuration, not part of this format; a program only names the config
 uses, each with the direction it needs: ``out``, ``in`` or ``inout``. Validation refuses an
 operation naming a channel the program does not declare, and one whose direction the declaration
 does not allow (a ``play`` on an ``in`` channel, a ``record`` on an ``out`` one). A declared channel
-no operation uses is allowed: an external block may reserve it. A channel given as an external
-reference (``{"ext": "q1.drive"}``) is only known once it is resolved, so a consumer checks it
-against the declarations then.
+no operation uses is allowed: an external block may reserve it. A channel is always a name, never
+an external reference: which line and frame stand behind it is the channel map's business.
 
 **Durations.** Durations keep their units; a consumer puts each on its target's *timing grid*: the
 resolution at which operations start (1 ns on Qblox, 4 ns on QUA). That grid is neither the sample
@@ -124,10 +123,7 @@ class ChannelDecl(LeanModel):
 
 
 def channel_uses(node: Any) -> Iterator[tuple[str, ChannelUse | None]]:
-    """Yield every literal channel name *node* reaches, with the direction its operation needs.
-
-    Channels given as external references are not yielded: their names are known only once they
-    are resolved.
+    """Yield every channel name *node* reaches, with the direction its operation needs.
 
     :param node: A model, a sequence, or any value nested in one.
     :return: An iterator of ``(channel name, needed direction or None)``.

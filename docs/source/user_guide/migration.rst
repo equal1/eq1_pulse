@@ -226,6 +226,7 @@ store mode ``"trace"``         removed: ``trace`` writes ``"key"`` directly
 ``trace`` ``"integration"``    removed
 ``if`` ``"var"``               ``"cond"``, with an optional ``"else"``
 ``dc_comp`` ``"channel"``      ``"channels"``, a list
+a channel as ``{"ext": ...}``  removed: a channel is always a name
 ``dc_comp`` ``null`` duration  ``"reset"``
 ``sine`` ``"frequency"``       relative to the carrier: a sideband, not a carrier frequency
 ``set_frequency``              an absolute frequency, not one relative to the oscillator

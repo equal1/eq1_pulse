@@ -15,7 +15,6 @@ from eq1_pulse.models.identifier_str import str_is_external_symbol
 from eq1_pulse.models.pulse_types import ExternalParamValue
 from eq1_pulse.models.reference_types import (
     ChannelRef,
-    ChannelTarget,
     ExternalRef,
     PulseRef,
     Reference,
@@ -169,12 +168,12 @@ def test_symbol_ref_has_no_bare_form_left():
         adapter.validate_python("amp")
 
 
-def test_channel_target_tells_the_two_forms_apart_by_json_type():
-    adapter: TypeAdapter[ChannelTarget] = TypeAdapter(ChannelTarget)
+def test_a_channel_is_a_bare_name_and_never_an_external_ref():
+    adapter: TypeAdapter[ChannelRef] = TypeAdapter(ChannelRef)
     assert adapter.validate_python("q0_drive") == ChannelRef("q0_drive")
-    assert adapter.validate_python({"ext": "q0.drive"}) == ExternalRef("q0.drive")
     assert adapter.dump_python(ChannelRef("q0_drive")) == "q0_drive"
-    assert adapter.dump_python(ExternalRef("q0.drive")) == {"ext": "q0.drive"}
+    with pytest.raises(ValidationError):
+        adapter.validate_python({"ext": "q0.drive"})
 
 
 @pytest.mark.parametrize(
@@ -182,9 +181,6 @@ def test_channel_target_tells_the_two_forms_apart_by_json_type():
     [
         (SymbolRef, {"vr": "amp"}),
         (SymbolRef, "amp"),
-        (ChannelTarget, {"channel": "ch1"}),
-        (ChannelTarget, {"ex": "q0.drive"}),
-        (ChannelTarget, 5),
     ],
 )
 def test_a_malformed_reference_produces_exactly_one_error(union, malformed):

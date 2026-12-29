@@ -9,7 +9,7 @@ from eq1_pulse.models.basic_types import Amplitude, Duration, Frequency, Magnitu
 from eq1_pulse.models.expressions import BinaryExpr, LiteralExpr, SymbolExpr
 from eq1_pulse.models.external_block import ExternalBlock
 from eq1_pulse.models.pulse_types import SquarePulse
-from eq1_pulse.models.reference_types import ChannelRef, ExternalRef, PulseRef, VariableRef
+from eq1_pulse.models.reference_types import ChannelRef, PulseRef, VariableRef
 from eq1_pulse.models.sequence import DiscriminableOp, OpSequence
 
 
@@ -159,19 +159,10 @@ def test_external_block_nested_in_op_sequence_round_trip():
     assert isinstance(restored.items[0], ExternalBlock)
 
 
-def test_external_block_channels_accept_an_external_ref():
-    """A channel name can itself be late-bound: the calibration store says which line drives ``q0``.
-
-    That is an :class:`ExternalRef`, keeping the ``{"ext": ...}`` object it has everywhere else, so
-    the field is the two-member :obj:`ChannelTarget` union and the two forms may be mixed.
-    """
-    block = ExternalBlock(
-        channels={"drive": ExternalRef("q0.drive"), "readout": "q0_ro"},
-        duration=Duration(s=1e-6),
-    )
-    assert block.channels == {"drive": ExternalRef("q0.drive"), "readout": ChannelRef("q0_ro")}
-    assert block.model_dump()["external_block"]["channels"] == {"drive": {"ext": "q0.drive"}, "readout": "q0_ro"}
-    assert ExternalBlock.model_validate_json(block.model_dump_json()) == block
+def test_external_block_channels_refuse_an_external_ref():
+    """A channel is always a name: which line drives ``q0`` is the channel map's business."""
+    with pytest.raises(ValidationError, match="valid string"):
+        ExternalBlock.model_validate({"external_block": {"channels": {"drive": {"ext": "q0.drive"}}}})
 
 
 def test_external_block_duration_accepts_expression():

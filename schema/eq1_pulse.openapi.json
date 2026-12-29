@@ -155,12 +155,11 @@
             "properties": {
               "channels": {
                 "items": {
-                  "$ref": "#/components/schemas/ChannelTarget"
+                  "$ref": "#/components/schemas/ChannelRef"
                 },
                 "title": "Channels",
                 "type": "array",
-                "x-eq1-resource": "channel",
-                "x-eq1-stage": "bind"
+                "x-eq1-resource": "channel"
               }
             },
             "required": [
@@ -307,9 +306,8 @@
         "description": "Base class for operations involving a single channel.",
         "properties": {
           "channel": {
-            "$ref": "#/components/schemas/ChannelTarget",
-            "x-eq1-resource": "channel",
-            "x-eq1-stage": "bind"
+            "$ref": "#/components/schemas/ChannelRef",
+            "x-eq1-resource": "channel"
           },
           "op_type": {
             "title": "Op Type"
@@ -327,28 +325,17 @@
         "description": "Reference to a channel, whose wire form is the bare channel name ``\"q0_drive\"``.\n\nChannels are defined in the target's hardware configuration.\n\nUnlike the :class:`Reference` subclasses this is a :class:`~pydantic.RootModel`, so the name\n*is* the model and there is no field name to spell twice. It validates and serializes the bare\nstring in both schema modes with no override of any kind; :meth:`__eq__` below is the only\nmember it carries.",
         "title": "ChannelRef"
       },
-      "ChannelTarget": {
-        "oneOf": [
-          {
-            "$ref": "#/components/schemas/ChannelRef"
-          },
-          {
-            "$ref": "#/components/schemas/ExternalRef"
-          }
-        ]
-      },
       "ChannelsOpBase": {
         "additionalProperties": false,
         "description": "Base class for operations involving multiple channels.",
         "properties": {
           "channels": {
             "items": {
-              "$ref": "#/components/schemas/ChannelTarget"
+              "$ref": "#/components/schemas/ChannelRef"
             },
             "title": "Channels",
             "type": "array",
-            "x-eq1-resource": "channel",
-            "x-eq1-stage": "bind"
+            "x-eq1-resource": "channel"
           },
           "op_type": {
             "title": "Op Type"
@@ -423,12 +410,11 @@
             "properties": {
               "channels": {
                 "items": {
-                  "$ref": "#/components/schemas/ChannelTarget"
+                  "$ref": "#/components/schemas/ChannelRef"
                 },
                 "title": "Channels",
                 "type": "array",
-                "x-eq1-resource": "channel",
-                "x-eq1-stage": "bind"
+                "x-eq1-resource": "channel"
               },
               "duration": {
                 "anyOf": [
@@ -1121,19 +1107,18 @@
       },
       "ExternalBlock": {
         "additionalProperties": false,
-        "description": "An opaque, channel-reserving block of externally defined contents.\n\nIt is simultaneously: the way to reference an externally defined program (a calibrated gate, a\nvendor routine, a hand-written OpenPulse ``defcal``); the scoping construct needed to *consume*\nOpenQASM ``box``; and the mechanism that makes a multi-channel operation atomic against the\nsurrounding scheduler.\n\nSemantics:\n\n1. **Reservation.** The block occupies every channel in :attr:`channels` for its whole extent.\n   No operation elsewhere in the program may be scheduled on any of those channels within that\n   extent.\n2. **Synchronisation.** Entry and exit are synchronisation points across :attr:`channels`: the\n   block starts at the latest availability of all of them and all of them become free\n   simultaneously at its end. (Same rule as OpenQASM ``box`` resource participation and\n   ``defcal`` entry alignment.)\n3. **Non-interference.** Channels *not* listed are unaffected and may be driven concurrently.\n4. **Opacity / optimisation barrier.** Contents are not described by this IR. Operations may\n   not be moved into or out of the block. Nothing may be assumed about what happens on the\n   reserved channels inside it.\n5. **Timed vs flex.**\n\n   - ``duration=D`` -- hard total-duration constraint. It is an error if the referenced\n     program's natural duration exceeds ``D``. Slack placement inside the block is the\n     program's business.\n   - ``duration=None`` -- flex. Duration is the referenced program's natural duration,\n     resolved by whatever holds the program definitions. Directly analogous to OpenQASM's\n     untimed ``box`` and to ``durationof``.\n6. **Empty** :attr:`program`. ``program=None`` with a :attr:`duration` is a pure reservation --\n   \"these channels are busy for this long, do not touch them.\" Useful for modelling externally\n   driven intervals.\n\nRegarding :attr:`params`:\n\n4. If ``duration=None`` (flex) **and** any :attr:`params` value is a :class:`~.reference_types.VariableRef`\n   whose value is only known at run time, the block's duration is not resolvable at compile\n   time. OpenQASM has the same rule for ``defcal``: the body must have a definite duration\n   regardless of its parameters. Either the external program guarantees a parameter-independent\n   duration, or the block must carry an explicit :attr:`duration`. This is enforced as a\n   validation rule with a clear error, not a runtime surprise.\n5. The IR does not know the referenced program's signature -- opacity is the point. Arity and\n   type checking of :attr:`params`/:attr:`results`/:attr:`channels` belongs to whatever resolves\n   :attr:`program`. The IR validates only what it can see: that :attr:`results` variables are\n   declared, that :attr:`channels` values are valid channel targets -- a channel name, or an\n   :class:`~.reference_types.ExternalRef` when the calibration store owns the name -- and\n   rule 4 above.",
+        "description": "An opaque, channel-reserving block of externally defined contents.\n\nIt is simultaneously: the way to reference an externally defined program (a calibrated gate, a\nvendor routine, a hand-written OpenPulse ``defcal``); the scoping construct needed to *consume*\nOpenQASM ``box``; and the mechanism that makes a multi-channel operation atomic against the\nsurrounding scheduler.\n\nSemantics:\n\n1. **Reservation.** The block occupies every channel in :attr:`channels` for its whole extent.\n   No operation elsewhere in the program may be scheduled on any of those channels within that\n   extent.\n2. **Synchronisation.** Entry and exit are synchronisation points across :attr:`channels`: the\n   block starts at the latest availability of all of them and all of them become free\n   simultaneously at its end. (Same rule as OpenQASM ``box`` resource participation and\n   ``defcal`` entry alignment.)\n3. **Non-interference.** Channels *not* listed are unaffected and may be driven concurrently.\n4. **Opacity / optimisation barrier.** Contents are not described by this IR. Operations may\n   not be moved into or out of the block. Nothing may be assumed about what happens on the\n   reserved channels inside it.\n5. **Timed vs flex.**\n\n   - ``duration=D`` -- hard total-duration constraint. It is an error if the referenced\n     program's natural duration exceeds ``D``. Slack placement inside the block is the\n     program's business.\n   - ``duration=None`` -- flex. Duration is the referenced program's natural duration,\n     resolved by whatever holds the program definitions. Directly analogous to OpenQASM's\n     untimed ``box`` and to ``durationof``.\n6. **Empty** :attr:`program`. ``program=None`` with a :attr:`duration` is a pure reservation --\n   \"these channels are busy for this long, do not touch them.\" Useful for modelling externally\n   driven intervals.\n\nRegarding :attr:`params`:\n\n4. If ``duration=None`` (flex) **and** any :attr:`params` value is a :class:`~.reference_types.VariableRef`\n   whose value is only known at run time, the block's duration is not resolvable at compile\n   time. OpenQASM has the same rule for ``defcal``: the body must have a definite duration\n   regardless of its parameters. Either the external program guarantees a parameter-independent\n   duration, or the block must carry an explicit :attr:`duration`. This is enforced as a\n   validation rule with a clear error, not a runtime surprise.\n5. The IR does not know the referenced program's signature -- opacity is the point. Arity and\n   type checking of :attr:`params`/:attr:`results`/:attr:`channels` belongs to whatever resolves\n   :attr:`program`. The IR validates only what it can see: that :attr:`results` variables are\n   declared, that :attr:`channels` values are channel names, and rule 4 above.",
         "properties": {
           "external_block": {
             "additionalProperties": false,
             "properties": {
               "channels": {
                 "additionalProperties": {
-                  "$ref": "#/components/schemas/ChannelTarget"
+                  "$ref": "#/components/schemas/ChannelRef"
                 },
                 "title": "Channels",
                 "type": "object",
-                "x-eq1-resource": "channel",
-                "x-eq1-stage": "bind"
+                "x-eq1-resource": "channel"
               },
               "duration": {
                 "anyOf": [
@@ -1859,9 +1844,8 @@
             "additionalProperties": false,
             "properties": {
               "channel": {
-                "$ref": "#/components/schemas/ChannelTarget",
-                "x-eq1-resource": "channel",
-                "x-eq1-stage": "bind"
+                "$ref": "#/components/schemas/ChannelRef",
+                "x-eq1-resource": "channel"
               },
               "integration": {
                 "anyOf": [
@@ -1949,9 +1933,8 @@
             "additionalProperties": false,
             "properties": {
               "channel": {
-                "$ref": "#/components/schemas/ChannelTarget",
-                "x-eq1-resource": "channel",
-                "x-eq1-stage": "bind"
+                "$ref": "#/components/schemas/ChannelRef",
+                "x-eq1-resource": "channel"
               },
               "dtype": {
                 "$ref": "#/components/schemas/TraceDType",
@@ -2345,9 +2328,8 @@
             "additionalProperties": false,
             "properties": {
               "channel": {
-                "$ref": "#/components/schemas/ChannelTarget",
-                "x-eq1-resource": "channel",
-                "x-eq1-stage": "bind"
+                "$ref": "#/components/schemas/ChannelRef",
+                "x-eq1-resource": "channel"
               },
               "cond": {
                 "anyOf": [
@@ -2624,9 +2606,8 @@
             "additionalProperties": false,
             "properties": {
               "channel": {
-                "$ref": "#/components/schemas/ChannelTarget",
-                "x-eq1-resource": "channel",
-                "x-eq1-stage": "bind"
+                "$ref": "#/components/schemas/ChannelRef",
+                "x-eq1-resource": "channel"
               },
               "duration": {
                 "anyOf": [
@@ -2785,12 +2766,11 @@
                 "properties": {
                   "channels": {
                     "items": {
-                      "$ref": "#/components/schemas/ChannelTarget"
+                      "$ref": "#/components/schemas/ChannelRef"
                     },
                     "title": "Channels",
                     "type": "array",
-                    "x-eq1-resource": "channel",
-                    "x-eq1-stage": "bind"
+                    "x-eq1-resource": "channel"
                   },
                   "duration": {
                     "anyOf": [
@@ -3138,9 +3118,8 @@
             "additionalProperties": false,
             "properties": {
               "channel": {
-                "$ref": "#/components/schemas/ChannelTarget",
-                "x-eq1-resource": "channel",
-                "x-eq1-stage": "bind"
+                "$ref": "#/components/schemas/ChannelRef",
+                "x-eq1-resource": "channel"
               },
               "duration": {
                 "anyOf": [
@@ -3194,9 +3173,8 @@
             "additionalProperties": false,
             "properties": {
               "channel": {
-                "$ref": "#/components/schemas/ChannelTarget",
-                "x-eq1-resource": "channel",
-                "x-eq1-stage": "bind"
+                "$ref": "#/components/schemas/ChannelRef",
+                "x-eq1-resource": "channel"
               },
               "phase": {
                 "anyOf": [
@@ -3233,9 +3211,8 @@
             "additionalProperties": false,
             "properties": {
               "channel": {
-                "$ref": "#/components/schemas/ChannelTarget",
-                "x-eq1-resource": "channel",
-                "x-eq1-stage": "bind"
+                "$ref": "#/components/schemas/ChannelRef",
+                "x-eq1-resource": "channel"
               },
               "duration": {
                 "anyOf": [
@@ -3289,9 +3266,8 @@
             "additionalProperties": false,
             "properties": {
               "channel": {
-                "$ref": "#/components/schemas/ChannelTarget",
-                "x-eq1-resource": "channel",
-                "x-eq1-stage": "bind"
+                "$ref": "#/components/schemas/ChannelRef",
+                "x-eq1-resource": "channel"
               },
               "phase": {
                 "anyOf": [
@@ -4007,9 +3983,8 @@
             "additionalProperties": false,
             "properties": {
               "channel": {
-                "$ref": "#/components/schemas/ChannelTarget",
-                "x-eq1-resource": "channel",
-                "x-eq1-stage": "bind"
+                "$ref": "#/components/schemas/ChannelRef",
+                "x-eq1-resource": "channel"
               },
               "dtype": {
                 "$ref": "#/components/schemas/TraceDType",
@@ -4410,12 +4385,11 @@
             "properties": {
               "channels": {
                 "items": {
-                  "$ref": "#/components/schemas/ChannelTarget"
+                  "$ref": "#/components/schemas/ChannelRef"
                 },
                 "title": "Channels",
                 "type": "array",
-                "x-eq1-resource": "channel",
-                "x-eq1-stage": "bind"
+                "x-eq1-resource": "channel"
               },
               "duration": {
                 "anyOf": [
@@ -4456,9 +4430,8 @@
             "additionalProperties": false,
             "properties": {
               "channel": {
-                "$ref": "#/components/schemas/ChannelTarget",
-                "x-eq1-resource": "channel",
-                "x-eq1-stage": "bind"
+                "$ref": "#/components/schemas/ChannelRef",
+                "x-eq1-resource": "channel"
               }
             },
             "required": [

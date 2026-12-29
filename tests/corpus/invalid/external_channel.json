@@ -1,5 +1,5 @@
 {
-  "error": "external constant 'q1.drive' is not declared",
+  "error": "Input should be a valid string",
   "document": {
     "eq1_pulse": "1.0",
     "channels": {
@@ -11,6 +11,12 @@
       }
     },
     "body": [
+      {
+        "extern_decl": {
+          "name": "q1.drive",
+          "dtype": "int"
+        }
+      },
       {
         "barrier": {
           "channels": [
