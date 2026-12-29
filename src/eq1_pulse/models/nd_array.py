@@ -56,9 +56,15 @@ def np_complex_1d_array_validate(value: object) -> np.ndarray:
             raise ValueError(f"array items are not numeric: {exc}") from exc
     if value.ndim != 2 or value.shape[1] != 2:
         raise ValueError("Array must be 2-dimensional with shape (N, 2)")
+    if np.iscomplexobj(value):  # the conversion to float below would drop the imaginary parts
+        raise ValueError("Array of shape (N, 2) holds (real, imag) pairs, so its items must be real, not complex")
 
     float_type, complex_type = _detect_optimal_float_to_complex_type(value)
-    c_array_float: np.ndarray[Any, np.dtype[np.floating[Any]]] = np.ascontiguousarray(value, dtype=float_type)
+    c_array_float: np.ndarray[Any, np.dtype[np.floating[Any]]]
+    try:
+        c_array_float = np.ascontiguousarray(value, dtype=float_type)
+    except TypeError as exc:  # as for one dimension above
+        raise ValueError(f"array items are not numeric: {exc}") from exc
     c_array_view_complex: np.ndarray[Any, np.dtype[np.complexfloating[Any, Any]]] = c_array_float.view(
         dtype=complex_type
     )
@@ -171,8 +177,10 @@ def _detect_optimal_float_to_complex_type(array: np.ndarray[Any, np.dtype[np.flo
             float_type, complex_type = np.float32, np.complex64
         case np.float64:
             float_type, complex_type = np.float64, np.complex128
-        case np.float128:
-            float_type, complex_type = np.float128, np.complex256
+        # Not ``np.float128``: NumPy defines that name only where a long double has 128 bits (not on
+        # macOS arm64, nor on Windows), and this line is reached by every other dtype, integers included.
+        case np.longdouble:
+            float_type, complex_type = np.longdouble, np.clongdouble
         case _:
             float_type, complex_type = float, complex
 
