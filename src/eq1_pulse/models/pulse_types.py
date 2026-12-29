@@ -1,6 +1,7 @@
 # ruff: noqa: D100, D107
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, Self
 
@@ -30,6 +31,7 @@ from .complex import complex_from_tuple
 from .identifier_str import FullyQualifiedIdentifier
 from .nd_array import NumpyArray, NumpyComplexArray1D, NumpyFloatArray1D
 from .reference_types import ExternalRef, ExtRefDict, PulseRef, VariableRef
+from .schema_marks import branches_overlap
 
 if TYPE_CHECKING:
     from .basic_types import AngleLike, ComplexVoltageLike, FrequencyLike, TimeLike, VoltageLike
@@ -52,6 +54,28 @@ __all__ = (
     "SquarePulse",
     "StepPulse",
 )
+
+
+def check_ramps(what: str, duration: Any, **ramps: Any) -> None:
+    """Refuse linear ramps that take longer than the pulse they are part of.
+
+    Only literal durations are compared: a ramp known later adds nothing, as no duration is negative.
+
+    :param what: The pulse or operation, for the message.
+    :param duration: Its duration.
+    :param ramps: Its ramp times, by field name.
+    :raises ValueError: If the literal ramps add up to more than the literal duration.
+    """
+    if not isinstance(duration, Duration):
+        return
+    known = {name: ramp for name, ramp in ramps.items() if isinstance(ramp, Duration)}
+    total = sum(ramp.s for ramp in known.values())
+    # A tolerance, as 0.1 us + 0.2 us comes out a rounding step past 0.3 us.
+    if total > duration.s and not math.isclose(total, duration.s, rel_tol=1e-9):
+        spelled = ", ".join(f"{name} {ramp.model_dump()}" for name, ramp in known.items())
+        raise ValueError(
+            f"{what}: its ramps ({spelled}) are part of its duration ({duration.model_dump()}) and may not exceed it"
+        )
 
 
 class PulseBase(_LeanModel):
@@ -120,6 +144,11 @@ class SquarePulse(AnalogPulseBase):
             fall_time: Duration | dict[str, float] | ValueRefLike | None = None,
             **data,
         ): ...
+
+    @model_validator(mode="after")
+    def _validate_ramps(self) -> Self:
+        check_ramps("square pulse", self.duration, rise_time=self.rise_time, fall_time=self.fall_time)
+        return self
 
 
 class SinePulse(AnalogPulseBase):
@@ -404,6 +433,7 @@ type ExternalParamValue = Annotated[
     | Annotated[complex_from_tuple, Tag("complex")]
     | Annotated[str, Tag("str")],
     Discriminator(_external_param_value_tag),
+    branches_overlap(),
 ]
 """Dimensional, reference, or scalar parameter value for externally defined pulses and blocks.
 

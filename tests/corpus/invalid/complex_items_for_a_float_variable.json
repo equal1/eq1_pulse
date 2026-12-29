@@ -1,0 +1,39 @@
+{
+  "error": "iterates complex items",
+  "document": {
+    "eq1_pulse": "1.0",
+    "channels": {
+      "d": {
+        "direction": "out"
+      },
+      "r": {
+        "direction": "inout"
+      }
+    },
+    "body": [
+      {
+        "sweep_decl": {
+          "name": "c",
+          "dtype": "complex",
+          "unit": "mV"
+        }
+      },
+      {
+        "var_decl": {
+          "name": "x",
+          "dtype": "float",
+          "unit": "mV"
+        }
+      },
+      {
+        "for": {
+          "var": "x",
+          "items": {
+            "sweep": "c"
+          },
+          "body": []
+        }
+      }
+    ]
+  }
+}

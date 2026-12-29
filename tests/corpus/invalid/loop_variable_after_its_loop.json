@@ -1,0 +1,37 @@
+{
+  "error": "variable 'i' is not declared",
+  "document": {
+    "eq1_pulse": "1.0",
+    "channels": {
+      "d": {
+        "direction": "out"
+      },
+      "r": {
+        "direction": "inout"
+      }
+    },
+    "body": [
+      {
+        "repeat": {
+          "count": 2,
+          "var": "i",
+          "body": []
+        }
+      },
+      {
+        "var_decl": {
+          "name": "n",
+          "dtype": "int"
+        }
+      },
+      {
+        "assign": {
+          "target": "n",
+          "value": {
+            "var": "i"
+          }
+        }
+      }
+    ]
+  }
+}

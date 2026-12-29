@@ -10,6 +10,9 @@ validated:
 * arguments that do not match the program's declared nesting -- a missing sweep, a group supplied
   with unequal lengths, a name that is not swept, or a level in the wrong place.
 
+A value can also be one the declaration rules out: of another ``dtype``, outside its ``limits``,
+or, for a sweep, empty or negative where it is used as a duration.
+
 :func:`check_arguments` walks a program's declarations and its loop nesting, derives its sweep
 structure -- unconsumed sweeps in declaration order, then consumed sweeps in
 ``for_`` nesting order -- and reports every disagreement it finds rather than raising on the first.
@@ -30,18 +33,23 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sized
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from pydantic import BaseModel
+import numpy as np
+from pydantic import BaseModel, RootModel
 
 from ..models.arguments import ProgramArguments, QualifiedSweepValue
+from ..models.basic_types import LinSpace, Range
 from ..models.data_ops import ParameterDecl
-from ..models.expressions import ExprBase, sweep_names_in
+from ..models.expressions import ExprBase, IndexExpr, SweepExpr, SymbolExpr, sweep_names_in
+from ..models.reference_types import VariableRef
+from ..models.schema_marks import DIMENSION_KEY, field_marks
 from ..models.sequence import Conditional, Iteration, OpSequence, Repetition, Strict, Switch, Unrolled, While
 from ..models.sweeps import SweepDecl, SweepGroup
 
 if TYPE_CHECKING:
     from ..models.arguments import SweepArgument
+    from ..models.data_ops import ValueLimits
     from ..models.sweeps import SweepSpec
 
 __all__ = ("Finding", "check_arguments")
@@ -52,7 +60,7 @@ class Finding:
     """One problem :func:`check_arguments` found matching a payload to a program.
 
     :ivar category: A short slug grouping the finding -- ``"name-coverage"``, ``"unit"``,
-        ``"nesting"``, ``"group"``, ``"shape"`` or ``"limits"``.
+        ``"nesting"``, ``"group"``, ``"dtype"``, ``"value"``, ``"shape"`` or ``"limits"``.
     :ivar message: A human-readable description naming the declaration and what is wrong. Nesting
         findings name *both* what the payload asserted and what the program says.
     """
@@ -78,12 +86,55 @@ class _Declarations:
     :ivar consuming_levels: The sweeps each ``for_`` consumes, in nesting (pre-order) order, with
         loops that consume nothing left out. A zipped loop over a group is one entry of several
         names.
+    :ivar duration_sweeps: The sweeps whose items are used as durations as they are: a loop variable
+        iterating one, or an item read by index, standing alone in a time field.
     """
 
     sweep_specs: dict[str, SweepSpec] = field(default_factory=dict)
     sweep_levels: list[frozenset[str]] = field(default_factory=list)
     parameters: dict[str, ParameterDecl] = field(default_factory=dict)
     consuming_levels: list[frozenset[str]] = field(default_factory=list)
+    duration_sweeps: set[str] = field(default_factory=set)
+
+
+def _gather_durations(value: Any, bound: dict[str, str], found: _Declarations) -> None:
+    """Record the sweeps *value* uses as durations, at any depth, operations' bodies excluded.
+
+    Only an item used as it is counts: in ``100ns + tau`` a negative ``tau`` can be meant.
+
+    :param value: An operation, or anything nested in one
+    :param bound: The loop variables in scope that iterate a sweep, against its name
+    :param found: The accumulator to fill
+    """
+    if isinstance(value, OpSequence | RootModel):
+        return
+    if isinstance(value, list | tuple):
+        for each in value:
+            _gather_durations(each, bound, found)
+    elif isinstance(value, dict):
+        for each in value.values():
+            _gather_durations(each, bound, found)
+    elif isinstance(value, BaseModel):
+        for name, each in value.__dict__.items():
+            model_field = type(value).model_fields.get(name)
+            if model_field is not None and field_marks(model_field.annotation).get(DIMENSION_KEY) == "time":
+                node = each.symbol if isinstance(each, SymbolExpr) else each
+                if isinstance(node, VariableRef) and node.var in bound:
+                    found.duration_sweeps.add(bound[node.var])
+                elif isinstance(node, IndexExpr) and isinstance(node.operand, SweepExpr):
+                    found.duration_sweeps.add(node.operand.sweep)
+            _gather_durations(each, bound, found)
+
+
+def _bound_by(iteration: Iteration) -> dict[str, str]:
+    """Return the loop variables of *iteration* that iterate a sweep as it is, against its name.
+
+    :param iteration: The loop operation to inspect
+    :return: ``{variable: sweep}``
+    """
+    refs = iteration.var if isinstance(iteration.var, list) else [iteration.var]
+    items = iteration.items if isinstance(iteration.items, list) else [iteration.items]
+    return {ref.var: item.sweep for ref, item in zip(refs, items, strict=False) if isinstance(item, SweepExpr)}
 
 
 def _consumed_by(iteration: Iteration) -> frozenset[str]:
@@ -105,7 +156,7 @@ def _consumed_by(iteration: Iteration) -> frozenset[str]:
     return frozenset(names)
 
 
-def _gather(sequence: OpSequence, found: _Declarations) -> None:
+def _gather(sequence: OpSequence, found: _Declarations, bound: dict[str, str]) -> None:
     """Walk *sequence* pre-order, recording declarations and consuming loops into *found*.
 
     Scoping is not reconstructed -- a program from the builder has no colliding names, and this is
@@ -114,10 +165,12 @@ def _gather(sequence: OpSequence, found: _Declarations) -> None:
 
     :param sequence: The operation sequence to walk
     :param found: The accumulator to fill
+    :param bound: The loop variables in scope that iterate a sweep, against its name
     """
     for item in sequence.items:
+        _gather_durations(item, bound, found)
         if isinstance(item, OpSequence):
-            _gather(item, found)
+            _gather(item, found, bound)
         elif isinstance(item, SweepDecl):
             found.sweep_specs[item.name] = item
             found.sweep_levels.append(frozenset({item.name}))
@@ -135,19 +188,22 @@ def _gather(sequence: OpSequence, found: _Declarations) -> None:
             consumed = _consumed_by(item) - already
             if consumed:
                 found.consuming_levels.append(consumed)
-            _gather(item.body, found)
+            # A loop variable reused by an inner loop no longer stands for the outer one's sweep.
+            rebound = {ref.var for ref in (item.var if isinstance(item.var, list) else [item.var])}
+            inner = {name: sweep for name, sweep in bound.items() if name not in rebound}
+            _gather(item.body, found, inner | _bound_by(item))
         elif isinstance(item, Repetition | While | Strict):
-            _gather(item.body, found)
+            _gather(item.body, found, bound)
         elif isinstance(item, Conditional):
-            _gather(item.body, found)
+            _gather(item.body, found, bound)
             if item.else_ is not None:
-                _gather(item.else_, found)
+                _gather(item.else_, found, bound)
         elif isinstance(item, Switch):
             for body in item.bodies():
-                _gather(body, found)
+                _gather(body, found, bound)
         elif isinstance(item, Unrolled):
             for body in item.bodies:
-                _gather(body, found)
+                _gather(body, found, bound)
 
 
 def _program_structure(found: _Declarations) -> list[frozenset[str]]:
@@ -247,24 +303,126 @@ def _endpoints_of(value: SweepArgument) -> tuple[float, float] | None:
     return (min(values), max(values)) if values else None
 
 
+def _quantity(value: object) -> tuple[str | None, object] | None:
+    """Split a :data:`~eq1_pulse.models.data_ops.SymbolValue` into its unit and its number.
+
+    :param value: A plain value, or a quantity whose wire form is ``{unit: number}``
+    :return: ``(unit_or_None, number)``, or :obj:`None` if it is neither
+    """
+    if isinstance(value, bool | int | float | complex):
+        return (None, value)
+    if isinstance(value, BaseModel):
+        dumped = value.model_dump()
+        if isinstance(dumped, dict) and len(dumped) == 1:
+            unit, number = next(iter(dumped.items()))
+            return (str(unit), complex(*number) if isinstance(number, list | tuple) else number)
+    return None
+
+
 def _scalar_and_unit(bound: object) -> tuple[float, str | None] | None:
     """Reduce a declared :data:`~eq1_pulse.models.data_ops.SymbolValue` bound to a number and a unit.
 
-    :param bound: A ``limits.minimum`` / ``limits.maximum`` value: a plain number, or a wrapped
-        quantity whose wire form is ``{unit: number}``
+    :param bound: A ``limits`` value, or a supplied parameter: a plain number, or a quantity
     :return: ``(number, unit_or_None)``, or :obj:`None` if it is not a real scalar
     """
-    if isinstance(bound, bool):
+    quantity = _quantity(bound)
+    if quantity is None:
         return None
-    if isinstance(bound, int | float):
-        return (float(bound), None)
-    if isinstance(bound, BaseModel):
-        dumped = bound.model_dump()
-        if isinstance(dumped, dict) and len(dumped) == 1:
-            unit, number = next(iter(dumped.items()))
-            if isinstance(number, int | float) and not isinstance(number, bool):
-                return (float(number), str(unit))
+    unit, number = quantity
+    if isinstance(number, int | float) and not isinstance(number, bool):
+        return (float(number), unit)
     return None
+
+
+def _fits(item: object, dtype: str) -> bool:
+    """Whether *item* is a value of *dtype*: a whole float is an ``int``, 0 and 1 are ``bool`` too.
+
+    An array of booleans is loaded as one of 0 and 1, so those are how a ``bool`` sweep arrives.
+
+    :param item: One supplied number
+    :param dtype: The declared dtype
+    :return: :obj:`True` if it fits
+    """
+    if dtype == "bool":
+        return isinstance(item, int | np.integer | np.bool_) and item in (0, 1)
+    if isinstance(item, bool | np.bool_):
+        return False
+    if dtype == "int":
+        return isinstance(item, int | np.integer) or (
+            isinstance(item, float | np.floating) and float(item).is_integer()
+        )
+    if dtype == "float":
+        return isinstance(item, int | float | np.integer | np.floating)
+    return dtype == "complex" and isinstance(item, int | float | complex | np.number)
+
+
+def _items_of(value: SweepArgument) -> list[Any]:
+    """Return the items of a supplied sweep value, or none if they are not knowable.
+
+    :param value: One entry of a supplied level
+    :return: Its items
+    """
+    inner = _inner(value)
+    # Iterating a `LinSpace` or a `Range`, being a model, would give its fields.
+    if isinstance(inner, LinSpace):
+        return list(np.linspace(inner.start, inner.stop, inner.num).tolist())
+    if isinstance(inner, Range):
+        return [inner.start + inner.directional_step * index for index in range(inner.num)]
+    return list(inner.tolist()) if isinstance(inner, np.ndarray) else []
+
+
+def _check_dtypes(found: _Declarations, arguments: ProgramArguments) -> list[Finding]:
+    """Check that every supplied value is of its declaration's ``dtype``.
+
+    :param found: The program's declarations
+    :param arguments: The payload
+    :return: One finding per sweep or parameter with a value of another type
+    """
+    findings: list[Finding] = []
+    for level in arguments.sweeps:
+        for name, value in level.items():
+            spec = found.sweep_specs.get(name)
+            if spec is None:
+                continue
+            wrong = [item for item in _items_of(value) if not _fits(item, spec.dtype)]
+            if wrong:
+                findings.append(
+                    Finding("dtype", f"sweep {name!r} is declared {spec.dtype} but supplied with {wrong[0]!r}")
+                )
+    for name, argument in sorted(arguments.parameters.items()):
+        decl = found.parameters.get(name)
+        quantity = _quantity(argument)
+        # An array parameter has no scalar form to supply; `shape` is the compiler's to check.
+        if decl is None or decl.shape is not None or quantity is None:
+            continue
+        if not _fits(quantity[1], decl.dtype):
+            findings.append(
+                Finding("dtype", f"parameter {name!r} is declared {decl.dtype} but supplied with {quantity[1]!r}")
+            )
+    return findings
+
+
+def _check_sweep_values(found: _Declarations, arguments: ProgramArguments) -> list[Finding]:
+    """Check that no supplied sweep is empty, and none used as a duration goes negative.
+
+    :param found: The program's declarations
+    :param arguments: The payload
+    :return: One finding per empty or negative sweep
+    """
+    findings: list[Finding] = []
+    for level in arguments.sweeps:
+        for name, value in level.items():
+            if name not in found.sweep_specs:
+                continue
+            if _length_of(value) == 0:
+                findings.append(Finding("value", f"sweep {name!r} is supplied with no items"))
+            elif name in found.duration_sweeps:
+                span = _endpoints_of(value)
+                if span is not None and span[0] < 0:
+                    findings.append(
+                        Finding("value", f"sweep {name!r} is used as a duration but spans down to {span[0]}")
+                    )
+    return findings
 
 
 def _check_name_coverage(found: _Declarations, arguments: ProgramArguments) -> list[Finding]:
@@ -326,6 +484,24 @@ def _check_units(found: _Declarations, arguments: ProgramArguments) -> list[Find
                         "units are compared, never converted",
                     )
                 )
+    for name, argument in sorted(arguments.parameters.items()):
+        decl = found.parameters.get(name)
+        quantity = _quantity(argument)
+        if decl is None or quantity is None or quantity[0] is None:
+            continue
+        stated = quantity[0]
+        if decl.unit is None:
+            findings.append(
+                Finding("unit", f"parameter {name!r} is declared without a unit but supplied in {stated!r}")
+            )
+        elif stated != decl.unit:
+            findings.append(
+                Finding(
+                    "unit",
+                    f"parameter {name!r} is declared in {decl.unit!r} but supplied in {stated!r}; "
+                    "units are compared, never converted",
+                )
+            )
     return findings
 
 
@@ -415,6 +591,16 @@ def _check_shape_and_limits(found: _Declarations, arguments: ProgramArguments) -
 
             if spec.limits is not None:
                 findings.extend(_limit_findings(name, spec, value))
+
+    for name, argument in sorted(arguments.parameters.items()):
+        decl = found.parameters.get(name)
+        supplied = _scalar_and_unit(argument)
+        if decl is None or decl.limits is None or supplied is None:
+            continue
+        number, unit = supplied
+        findings.extend(
+            _bound_findings(f"parameter {name!r} is", decl.limits, unit or decl.unit, number, number, [number])
+        )
     return findings
 
 
@@ -431,24 +617,51 @@ def _limit_findings(name: str, spec: SweepSpec, value: SweepArgument) -> list[Fi
     if span is None:
         return []
     low, high = span
-    value_unit = _unit_of(value) or spec.unit
+    items = [float(item) for item in _items_of(value)] if spec.limits.allowed is not None else []
+    return _bound_findings(f"sweep {name!r} spans", spec.limits, _unit_of(value) or spec.unit, low, high, items)
+
+
+def _bound_findings(
+    what: str, limits: ValueLimits, value_unit: str | None, low: float, high: float, items: list[float]
+) -> list[Finding]:
+    """Return findings for values outside *limits*, comparing only bounds in the value's unit, or without one.
+
+    :param what: The start of the message, naming the declaration
+    :param limits: The declared limits
+    :param value_unit: The unit of the values
+    :param low: The smallest value
+    :param high: The largest value
+    :param items: The values to look up in ``allowed``
+    :return: A finding per breached bound
+    """
+
+    def comparable(bound: object) -> float | None:
+        reduced = _scalar_and_unit(bound) if bound is not None else None
+        return reduced[0] if reduced is not None and reduced[1] in (None, value_unit) else None
 
     findings: list[Finding] = []
-    lower = _scalar_and_unit(spec.limits.minimum) if spec.limits.minimum is not None else None
-    if lower is not None and (lower[1] is None or lower[1] == value_unit) and low < lower[0]:
-        findings.append(Finding("limits", f"sweep {name!r} spans down to {low} but its declared minimum is {lower[0]}"))
-    upper = _scalar_and_unit(spec.limits.maximum) if spec.limits.maximum is not None else None
-    if upper is not None and (upper[1] is None or upper[1] == value_unit) and high > upper[0]:
-        findings.append(Finding("limits", f"sweep {name!r} spans up to {high} but its declared maximum is {upper[0]}"))
+    lower = comparable(limits.minimum)
+    if lower is not None and low < lower:
+        findings.append(Finding("limits", f"{what} down to {low} but its declared minimum is {lower}"))
+    upper = comparable(limits.maximum)
+    if upper is not None and high > upper:
+        findings.append(Finding("limits", f"{what} up to {high} but its declared maximum is {upper}"))
+    if limits.allowed is not None:
+        allowed = [number for bound in limits.allowed if (number := comparable(bound)) is not None]
+        # Compared only when every allowed value can be: one in another unit might be the same one.
+        if len(allowed) == len(limits.allowed):
+            wrong = [item for item in items if item not in allowed]
+            if wrong:
+                findings.append(Finding("limits", f"{what} {wrong[0]}, which is not one of the allowed {allowed}"))
     return findings
 
 
 def check_arguments(program: OpSequence, arguments: ProgramArguments) -> list[Finding]:
     """Check that *arguments* fit *program*, returning every disagreement found.
 
-    Runs five checks -- name coverage, unit agreement, nesting agreement, group
-    agreement, shape and limits -- and collects their findings rather than raising on the first. An
-    empty list means the arguments fit.
+    Checks name coverage, unit agreement, nesting agreement, group agreement, dtypes, sweep values,
+    shape and limits, and collects their findings rather than raising on the first. An empty list
+    means the arguments fit.
 
     Nesting is derived from the program: its sweep levels are its unconsumed sweeps in
     declaration order followed by its consumed sweeps in ``for_`` nesting order, and the payload's
@@ -462,16 +675,18 @@ def check_arguments(program: OpSequence, arguments: ProgramArguments) -> list[Fi
     :param program: The program's operations: a :class:`~eq1_pulse.models.PulseProgram`'s ``body``,
         or a sequence built by :func:`~eq1_pulse.builder.build_sequence`
     :param arguments: The invocation payload to check against it
-    :return: The findings, most-fundamental first (coverage, then units, nesting, groups, shape and
-        limits); empty when the arguments fit
+    :return: The findings, most-fundamental first (coverage, then units, nesting, groups, dtypes,
+        sweep values, shape and limits); empty when the arguments fit
     """
     found = _Declarations()
-    _gather(program, found)
+    _gather(program, found, {})
 
     return [
         *_check_name_coverage(found, arguments),
         *_check_units(found, arguments),
         *_check_nesting(found, arguments),
         *_check_groups(arguments),
+        *_check_dtypes(found, arguments),
+        *_check_sweep_values(found, arguments),
         *_check_shape_and_limits(found, arguments),
     ]

@@ -100,6 +100,8 @@ either is stale:
 * ``schema/eq1_pulse.openapi.json``: OpenAPI 3.1 with the same definitions, and a named
   ``PulseProgram`` schema for an API to reference.
 
+Both also define ``ProgramArguments``, what a program is invoked with (see `Values`_).
+
 Both are deterministic, so a tool can pin one by commit. The discriminators are the operation keys,
 the expression tags, ``pulse_type`` and ``integration_type``. Three marks on fields carry meaning
 that a type alone can't:
@@ -182,6 +184,11 @@ A declaration holds from where it is written to the end of the sequence it is in
 nested sequences, branches and loop bodies inside it. One written in a nested body ends with that
 body, and may shadow an outer declaration of the same name while it lasts.
 
+A loop binds its own variables for its body: a ``repeat``'s counter and a ``for``'s variables. A
+``var_decl`` may also declare a ``for``'s variable, to give it a ``dtype`` or a ``unit``. Reading a
+variable, parameter or external constant, or playing a named pulse, where none is declared is
+refused, and so is writing to an undeclared variable.
+
 **References.** A variable or a parameter is read as ``{"var": "amp"}``, an external constant as
 ``{"ext": "q1.f01"}``, and a sweep, only as a loop's items, as ``{"sweep": "vg"}``. A field typed as
 a bare variable name, such as ``record``'s ``var``, holds the name itself.
@@ -212,6 +219,12 @@ compile time what it knows then, binding at the bind step, or computing at run t
 (``<``, ``<=``, ``>``, ``>=``), ``min`` or ``max`` on a complex value; a complex condition; a
 ``switch`` value that isn't integer-valued. ``real``, ``imag`` and ``abs`` of a complex value are
 real; ``conj`` and ``exp`` of one are complex.
+
+A complex value is also refused where only a real one makes sense: in any field with an
+``x-eq1-dimension`` other than an amplitude, such as a ``threshold``, a duration or ``scale_cos``;
+in a ``play``'s ``cond``; and as what a variable that isn't ``complex`` is assigned or iterates.
+An amplitude and ``scale_amp`` take complex values. A demodulated ``record`` or ``measure`` writes a
+``complex`` variable, and a ``discriminate`` writes a ``bool`` one.
 
 **Dimensions** are checked leniently. An expression's dimension follows its quantity literals and
 the units of the declarations it reads. ``+``, ``-``, ``%``, a comparison, ``min`` and ``max`` are
@@ -366,7 +379,7 @@ pulse's shape. Every pulse is played over the channel's carrier (see `Frames`_).
 
 ``square``
     A constant ``amplitude``, with optional linear ``rise_time`` and ``fall_time`` inside the
-    duration.
+    duration: together they may not exceed it.
 
 ``step``
     A level the channel holds afterwards: ``amplitude`` is absolute, the level after the step, and
@@ -742,7 +755,7 @@ on the line:
   nothing, takes no time and aligns nothing.
 * The channels start aligned and end aligned, as between two barriers, each compensated from its
   own accumulator. ``rise_time`` and ``fall_time`` add linear ramps at the start and end of each
-  compensating pulse, counted in its area and its duration.
+  compensating pulse, counted in its area and its duration, which they may not exceed.
 
 External Blocks
 ---------------

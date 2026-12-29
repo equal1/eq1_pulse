@@ -1,0 +1,25 @@
+{
+  "error": "external constant 'q1.drive' is not declared",
+  "document": {
+    "eq1_pulse": "1.0",
+    "channels": {
+      "d": {
+        "direction": "out"
+      },
+      "r": {
+        "direction": "inout"
+      }
+    },
+    "body": [
+      {
+        "barrier": {
+          "channels": [
+            {
+              "ext": "q1.drive"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

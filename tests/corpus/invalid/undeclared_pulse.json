@@ -1,0 +1,24 @@
+{
+  "error": "pulse 'x90' is not declared",
+  "document": {
+    "eq1_pulse": "1.0",
+    "channels": {
+      "d": {
+        "direction": "out"
+      },
+      "r": {
+        "direction": "inout"
+      }
+    },
+    "body": [
+      {
+        "play": {
+          "channel": "d",
+          "pulse": {
+            "pulse_name": "x90"
+          }
+        }
+      }
+    ]
+  }
+}

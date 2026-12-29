@@ -1,0 +1,38 @@
+{
+  "error": "DemodIntegration.scale_cos takes a real value",
+  "document": {
+    "eq1_pulse": "1.0",
+    "channels": {
+      "d": {
+        "direction": "out"
+      },
+      "r": {
+        "direction": "inout"
+      }
+    },
+    "body": [
+      {
+        "var_decl": {
+          "name": "z",
+          "dtype": "complex",
+          "unit": "mV"
+        }
+      },
+      {
+        "record": {
+          "channel": "r",
+          "var": "z",
+          "duration": {
+            "us": 1
+          },
+          "integration": {
+            "integration_type": "demod",
+            "scale_cos": {
+              "var": "z"
+            }
+          }
+        }
+      }
+    ]
+  }
+}

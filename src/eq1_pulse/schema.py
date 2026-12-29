@@ -5,7 +5,7 @@ commit:
 
 ``eq1_pulse.schema.json``
     A JSON Schema (draft 2020-12) whose root is the :class:`~eq1_pulse.models.PulseProgram`, with the
-    format version in its ``$id``.
+    format version in its ``$id``. ``$defs/ProgramArguments`` is what a program is invoked with.
 
 ``eq1_pulse.openapi.json``
     OpenAPI 3.1 with the same definitions under ``components/schemas``, including a named
@@ -32,6 +32,7 @@ from typing import Any, Final
 
 from pydantic import TypeAdapter
 
+from .models.arguments import ProgramArguments
 from .models.pulse_program import FORMAT_VERSION, PulseProgram
 
 __all__ = (
@@ -54,9 +55,18 @@ _DIALECT: Final = "https://json-schema.org/draft/2020-12/schema"
 def program_json_schema() -> dict[str, Any]:
     """Return the JSON Schema whose root is the program object.
 
+    ``ProgramArguments``, the program's invocation contract, is one of its definitions: nothing in a
+    program refers to it.
+
     :return: The schema, with ``$schema`` and ``$id`` set.
+    :raises ValueError: If a program and its arguments define one name differently.
     """
     schema = TypeAdapter(PulseProgram).json_schema(mode="validation")
+    arguments = TypeAdapter(ProgramArguments).json_schema(mode="validation")
+    definitions = schema["$defs"]
+    for name, definition in {**arguments.pop("$defs", {}), ProgramArguments.__name__: arguments}.items():
+        if definitions.setdefault(name, definition) != definition:
+            raise ValueError(f"the program and its arguments define {name!r} differently")
     return {"$schema": _DIALECT, "$id": _SCHEMA_ID, **schema}
 
 

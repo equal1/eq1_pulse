@@ -1,0 +1,38 @@
+{
+  "error": "its result is a bool",
+  "document": {
+    "eq1_pulse": "1.0",
+    "channels": {
+      "d": {
+        "direction": "out"
+      },
+      "r": {
+        "direction": "inout"
+      }
+    },
+    "body": [
+      {
+        "var_decl": {
+          "name": "z",
+          "dtype": "complex",
+          "unit": "mV"
+        }
+      },
+      {
+        "var_decl": {
+          "name": "x",
+          "dtype": "float"
+        }
+      },
+      {
+        "discriminate": {
+          "target": "x",
+          "source": "z",
+          "threshold": {
+            "mV": 1
+          }
+        }
+      }
+    ]
+  }
+}

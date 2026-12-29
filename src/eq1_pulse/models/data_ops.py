@@ -29,7 +29,7 @@ from .folding import check_fold
 from .identifier_str import ExternalSymbolStr, IdentifierStr
 from .pulse_types import PulseType
 from .reference_types import VarName
-from .schema_marks import resource
+from .schema_marks import branches_overlap, resource
 
 if TYPE_CHECKING:
     from .basic_types import (
@@ -110,6 +110,7 @@ type SymbolValue = Annotated[
     | Annotated[float, Tag("float")]
     | Annotated[complex_from_tuple, Tag("complex")],
     Discriminator(_symbol_value_tag),
+    branches_overlap(),
 ]
 """The value of a declared symbol (a parameter default or external constant): dimensional, boolean,
 or plain numeric.

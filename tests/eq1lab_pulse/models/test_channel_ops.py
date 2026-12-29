@@ -490,3 +490,25 @@ class TestFrequencyDuration:
         op = self.ADAPTER.validate_python(wire)
         assert op.duration == Duration(ns=4)
         assert self.ADAPTER.dump_python(op, mode="json") == wire
+
+
+def test_compensate_dc_with_ramps():
+    """The ramps are part of the duration, may fill it, and round-trip."""
+    comp = CompensateDC("ch1", duration={"ns": 40}, rise_time={"ns": 10}, fall_time={"ns": 30})
+    dumped = comp.model_dump(mode="json")
+    assert dumped == {
+        "dc_comp": {"channels": ["ch1"], "duration": {"ns": 40}, "rise_time": {"ns": 10}, "fall_time": {"ns": 30}}
+    }
+    assert CompensateDC.model_validate(dumped) == comp
+
+
+def test_compensate_dc_ramps_that_fill_the_duration_across_units():
+    """0.1 us + 0.2 us is a rounding step past 0.3 us, and fits it."""
+    ramps = {"duration": {"us": 0.3}, "rise_time": {"us": 0.1}, "fall_time": {"us": 0.2}}
+    CompensateDC.model_validate({"dc_comp": {"channels": ["ch1"], **ramps}})
+    SquarePulse.model_validate({"pulse_type": "square", "amplitude": {"mV": 1}, **ramps})
+
+
+def test_compensate_dc_ramps_longer_than_the_duration_are_refused():
+    with pytest.raises(ValidationError, match="may not exceed it"):
+        CompensateDC("ch1", duration={"ns": 40}, rise_time={"ns": 20}, fall_time={"ns": 21})

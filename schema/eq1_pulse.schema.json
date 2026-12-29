@@ -1142,7 +1142,7 @@
       "type": "object"
     },
     "ExternalParamValue": {
-      "oneOf": [
+      "anyOf": [
         {
           "$ref": "#/$defs/Time"
         },
@@ -2250,6 +2250,31 @@
       "title": "Play",
       "type": "object"
     },
+    "ProgramArguments": {
+      "additionalProperties": false,
+      "description": "What a caller supplies to invoke a stored program.\n\n``parameters`` is a scalar per declared parameter; ``sweeps`` is a list of nesting levels,\noutermost first, in which a one-entry level supplies a single sweep and a multi-entry level\nsupplies a group. The two are separate fields on purpose (see the module docstring).\n\nOnly the payload's own shape is validated here: every level is non-empty and no sweep name is\nsupplied in two levels. Matching a payload against a particular program -- name coverage, unit\nagreement, nesting agreement -- is ``check_arguments()`` in :mod:`~.utilities`, which is where\na program is in scope.",
+      "properties": {
+        "parameters": {
+          "additionalProperties": {
+            "$ref": "#/$defs/SymbolValue"
+          },
+          "propertyNames": {
+            "$ref": "#/$defs/IdentifierStr"
+          },
+          "title": "Parameters",
+          "type": "object"
+        },
+        "sweeps": {
+          "items": {
+            "$ref": "#/$defs/SweepLevel"
+          },
+          "title": "Sweeps",
+          "type": "array"
+        }
+      },
+      "title": "ProgramArguments",
+      "type": "object"
+    },
     "PulseDecl": {
       "additionalProperties": false,
       "description": "Pulse declaration operation.\n\nPulses must be declared before they can be referred to.\nPulse declarations are scoped to the surrounding context and its children.",
@@ -2324,6 +2349,14 @@
           "$ref": "#/$defs/DigitalTriggerPulse"
         }
       ]
+    },
+    "QualifiedSweepValue": {
+      "additionalProperties": {
+        "$ref": "#/$defs/SweepValue"
+      },
+      "description": "A sweep value tagged with the unit it is expressed in: ``{\"mV\": {...}}``.\n\nThe list-valued lift of the ``{\"mV\": 100}`` wrapper :data:`~.data_ops.SymbolValue` already uses\nfor a scalar quantity. Exactly one key, and it must be a known unit -- checked with\n:func:`~.basic_types.dimension_tag_of_unit_mapping`, the same reader\n:data:`~.data_ops.SymbolValue` discriminates with, so a new unit needs no change here.\n\nA supplied value with *no* unit is the bare :data:`~.sweeps.SweepValue`, not this -- see\n:data:`SweepArgument`.",
+      "title": "QualifiedSweepValue",
+      "type": "object"
     },
     "Radians": {
       "additionalProperties": false,
@@ -3073,6 +3106,16 @@
       "title": "Strict",
       "type": "object"
     },
+    "SweepArgument": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SweepValue"
+        },
+        {
+          "$ref": "#/$defs/QualifiedSweepValue"
+        }
+      ]
+    },
     "SweepDecl": {
       "additionalProperties": false,
       "description": "Sweep declaration operation: one named list of values, supplied at invocation.\n\n:class:`SweepSpec` plus ``op_type`` and nothing else. This is the form used at top level; a\nmember of a :class:`SweepGroup` is the bare specification.\n\nSweep declarations are scoped to the surrounding context and its children, exactly as\n:class:`~.data_ops.ParameterDecl` is.",
@@ -3189,6 +3232,15 @@
         "sweep_group"
       ],
       "title": "SweepGroup",
+      "type": "object"
+    },
+    "SweepLevel": {
+      "additionalProperties": {
+        "$ref": "#/$defs/SweepArgument"
+      },
+      "propertyNames": {
+        "$ref": "#/$defs/IdentifierStr"
+      },
       "type": "object"
     },
     "SweepSource": {
@@ -3376,7 +3428,7 @@
       ]
     },
     "SymbolValue": {
-      "oneOf": [
+      "anyOf": [
         {
           "$ref": "#/$defs/Time"
         },

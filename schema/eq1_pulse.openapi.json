@@ -1284,7 +1284,7 @@
         "type": "object"
       },
       "ExternalParamValue": {
-        "oneOf": [
+        "anyOf": [
           {
             "$ref": "#/components/schemas/Time"
           },
@@ -3936,7 +3936,7 @@
         ]
       },
       "SymbolValue": {
-        "oneOf": [
+        "anyOf": [
           {
             "$ref": "#/components/schemas/Time"
           },

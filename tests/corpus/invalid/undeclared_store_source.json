@@ -1,0 +1,22 @@
+{
+  "error": "variable 'a' is not declared",
+  "document": {
+    "eq1_pulse": "1.0",
+    "channels": {
+      "d": {
+        "direction": "out"
+      },
+      "r": {
+        "direction": "inout"
+      }
+    },
+    "body": [
+      {
+        "store": {
+          "key": "k",
+          "source": "a"
+        }
+      }
+    ]
+  }
+}
