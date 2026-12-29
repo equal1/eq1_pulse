@@ -7,13 +7,18 @@ payload that fits (no findings) and one that does not (a finding naming the decl
 nesting drift both what the payload asserted and what the program says).
 """
 
+from collections.abc import Callable
+from typing import Literal
+
 import pytest
 
 from eq1_pulse.builder import (
+    assign,
     build_sequence,
     expr,
     ext,
     extern_decl,
+    external_block,
     for_,
     if_,
     param_decl,
@@ -546,3 +551,159 @@ def test_a_negative_offset_to_a_duration_is_accepted():
 def test_a_parameter_outside_its_declaration_is_a_finding(parameters: dict[str, object], category: str):
     """A parameter's unit, dtype and limits, each on its own."""
     assert category in _categories(_check_typed(**parameters))
+
+
+@pytest.mark.parametrize("dtype", ["float", "complex"])
+def test_a_complex_array_has_no_limits_to_compare(dtype: Literal["float", "complex"]):
+    """Its real parts are not its span; a ``float`` sweep still reports the dtype."""
+    with build_sequence() as seq:
+        sweep_decl("a", dtype, limits=ValueLimits(minimum=1, maximum=2, allowed=[1, 2]))
+
+    findings = check_arguments(seq, _args({"sweeps": [{"a": [[1, 2], [3, 4]]}]}))
+
+    assert _categories(findings) == ([] if dtype == "complex" else ["dtype"])
+
+
+def _limited(limits: ValueLimits, values: object) -> list[str]:
+    """Check *values* for a ``float`` sweep declared with *limits*, returning the categories found."""
+    with build_sequence() as seq:
+        sweep_decl("a", "float", limits=limits)
+
+    return _categories(check_arguments(seq, _args({"sweeps": [{"a": values}]})))
+
+
+@pytest.mark.parametrize(
+    ("limits", "values"),
+    [
+        (ValueLimits(allowed=[0, 0.1, 0.2, 0.3]), {"start": 0, "stop": 0.3, "step": 0.1}),
+        (ValueLimits(allowed=[0, 0.3]), [0.3 - 0.1 - 0.2, 0.3]),
+        (ValueLimits(maximum=0.3), [0.1 * 3]),
+        (ValueLimits(minimum=0), [0.3 - 0.1 - 0.2, 1.0]),
+    ],
+)
+def test_a_rounding_step_is_within_limits(limits: ValueLimits, values: object):
+    """Computed values are compared with the declared ones up to rounding."""
+    assert _limited(limits, values) == []
+
+
+@pytest.mark.parametrize(
+    ("limits", "values"),
+    [
+        (ValueLimits(allowed=[1e-9, 1.0]), [1.9e-9]),
+        (ValueLimits(allowed=[0]), [1e-15]),
+        (ValueLimits(allowed=[]), [1.0]),
+        (ValueLimits(maximum=1e-9), [2e-9]),
+        (ValueLimits(minimum=0), [-1e-15]),
+    ],
+)
+def test_the_tolerance_does_not_reach_another_value(limits: ValueLimits, values: object):
+    """A small value stays distinct from another one, and nothing is in an empty ``allowed``."""
+    assert _limited(limits, values) == ["limits"]
+
+
+@pytest.mark.parametrize("values", [{"start": 0, "stop": 1, "num": 2}, [0.0, 1.0]])
+def test_a_boolean_sweep_takes_0_and_1_written_as_floats(values: object):
+    """A linear space gives floats."""
+    with build_sequence() as seq:
+        sweep_decl("on", "bool")
+
+    assert check_arguments(seq, _args({"sweeps": [{"on": values}]})) == []
+
+
+def _waits_in_a_loop(body: Callable[[], None]) -> list[str]:
+    """Check a negative sweep of ``t``, *body* being run in the loop over it."""
+    with build_sequence() as seq:
+        sweep_decl("t", "int", unit="ns")
+        var_decl("t", "int", unit="ns")
+        with for_("t", sweep("t")):
+            body()
+
+    return _categories(check_arguments(seq, _args({"sweeps": [{"t": [-4, 4]}]})))
+
+
+def _wait_on_t() -> None:
+    wait("q", duration=var("t"))
+
+
+def _under_a_counter_of_the_name() -> None:
+    with repeat(2, var="t", axis="again"):
+        _wait_on_t()
+
+
+def _after_an_assignment() -> None:
+    assign("t", 4)
+    _wait_on_t()
+
+
+def _after_a_branch_that_assigns() -> None:
+    var_decl("flag", "bool")
+    with if_(var("flag")):
+        assign("t", 4)
+    _wait_on_t()
+
+
+def _after_an_external_block_that_writes() -> None:
+    external_block(program="cal.tune", channels={"q": "q"}, results={"best": "t"}, duration={"ns": 40})
+    _wait_on_t()
+
+
+def _under_a_declaration_of_the_name() -> None:
+    with sub_sequence():
+        var_decl("t", "int", unit="ns")
+        _wait_on_t()
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        _under_a_counter_of_the_name,
+        _after_an_assignment,
+        _after_a_branch_that_assigns,
+        _after_an_external_block_that_writes,
+        _under_a_declaration_of_the_name,
+    ],
+)
+def test_a_loop_variable_that_was_replaced_is_not_its_sweep(body: Callable[[], None]):
+    """A duration read from the name after that is not one of the sweep's items."""
+    assert _waits_in_a_loop(body) == []
+
+
+def _before_an_assignment() -> None:
+    _wait_on_t()
+    assign("t", 4)
+
+
+def _after_a_counter_of_the_name() -> None:
+    with repeat(2, var="t", axis="again"):
+        pass
+    _wait_on_t()
+
+
+def _after_a_write_to_a_shadowing_variable() -> None:
+    with sub_sequence():
+        var_decl("t", "int", unit="ns")
+        assign("t", 4)
+    _wait_on_t()
+
+
+@pytest.mark.parametrize(
+    "body", [_wait_on_t, _before_an_assignment, _after_a_counter_of_the_name, _after_a_write_to_a_shadowing_variable]
+)
+def test_a_loop_variable_still_stands_for_its_sweep(body: Callable[[], None]):
+    """A negative item reaches the duration."""
+    assert _waits_in_a_loop(body) == ["value"]
+
+
+@pytest.mark.parametrize("first_body", [None, _after_an_assignment])
+def test_a_later_loop_binds_the_name_to_its_sweep_again(first_body: Callable[[], None] | None):
+    """Whatever an earlier loop did with the variable."""
+    with build_sequence() as seq:
+        sweep_decl("t", "int", unit="ns")
+        var_decl("t", "int", unit="ns")
+        with for_("t", sweep("t"), axis="first"):
+            if first_body is not None:
+                first_body()
+        with for_("t", sweep("t"), axis="second"):
+            _wait_on_t()
+
+    assert _categories(check_arguments(seq, _args({"sweeps": [{"t": [-4, 4]}]}))) == ["value"]

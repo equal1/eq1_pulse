@@ -31,6 +31,7 @@ is accepted as being in the declared one -- that is not a finding.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterable, Sized
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -40,8 +41,10 @@ from pydantic import BaseModel, RootModel
 
 from ..models.arguments import ProgramArguments, QualifiedSweepValue
 from ..models.basic_types import LinSpace, Range
-from ..models.data_ops import ParameterDecl
+from ..models.channel_ops import Measure, Record
+from ..models.data_ops import Assign, Discriminate, ParameterDecl, VariableDecl
 from ..models.expressions import ExprBase, IndexExpr, SweepExpr, SymbolExpr, sweep_names_in
+from ..models.external_block import ExternalBlock
 from ..models.reference_types import VariableRef
 from ..models.schema_marks import DIMENSION_KEY, field_marks
 from ..models.sequence import Conditional, Iteration, OpSequence, Repetition, Strict, Switch, Unrolled, While
@@ -156,21 +159,44 @@ def _consumed_by(iteration: Iteration) -> frozenset[str]:
     return frozenset(names)
 
 
-def _gather(sequence: OpSequence, found: _Declarations, bound: dict[str, str]) -> None:
+def _written_by(item: object) -> set[str]:
+    """Return the variables the operation *item* writes.
+
+    :param item: An operation without a body
+    :return: Their names
+    """
+    if isinstance(item, Assign | Discriminate):
+        return {item.target.var}
+    if isinstance(item, Record | Measure):
+        return {item.var.var}
+    if isinstance(item, ExternalBlock) and item.results is not None:
+        return {ref.var for ref in item.results.values()}
+    return set()
+
+
+def _gather(sequence: OpSequence, found: _Declarations, bound: dict[str, str]) -> set[str]:
     """Walk *sequence* pre-order, recording declarations and consuming loops into *found*.
 
-    Scoping is not reconstructed -- a program from the builder has no colliding names, and this is
-    advisory. Declaration order is pre-order position; loop nesting order is the order the loops
-    are entered, so an outer loop precedes the loops in its body.
+    Declarations are collected without regard to their scope -- a program from the builder has no
+    colliding names, and this is advisory. Declaration order is pre-order position; loop nesting order
+    is the order the loops are entered, so an outer loop precedes the loops in its body.
+
+    A loop variable stops standing for its sweep where its name is declared or bound again, for that
+    scope, and where it is written, from there on: a write in a nested body counts too, as a missed
+    finding is better than a false one.
 
     :param sequence: The operation sequence to walk
     :param found: The accumulator to fill
-    :param bound: The loop variables in scope that iterate a sweep, against its name
+    :param bound: The loop variables in scope that iterate a sweep, against its name; changed in place
+    :return: The names written here that belong to an enclosing scope
     """
+    own: set[str] = set()
+    written: set[str] = set()
     for item in sequence.items:
         _gather_durations(item, bound, found)
+        writes: set[str] = set()
         if isinstance(item, OpSequence):
-            _gather(item, found, bound)
+            writes = _gather(item, found, dict(bound))
         elif isinstance(item, SweepDecl):
             found.sweep_specs[item.name] = item
             found.sweep_levels.append(frozenset({item.name}))
@@ -179,8 +205,11 @@ def _gather(sequence: OpSequence, found: _Declarations, bound: dict[str, str]) -
             for spec in item.sweeps:
                 found.sweep_specs[spec.name] = spec
             found.sweep_levels.append(members)
-        elif isinstance(item, ParameterDecl):
-            found.parameters[item.name] = item
+        elif isinstance(item, VariableDecl | ParameterDecl):
+            if isinstance(item, ParameterDecl):
+                found.parameters[item.name] = item
+            own.add(item.name)
+            bound.pop(item.name, None)
         elif isinstance(item, Iteration):
             # A sweep may be iterated by several loops -- one per unrolled copy, say; it takes its
             # place in the nesting order from the first.
@@ -191,19 +220,32 @@ def _gather(sequence: OpSequence, found: _Declarations, bound: dict[str, str]) -
             # A loop variable reused by an inner loop no longer stands for the outer one's sweep.
             rebound = {ref.var for ref in (item.var if isinstance(item.var, list) else [item.var])}
             inner = {name: sweep for name, sweep in bound.items() if name not in rebound}
-            _gather(item.body, found, inner | _bound_by(item))
-        elif isinstance(item, Repetition | While | Strict):
-            _gather(item.body, found, bound)
+            writes = _gather(item.body, found, inner | _bound_by(item)) - rebound
+        elif isinstance(item, Repetition):
+            counter = set() if item.var is None else {item.var.var}
+            inner = {name: sweep for name, sweep in bound.items() if name not in counter}
+            writes = _gather(item.body, found, inner) - counter
+        elif isinstance(item, While | Strict):
+            writes = _gather(item.body, found, dict(bound))
         elif isinstance(item, Conditional):
-            _gather(item.body, found, bound)
+            # One branch runs, so a write in one says nothing about the other.
+            writes = _gather(item.body, found, dict(bound))
             if item.else_ is not None:
-                _gather(item.else_, found, bound)
+                writes |= _gather(item.else_, found, dict(bound))
         elif isinstance(item, Switch):
             for body in item.bodies():
-                _gather(body, found, bound)
+                writes |= _gather(body, found, dict(bound))
         elif isinstance(item, Unrolled):
+            # The copies run one after another.
             for body in item.bodies:
-                _gather(body, found, bound)
+                writes |= _gather(body, found, {name: sweep for name, sweep in bound.items() if name not in writes})
+        else:
+            writes = _written_by(item)
+        # A write to a name this sequence declares is that variable's, not an enclosing one's.
+        for name in writes - own:
+            bound.pop(name, None)
+            written.add(name)
+    return written
 
 
 def _program_structure(found: _Declarations) -> list[frozenset[str]]:
@@ -294,7 +336,8 @@ def _endpoints_of(value: SweepArgument) -> tuple[float, float] | None:
     stop = getattr(inner, "stop", None)
     if isinstance(start, int | float) and isinstance(stop, int | float):
         return (float(min(start, stop)), float(max(start, stop)))
-    if not isinstance(inner, Iterable):
+    # `float` of a numpy complex only warns, and would give the span of the real parts.
+    if not isinstance(inner, Iterable) or (isinstance(inner, np.ndarray) and np.iscomplexobj(inner)):
         return None
     try:
         values = [float(item) for item in inner]
@@ -335,7 +378,7 @@ def _scalar_and_unit(bound: object) -> tuple[float, str | None] | None:
 
 
 def _fits(item: object, dtype: str) -> bool:
-    """Whether *item* is a value of *dtype*: a whole float is an ``int``, 0 and 1 are ``bool`` too.
+    """Whether *item* is a value of *dtype*: a whole float is an ``int``, 0 and 1, whole or float, are ``bool``.
 
     An array of booleans is loaded as one of 0 and 1, so those are how a ``bool`` sweep arrives.
 
@@ -344,7 +387,7 @@ def _fits(item: object, dtype: str) -> bool:
     :return: :obj:`True` if it fits
     """
     if dtype == "bool":
-        return isinstance(item, int | np.integer | np.bool_) and item in (0, 1)
+        return isinstance(item, int | float | np.integer | np.floating | np.bool_) and item in (0, 1)
     if isinstance(item, bool | np.bool_):
         return False
     if dtype == "int":
@@ -621,6 +664,21 @@ def _limit_findings(name: str, spec: SweepSpec, value: SweepArgument) -> list[Fi
     return _bound_findings(f"sweep {name!r} spans", spec.limits, _unit_of(value) or spec.unit, low, high, items)
 
 
+def _close(number: float, bound: float, *magnitudes: float) -> bool:
+    """Whether *number* is *bound* up to rounding.
+
+    ``0.1 * 3`` is a rounding step past ``0.3``; the absolute part, scaled by *magnitudes*, lets a
+    computed zero match ``0``.
+
+    :param number: A supplied value
+    :param bound: A declared one
+    :param magnitudes: Values giving the size the two are computed at
+    :return: :obj:`True` if they are the same number
+    """
+    scale = max((abs(each) for each in magnitudes if math.isfinite(each)), default=0.0)
+    return math.isclose(number, bound, rel_tol=1e-9, abs_tol=1e-12 * scale)
+
+
 def _bound_findings(
     what: str, limits: ValueLimits, value_unit: str | None, low: float, high: float, items: list[float]
 ) -> list[Finding]:
@@ -641,16 +699,16 @@ def _bound_findings(
 
     findings: list[Finding] = []
     lower = comparable(limits.minimum)
-    if lower is not None and low < lower:
+    if lower is not None and low < lower and not _close(low, lower, low, high, lower):
         findings.append(Finding("limits", f"{what} down to {low} but its declared minimum is {lower}"))
     upper = comparable(limits.maximum)
-    if upper is not None and high > upper:
+    if upper is not None and high > upper and not _close(high, upper, low, high, upper):
         findings.append(Finding("limits", f"{what} up to {high} but its declared maximum is {upper}"))
     if limits.allowed is not None:
         allowed = [number for bound in limits.allowed if (number := comparable(bound)) is not None]
         # Compared only when every allowed value can be: one in another unit might be the same one.
         if len(allowed) == len(limits.allowed):
-            wrong = [item for item in items if item not in allowed]
+            wrong = [item for item in items if not any(_close(item, each, *allowed) for each in allowed)]
             if wrong:
                 findings.append(Finding("limits", f"{what} {wrong[0]}, which is not one of the allowed {allowed}"))
     return findings

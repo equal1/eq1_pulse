@@ -268,10 +268,14 @@ class _Types:
                 kind = self.kind(iterable) if isinstance(iterable, ExprBase) else _items_kind(iterable)
                 if kind == "complex":
                     self.written_complex(ref.var, "iterates complex items")
-                self.symbols.setdefault(ref.var, kind)
+                # A declaration of the name gives the variable its type; without one its items do, not an outer loop.
+                if ref.var not in self.dtypes:
+                    self.symbols[ref.var] = kind
                 self.variables.add(ref.var)
         elif isinstance(loop, Repetition) and loop.var is not None:
-            self.symbols.setdefault(loop.var.var, "real")
+            # The counter is the loop's own: an outer name of the same spelling says nothing about it.
+            self.symbols[loop.var.var] = "real"
+            self.dtypes.pop(loop.var.var, None)
             self.variables.add(loop.var.var)
 
     def declared_dtype(self, node: Any) -> str | None:
@@ -604,16 +608,19 @@ class _Dimensions:
         self.symbols: dict[str, str | None] = {}
         self.externals: dict[str, str | None] = {}
         self.sweeps: dict[str, str | None] = {}
+        self.declared: dict[str, str | None] = {}
+        """The dimension each variable's or parameter's declaration gives, by name."""
 
     def scope(self) -> _Dimensions:
         """A copy for a nested body, whose declarations end with it."""
         inner = _Dimensions()
         inner.symbols, inner.externals, inner.sweeps = dict(self.symbols), dict(self.externals), dict(self.sweeps)
+        inner.declared = dict(self.declared)
         return inner
 
     def collect(self, value: Any) -> None:
         if isinstance(value, VariableDecl | ParameterDecl):
-            self.symbols[value.name] = _unit_dimension(value.unit)
+            self.symbols[value.name] = self.declared[value.name] = _unit_dimension(value.unit)
         elif isinstance(value, ExternalDecl):
             self.externals[str(value.name)] = _unit_dimension(value.unit)
         elif isinstance(value, SweepDecl):
@@ -627,18 +634,20 @@ class _Dimensions:
 
         An item of a sweep has the sweep's dimension; ranges, linspaces and indices are not followed.
         A loop variable declared without a unit takes it; one declared with a unit of another
-        dimension is refused.
+        dimension is refused. A repeat's counter has none.
         """
+        if isinstance(loop, Repetition) and loop.var is not None:
+            self.symbols[loop.var.var] = None
+            self.declared.pop(loop.var.var, None)
         if not isinstance(loop, Iteration):
             return
         refs = loop.var if isinstance(loop.var, list) else [loop.var]
         iterables = loop.items if isinstance(loop.items, list) else [loop.items]
         for ref, iterable in zip(refs, iterables, strict=False):
             found = self.of(iterable) if isinstance(iterable, ExprBase) else None
-            declared = self.symbols.get(ref.var)
-            if declared is None:
-                self.symbols[ref.var] = found
-            elif found is not None and found != declared:
+            declared = self.declared.get(ref.var)
+            self.symbols[ref.var] = declared or found
+            if declared is not None and found is not None and found != declared:
                 raise ValueError(f"loop variable {ref.var!r} is declared a {declared} but iterates a {found}")
 
     def of(self, node: Any) -> str | None:

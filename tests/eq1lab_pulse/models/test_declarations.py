@@ -76,3 +76,20 @@ def test_complex_literal_items_need_a_complex_variable() -> None:
     PulseProgram(body=OpSequence([VariableDecl("x", dtype="complex"), iteration]))
     with pytest.raises(ValueError, match="iterates complex items"):
         PulseProgram(body=OpSequence([VariableDecl("x", dtype="float"), iteration]))
+
+
+def _wait_on(name: str) -> dict[str, Any]:
+    return {"wait": {"channels": ["q"], "duration": {"var": name}}}
+
+
+@pytest.mark.parametrize("outer", ["complex", "bool"])
+def test_a_counter_takes_no_type_from_an_outer_variable(outer: str) -> None:
+    _doc(_var("c", outer, None), {"repeat": {"count": 2, "var": "c", "body": [_wait_on("c")]}})
+
+
+def test_an_undeclared_loop_variable_takes_the_type_of_its_own_items() -> None:
+    """Not that of an outer loop's variable of the same name."""
+    real = {"start": 0, "stop": 1, "num": 2}
+    inner = {"for": {"var": "v", "items": real, "axis": "i", "body": [_wait_on("v")]}}
+    outer = {"for": {"var": "v", "items": {"sweep": "iq"}, "axis": "o", "body": [inner]}}
+    _doc({"sweep_decl": {"name": "iq", "dtype": "complex"}}, outer)

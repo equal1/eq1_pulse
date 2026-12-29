@@ -187,3 +187,16 @@ def test_a_model_in_a_list_is_checked() -> None:
     }
     with pytest.raises(ValidationError, match=r"Indices\.count is a plain number, but its value is a time"):
         _doc(zipped)
+
+
+def test_a_counter_has_no_dimension_of_an_outer_variable() -> None:
+    wait = {"wait": {"channels": ["q"], "duration": {"var": "v"}}}
+    _doc({"repeat": {"count": 2, "var": "v", "body": [wait]}})
+
+
+def test_an_undeclared_loop_variable_takes_the_dimension_of_its_own_items() -> None:
+    """Not that of an outer loop's variable of the same name."""
+    volts = {"sweep_decl": {"dtype": "float", "unit": "V", "name": "levels"}}
+    inner = {"for": {"var": "u", "items": {"sweep": "levels"}, "axis": "i", "body": []}}
+    outer = {"for": {"var": "u", "items": {"sweep": "delays"}, "axis": "o", "body": [inner]}}
+    _doc(_SWEEP, volts, outer)
