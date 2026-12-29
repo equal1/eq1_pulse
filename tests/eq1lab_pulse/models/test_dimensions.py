@@ -57,6 +57,22 @@ class TestAccepted:
     def test_voltages_in_different_units_add(self) -> None:
         _doc(_assign("v", _bin("+", _sym("v"), _sym("w"))))
 
+    @pytest.mark.parametrize(
+        "operation",
+        [
+            _assign("t", _sym("u")),
+            _assign("t", {"us": 1}),
+            _assign("t", _bin("+", _sym("t"), _sym("u"))),
+            _assign("flag", _cmp(">", _sym("t"), _sym("u"))),
+        ],
+    )
+    def test_times_in_different_units(self, operation: Any) -> None:
+        _doc({"var_decl": {"dtype": "float", "unit": "us", "name": "u"}}, operation)
+
+    def test_a_loop_variable_declared_in_another_unit_of_the_sweeps_dimension(self) -> None:
+        loop = {"for": {"var": "t", "items": {"sweep": "delays"}, "body": [_wait(_sym("t"))]}}
+        _doc(_SWEEP, loop)
+
     def test_a_bare_number_combines_with_anything(self) -> None:
         _doc(_assign("v", _bin("+", _sym("v"), {"value": 1})), _assign("x", _bin("-", _sym("t"), _sym("x"))))
 

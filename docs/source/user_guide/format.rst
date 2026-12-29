@@ -235,8 +235,22 @@ the units of the declarations it reads. ``+``, ``-``, ``%``, a comparison, ``min
 refused where both operands have known dimensions that differ, and so is a value whose dimension
 differs from its field's ``x-eq1-dimension``, or an ``assign`` to a variable declared in another
 dimension. A bare number, or a value declared without a unit, has no dimension and combines with
-anything. ``*`` and ``/`` are not checked. A loop variable declared without a unit takes its
-sweep's dimension.
+anything. ``*`` and ``/`` are not checked. A ``for``'s variable declared without a unit, or not
+declared, takes its sweep's unit.
+
+**Units** of one dimension convert into one another. A value keeps its physical size when it goes
+into a variable declared in another of them, by ``assign`` or as a ``for``'s item: 5 ns in a
+variable declared in ``us`` is 0.005. So do operands in different units of one dimension, in ``+``,
+``-``, ``/``, ``%``, a comparison, ``min`` and ``max``: 1 us equals 1000 ns, and 1 us / 1 ns is
+1000. Only the units in the table of quantities convert; any other unit string has no dimension, so
+nothing converts it.
+
+The format doesn't define yet which unit a bare number takes beside or in place of a quantity, what a
+variable declared without a unit holds, or what happens when an ``int`` or ``bool`` variable is given
+a value it can't hold, such as a fraction.
+
+None of this applies to :func:`~eq1_pulse.utilities.check_arguments.check_arguments`, which compares
+a supplied unit with the declared one as written and never converts.
 
 The functions are ``min``, ``max`` (at least two operands), ``abs``, ``sqrt``, ``sin``, ``cos``,
 ``tan``, ``exp``, ``log``, ``real``, ``imag`` and ``conj``. The expression wire forms are listed in
