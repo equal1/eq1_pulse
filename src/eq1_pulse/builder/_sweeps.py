@@ -112,7 +112,7 @@ def sweep_decl(
     unit: str | None = None,
     default: SweepValueLike | None = None,
     limits: ValueLimits | None = None,
-) -> None:
+) -> Expr:
     """Declare a sweep: a named list of values the program is invoked over, one run per item.
 
     A sweep is the list-valued sibling of a parameter. Its values are always caller-supplied, with
@@ -132,6 +132,8 @@ def sweep_decl(
     :param unit: Optional unit string (e.g., "mV", "ns", "GHz") for the sweep's items
     :param default: Values used if none are supplied at invocation, or :obj:`None` if required
     :param limits: Declared bounds on each item, or :obj:`None` if unbounded
+
+    :return: The sweep, as an expression, as ``sweep(name)`` gives it
 
     :raises RuntimeError: If not called within a sequence context, or the sweep is already declared
         in the current context
@@ -165,13 +167,14 @@ def sweep_decl(
             SweepSpec(name=name, dtype=dtype, shape=shape, unit=unit, default=default, limits=limits)
         )
         _register_sweep(name, state.open_sweep_group_id)
-        return
+        return sweep(name)
 
     _register_sweep(name, None)
     _add_to_sequence(
         context,
         SweepDecl(name=name, dtype=dtype, shape=shape, unit=unit, default=default, limits=limits),
     )
+    return sweep(name)
 
 
 @contextmanager

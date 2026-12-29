@@ -31,7 +31,7 @@ carve-out lives in an annotation -- :obj:`VarName` -- rather than in the class:
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Annotated, Any, Final, TypedDict, Union, cast, get_args
+from typing import TYPE_CHECKING, Annotated, Any, Final, Never, TypedDict, Union, cast, get_args
 
 from pydantic import BaseModel, Discriminator, GetCoreSchemaHandler, GetJsonSchemaHandler, RootModel, Tag
 from pydantic_core import core_schema
@@ -42,6 +42,8 @@ from .identifier_str import ExternalSymbolStr, IdentifierStr
 if TYPE_CHECKING:
     from pydantic.json_schema import JsonSchemaValue
     from pydantic_core import CoreSchema
+
+    from ..builder._expressions import Expr, _ExprOperand
 
 __all__ = (
     "ChannelRef",
@@ -106,7 +108,134 @@ class Reference(NoExtrasModel):
         return super().__eq__(value)
 
 
-class VariableRef(Reference):
+class _ExpressionOperand:
+    """The operators and methods of :class:`~eq1_pulse.builder._expressions.Expr`, on a reference to a value.
+
+    Each gives what the same one gives on ``expr(reference)``, so ``var("a") - var("b")`` is an
+    expression. ``==`` and ``!=`` are not among them: they compare the Python objects, and
+    :meth:`eq` / :meth:`ne` build the comparisons.
+
+    The expression builder is imported when an operator runs, so that loading the models does not load it.
+    """
+
+    def _expr(self) -> Expr:
+        from ..builder._expressions import expr
+
+        return expr(self)  # type: ignore[arg-type]
+
+    def __bool__(self) -> Never:
+        """Refuse a truth value, as :meth:`~eq1_pulse.builder._expressions.Expr.__bool__` does.
+
+        ``var("a") and var("b")`` would otherwise be ``var("b")``, and ``not var("a")`` :obj:`False`.
+        """
+        self._expr().__bool__()
+
+    def __add__(self, other: _ExprOperand) -> Expr:
+        return self._expr().__add__(other)
+
+    def __radd__(self, other: _ExprOperand) -> Expr:
+        return self._expr().__radd__(other)
+
+    def __sub__(self, other: _ExprOperand) -> Expr:
+        return self._expr().__sub__(other)
+
+    def __rsub__(self, other: _ExprOperand) -> Expr:
+        return self._expr().__rsub__(other)
+
+    def __mul__(self, other: _ExprOperand) -> Expr:
+        return self._expr().__mul__(other)
+
+    def __rmul__(self, other: _ExprOperand) -> Expr:
+        return self._expr().__rmul__(other)
+
+    def __truediv__(self, other: _ExprOperand) -> Expr:
+        return self._expr().__truediv__(other)
+
+    def __rtruediv__(self, other: _ExprOperand) -> Expr:
+        return self._expr().__rtruediv__(other)
+
+    def __mod__(self, other: _ExprOperand) -> Expr:
+        return self._expr().__mod__(other)
+
+    def __rmod__(self, other: _ExprOperand) -> Expr:
+        return self._expr().__rmod__(other)
+
+    def __lt__(self, other: _ExprOperand) -> Expr:
+        return self._expr().__lt__(other)
+
+    def __le__(self, other: _ExprOperand) -> Expr:
+        return self._expr().__le__(other)
+
+    def __gt__(self, other: _ExprOperand) -> Expr:
+        return self._expr().__gt__(other)
+
+    def __ge__(self, other: _ExprOperand) -> Expr:
+        return self._expr().__ge__(other)
+
+    def __neg__(self) -> Expr:
+        return self._expr().__neg__()
+
+    def __abs__(self) -> Expr:
+        return self._expr().__abs__()
+
+    def eq(self, other: _ExprOperand) -> Expr:
+        """Build the expression of equality with *other*, as :meth:`~eq1_pulse.builder._expressions.Expr.eq` does."""
+        return self._expr().eq(other)
+
+    def ne(self, other: _ExprOperand) -> Expr:
+        """Build the expression of inequality with *other*, as :meth:`~eq1_pulse.builder._expressions.Expr.ne` does."""
+        return self._expr().ne(other)
+
+    def lt(self, other: _ExprOperand) -> Expr:
+        """Build the expression of ``self < other``, as :meth:`~eq1_pulse.builder._expressions.Expr.lt` does."""
+        return self._expr().lt(other)
+
+    def le(self, other: _ExprOperand) -> Expr:
+        """Build the expression of ``self <= other``, as :meth:`~eq1_pulse.builder._expressions.Expr.le` does."""
+        return self._expr().le(other)
+
+    def gt(self, other: _ExprOperand) -> Expr:
+        """Build the expression of ``self > other``, as :meth:`~eq1_pulse.builder._expressions.Expr.gt` does."""
+        return self._expr().gt(other)
+
+    def ge(self, other: _ExprOperand) -> Expr:
+        """Build the expression of ``self >= other``, as :meth:`~eq1_pulse.builder._expressions.Expr.ge` does."""
+        return self._expr().ge(other)
+
+    def and_(self, other: _ExprOperand) -> Expr:
+        """Build the expression of the conjunction with *other*.
+
+        As :meth:`~eq1_pulse.builder._expressions.Expr.and_` does.
+        """
+        return self._expr().and_(other)
+
+    def or_(self, other: _ExprOperand) -> Expr:
+        """Build the expression of the disjunction with *other*.
+
+        As :meth:`~eq1_pulse.builder._expressions.Expr.or_` does.
+        """
+        return self._expr().or_(other)
+
+    def not_(self) -> Expr:
+        """Build the negation, as :meth:`~eq1_pulse.builder._expressions.Expr.not_` does."""
+        return self._expr().not_()
+
+    def conj(self) -> Expr:
+        """Build the complex conjugate, as :meth:`~eq1_pulse.builder._expressions.Expr.conj` does."""
+        return self._expr().conj()
+
+    @property
+    def real(self) -> Expr:
+        """The real part, as :attr:`~eq1_pulse.builder._expressions.Expr.real` gives it."""
+        return self._expr().real
+
+    @property
+    def imag(self) -> Expr:
+        """The imaginary part, as :attr:`~eq1_pulse.builder._expressions.Expr.imag` gives it."""
+        return self._expr().imag
+
+
+class VariableRef(_ExpressionOperand, Reference):
     """Reference to a variable, spelled ``{"var": "amp"}``.
 
     Variables must be declared in the surrounding context or one of its parents.
@@ -121,7 +250,7 @@ class VariableRef(Reference):
     """The name of the variable being referenced."""
 
 
-class ExternalRef(Reference):
+class ExternalRef(_ExpressionOperand, Reference):
     """Reference to a constant that is resolved outside the program, spelled ``{"ext": "q0.f01"}``.
 
     External symbols must be declared in the surrounding context or one of its parents. Their value

@@ -5,6 +5,8 @@ from pydantic import ValidationError
 
 from eq1_pulse.builder import (
     build_program,
+    ext,
+    extern_decl,
     external_block,
     full_integration,
     measure,
@@ -65,6 +67,14 @@ class TestBuildProgram:
         with build_program() as doc:
             external_block("q1_drive", "q1_readout", program="cal.mixer", duration="1us")
         assert set(doc.channels) == {"q1_drive", "q1_readout"}
+
+    def test_external_names_with_numeric_segments_round_trip(self):
+        with build_program() as doc:
+            extern_decl("qubits.0.f01", "float", unit="GHz")
+            set_frequency("q0_drive", ext("qubits.0.f01"))
+        text = doc.model_dump_json()
+        assert text.count('"qubits.0.f01"') == 2
+        assert PulseProgram.model_validate_json(text) == doc
 
     def test_version_is_written(self):
         assert _readout_program().eq1_pulse == FORMAT_VERSION == "1.0"
