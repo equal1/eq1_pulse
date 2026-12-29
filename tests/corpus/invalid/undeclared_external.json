@@ -1,0 +1,30 @@
+{
+  "error": "external constant 'q1.amp' is not declared",
+  "document": {
+    "eq1_pulse": "1.0",
+    "channels": {
+      "d": {
+        "direction": "out"
+      },
+      "r": {
+        "direction": "inout"
+      }
+    },
+    "body": [
+      {
+        "play": {
+          "channel": "d",
+          "pulse": {
+            "pulse_type": "square",
+            "duration": {
+              "ns": 40
+            },
+            "amplitude": {
+              "ext": "q1.amp"
+            }
+          }
+        }
+      }
+    ]
+  }
+}

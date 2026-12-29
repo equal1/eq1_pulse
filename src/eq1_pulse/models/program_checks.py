@@ -1,5 +1,10 @@
 """Checks on a whole program that no single operation can make, run by :class:`~.pulse_program.PulseProgram`.
 
+- **Declarations.** Every variable or parameter read or written, external constant, pulse and sweep
+  named is declared: a ``var_decl`` or ``param_decl``, an ``extern_decl``, a ``pulse_decl``, a
+  ``sweep_decl`` or ``sweep_group``. A loop binds
+  its own variables for its body: a ``repeat``'s counter and a ``for``'s variables, which a
+  ``var_decl`` may also declare, to give them a dtype or a unit.
 - **Leaving a loop.** A ``break`` or ``continue`` acts on the innermost enclosing ``for``,
   ``repeat`` or ``while``. One outside every loop is refused, and so is one whose innermost loop is
   an ``unrolled``: that is a loop the builder unrolled, left with Python's own ``break``.
@@ -11,6 +16,11 @@
   ordering comparison (``<``, ``<=``, ``>``, ``>=``), ``min`` or ``max`` on a complex value is
   refused, and so is a complex value used as a condition or in a boolean connective. Expressions
   are checked wherever they sit, an external pulse's ``params`` included.
+- **Where a complex value can't go.** A field that only takes a real value refuses a complex one;
+  an amplitude and ``scale_amp`` take either. A variable that is not ``complex`` can't be assigned a
+  complex value or iterate complex items.
+- **Result types.** A demodulated ``record`` or ``measure`` writes a ``complex`` variable, and a
+  ``discriminate`` writes a ``bool`` one.
 - **A switch's value** is an integer: one known to be a boolean, a float or complex is refused.
 - **Dimensions** (lenient). An expression's dimension follows its quantity literals and the units
   its symbols are declared with (a variable, parameter, external constant or sweep; an item of a
@@ -30,13 +40,16 @@ sequence, a loop's body, a branch -- ends with it, and a loop's variable belongs
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
+import numpy as np
 from pydantic import BaseModel, RootModel
 
-from .basic_types import ComplexVoltage, dimension_tag_of, dimension_unit_tag_map
+from .basic_types import ComplexVoltage, LinSpace, Range, dimension_tag_of, dimension_unit_tag_map
+from .channel_ops import DemodIntegration, Measure, Play, Record
 from .control_flow import Break, Continue
-from .data_ops import Assign, Discriminate, ExternalDecl, ParameterDecl, VariableDecl
+from .data_ops import Assign, Discriminate, ExternalDecl, ParameterDecl, PulseDecl, VariableDecl
 from .expressions import (
     BinaryExpr,
     CallExpr,
@@ -51,12 +64,12 @@ from .expressions import (
     SymbolExpr,
     UnaryExpr,
 )
-from .reference_types import ExternalRef, VariableRef
-from .schema_marks import DIMENSION_KEY, field_marks
+from .reference_types import ExternalRef, PulseRef, VariableRef
+from .schema_marks import DIMENSION_KEY, accepts_complex, field_marks
 from .sequence import Conditional, Iteration, OpSequence, Repetition, Strict, Switch, Unrolled, While
 from .sweeps import SweepDecl, SweepGroup
 
-__all__ = ("check_control_flow", "check_dimensions", "check_types", "leaves_early")
+__all__ = ("check_control_flow", "check_declarations", "check_dimensions", "check_types", "leaves_early")
 
 type _Kind = Literal["bool", "real", "complex"] | None
 """An expression's type, as far as these checks need it; :obj:`None` when it is not known."""
@@ -123,6 +136,86 @@ def _check_exits(sequence: OpSequence, innermost: Literal["loop", "unrolled"] | 
                 _check_exits(each, innermost)
 
 
+@dataclass
+class _Declared:
+    """The names declared in scope, collected in program order."""
+
+    variables: set[str] = field(default_factory=set)
+    """Variables, parameters and, inside a loop, the variables it binds."""
+    externals: set[str] = field(default_factory=set)
+    pulses: set[str] = field(default_factory=set)
+    sweeps: set[str] = field(default_factory=set)
+
+    def scope(self) -> _Declared:
+        """A copy for a nested body, whose declarations end with it."""
+        return _Declared(set(self.variables), set(self.externals), set(self.pulses), set(self.sweeps))
+
+    def require(self, value: Any) -> None:
+        """Refuse a reference anywhere in *value*, operations' bodies excluded, to a name not declared."""
+        if isinstance(value, VariableRef):
+            if value.var not in self.variables:
+                raise ValueError(f"variable {value.var!r} is not declared: declare it with var_decl or param_decl")
+        elif isinstance(value, ExternalRef):
+            if value.ext not in self.externals:
+                raise ValueError(f"external constant {value.ext!r} is not declared: declare it with extern_decl")
+        elif isinstance(value, PulseRef):
+            if value.pulse_name not in self.pulses:
+                raise ValueError(f"pulse {value.pulse_name!r} is not declared: declare it with pulse_decl")
+        elif isinstance(value, SweepExpr):
+            if value.sweep not in self.sweeps:
+                raise ValueError(f"sweep {value.sweep!r} is not declared: declare it with sweep_decl")
+        elif isinstance(value, OpSequence):
+            return
+        elif isinstance(value, RootModel):
+            self.require(value.root)
+        elif isinstance(value, BaseModel):
+            for item in value.__dict__.values():
+                self.require(item)
+        elif isinstance(value, list | tuple):
+            for item in value:
+                self.require(item)
+        elif isinstance(value, dict):
+            for item in value.values():
+                self.require(item)
+
+
+def check_declarations(body: OpSequence) -> None:
+    """Refuse a reference to a variable, external constant, pulse or sweep not declared where it is used.
+
+    :param body: The program.
+    :raises ValueError: At the first undeclared name.
+    """
+    _check_declarations(body, _Declared())
+
+
+def _check_declarations(sequence: OpSequence, declared: _Declared) -> None:
+    for item in sequence.items:
+        if isinstance(item, OpSequence):
+            _check_declarations(item, declared.scope())
+            continue
+        if isinstance(item, VariableDecl | ParameterDecl):
+            declared.variables.add(item.name)
+        elif isinstance(item, ExternalDecl):
+            declared.externals.add(str(item.name))
+        elif isinstance(item, SweepDecl):
+            declared.sweeps.add(item.name)
+        elif isinstance(item, SweepGroup):
+            declared.sweeps.update(spec.name for spec in item.sweeps)
+        elif isinstance(item, Repetition):
+            declared.require(item.count)
+        elif isinstance(item, Iteration):
+            declared.require(item.items)
+        else:
+            declared.require(item)
+            if isinstance(item, PulseDecl):
+                declared.pulses.add(item.name)
+        for child in _bodies(item):
+            inner = declared.scope()
+            if isinstance(item, Repetition | Iteration) and item.var is not None:
+                inner.variables.update(ref.var for ref in (item.var if isinstance(item.var, list) else [item.var]))
+            _check_declarations(child, inner)
+
+
 class _Types:
     """The declared types of the symbols in scope, collected in program order.
 
@@ -172,11 +265,17 @@ class _Types:
             iterables = loop.items if isinstance(loop.items, list) else [loop.items]
             for ref, iterable in zip(refs, iterables, strict=False):
                 # An item of a sweep has the sweep's type; ranges, linspaces and indices are real.
-                kind = self.kind(iterable) if isinstance(iterable, ExprBase) else "real"
-                self.symbols.setdefault(ref.var, kind)
+                kind = self.kind(iterable) if isinstance(iterable, ExprBase) else _items_kind(iterable)
+                if kind == "complex":
+                    self.written_complex(ref.var, "iterates complex items")
+                # A declaration of the name gives the variable its type; without one its items do, not an outer loop.
+                if ref.var not in self.dtypes:
+                    self.symbols[ref.var] = kind
                 self.variables.add(ref.var)
         elif isinstance(loop, Repetition) and loop.var is not None:
-            self.symbols.setdefault(loop.var.var, "real")
+            # The counter is the loop's own: an outer name of the same spelling says nothing about it.
+            self.symbols[loop.var.var] = "real"
+            self.dtypes.pop(loop.var.var, None)
             self.variables.add(loop.var.var)
 
     def declared_dtype(self, node: Any) -> str | None:
@@ -243,6 +342,53 @@ class _Types:
             return "complex" if "complex" in args else None if None in args else "real"
         return None
 
+    def written_complex(self, name: str, how: str) -> None:
+        """Refuse a complex value written to the variable *name*, unless it is declared complex."""
+        dtype = self.dtypes.get(name)
+        if dtype not in (None, "complex"):
+            raise ValueError(f"variable {name!r} is declared {dtype} but {how}")
+
+    def written(self, item: Any) -> None:
+        """Refuse an operation writing a variable whose declared type can't hold what it writes."""
+        if isinstance(item, Assign):
+            value = item.value
+            is_node = isinstance(value, ExprBase | VariableRef | ExternalRef)
+            if (self.kind(value) if is_node else _value_kind(value)) == "complex":
+                self.written_complex(item.target.var, "is assigned a complex value")
+        elif isinstance(item, Record | Measure) and isinstance(item.integration, DemodIntegration):
+            dtype = self.dtypes.get(item.var.var)
+            if dtype not in (None, "complex"):
+                raise ValueError(
+                    f"{item.op_type}: a demodulated result is complex, but variable {item.var.var!r} is {dtype}"
+                )
+        elif isinstance(item, Discriminate):
+            dtype = self.dtypes.get(item.target.var)
+            if dtype not in (None, "bool"):
+                raise ValueError(f"discriminate: its result is a bool, but variable {item.target.var!r} is {dtype}")
+
+    def real_fields(self, value: Any) -> None:
+        """Refuse a complex reference or expression in a field, at any depth, that only takes a real value.
+
+        A real value field is one with a dimension mark (``x-eq1-dimension``) and no complex member.
+        Operation bodies are left to :func:`_check_types`.
+        """
+        if isinstance(value, OpSequence | RootModel):
+            return
+        if isinstance(value, list | tuple):
+            for each in value:
+                self.real_fields(each)
+        elif isinstance(value, dict):
+            for each in value.values():
+                self.real_fields(each)
+        elif isinstance(value, BaseModel):
+            for name, each in value.__dict__.items():
+                if isinstance(each, ExprBase | VariableRef | ExternalRef):
+                    real_only = _field_dimension(value, name) is not None and not _field_takes_complex(value, name)
+                    if real_only and self.kind(each) == "complex":
+                        raise ValueError(f"{type(value).__name__}.{name} takes a real value, but its value is complex")
+                else:
+                    self.real_fields(each)
+
     def integer(self, node: Any) -> None:
         """Refuse a switch value whose type is known not to be an integer."""
         kind = self.kind(node)
@@ -272,8 +418,18 @@ def _value_kind(value: Any) -> _Kind:
     if isinstance(value, int | float):
         return "real"
     if isinstance(value, ComplexVoltage):
-        return "complex"
+        # An Amplitude built from a real number is one too, and is written as a plain voltage.
+        return "complex" if isinstance(value.root._raw, complex) else "real"
     return "real"
+
+
+def _items_kind(iterable: Any) -> _Kind:
+    """The type of a loop's literal items: complex for a complex range, linear space or array."""
+    if isinstance(iterable, LinSpace):
+        return "complex" if complex in (type(iterable.start), type(iterable.stop)) else "real"
+    if isinstance(iterable, Range):
+        return "complex" if complex in (type(iterable.start), type(iterable.stop), type(iterable.step)) else "real"
+    return "complex" if isinstance(iterable, np.ndarray) and np.iscomplexobj(iterable) else "real"
 
 
 def _expressions(value: Any) -> Iterator[ExprBase]:
@@ -312,12 +468,16 @@ def _check_types(sequence: OpSequence, types: _Types) -> None:
         types.collect(item)
         for node in _expressions(item):
             types.kind(node)
+        types.written(item)
         if isinstance(item, Conditional | While):
             types.condition(item.cond, item.op_type)
+        if isinstance(item, Play) and item.cond is not None:
+            types.condition(item.cond, "play 'cond'")
         if isinstance(item, While):
             _check_bound(item, types)
         if isinstance(item, Switch):
             types.integer(item.value)
+        types.real_fields(item)
         if isinstance(item, Discriminate) and isinstance(item.source, ExprBase):
             _check_linear(item.source, types)
         for child in _bodies(item):
@@ -418,12 +578,23 @@ _FIELD_DIMENSIONS: dict[tuple[type, str], str | None] = {}
 """Each model field's ``x-eq1-dimension`` mark, by class and field name, computed once."""
 
 
+_FIELD_COMPLEX: dict[tuple[type, str], bool] = {}
+"""Whether each model field accepts a complex value, by class and field name, computed once."""
+
+
 def _field_dimension(model: BaseModel, name: str) -> str | None:
     key = (type(model), name)
     if key not in _FIELD_DIMENSIONS:
         field = type(model).model_fields[name]
         _FIELD_DIMENSIONS[key] = field_marks(field.annotation).get(DIMENSION_KEY)
     return _FIELD_DIMENSIONS[key]
+
+
+def _field_takes_complex(model: BaseModel, name: str) -> bool:
+    key = (type(model), name)
+    if key not in _FIELD_COMPLEX:
+        _FIELD_COMPLEX[key] = accepts_complex(type(model).model_fields[name].annotation)
+    return _FIELD_COMPLEX[key]
 
 
 def _unit_dimension(unit: str | None) -> str | None:
@@ -437,16 +608,19 @@ class _Dimensions:
         self.symbols: dict[str, str | None] = {}
         self.externals: dict[str, str | None] = {}
         self.sweeps: dict[str, str | None] = {}
+        self.declared: dict[str, str | None] = {}
+        """The dimension each variable's or parameter's declaration gives, by name."""
 
     def scope(self) -> _Dimensions:
         """A copy for a nested body, whose declarations end with it."""
         inner = _Dimensions()
         inner.symbols, inner.externals, inner.sweeps = dict(self.symbols), dict(self.externals), dict(self.sweeps)
+        inner.declared = dict(self.declared)
         return inner
 
     def collect(self, value: Any) -> None:
         if isinstance(value, VariableDecl | ParameterDecl):
-            self.symbols[value.name] = _unit_dimension(value.unit)
+            self.symbols[value.name] = self.declared[value.name] = _unit_dimension(value.unit)
         elif isinstance(value, ExternalDecl):
             self.externals[str(value.name)] = _unit_dimension(value.unit)
         elif isinstance(value, SweepDecl):
@@ -460,18 +634,20 @@ class _Dimensions:
 
         An item of a sweep has the sweep's dimension; ranges, linspaces and indices are not followed.
         A loop variable declared without a unit takes it; one declared with a unit of another
-        dimension is refused.
+        dimension is refused. A repeat's counter has none.
         """
+        if isinstance(loop, Repetition) and loop.var is not None:
+            self.symbols[loop.var.var] = None
+            self.declared.pop(loop.var.var, None)
         if not isinstance(loop, Iteration):
             return
         refs = loop.var if isinstance(loop.var, list) else [loop.var]
         iterables = loop.items if isinstance(loop.items, list) else [loop.items]
         for ref, iterable in zip(refs, iterables, strict=False):
             found = self.of(iterable) if isinstance(iterable, ExprBase) else None
-            declared = self.symbols.get(ref.var)
-            if declared is None:
-                self.symbols[ref.var] = found
-            elif found is not None and found != declared:
+            declared = self.declared.get(ref.var)
+            self.symbols[ref.var] = declared or found
+            if declared is not None and found is not None and found != declared:
                 raise ValueError(f"loop variable {ref.var!r} is declared a {declared} but iterates a {found}")
 
     def of(self, node: Any) -> str | None:

@@ -7,6 +7,7 @@ import jsonschema
 import pytest
 
 from eq1_pulse.builder import build_program, full_integration, measure, play, square_pulse, var_decl
+from eq1_pulse.models import PulseProgram
 from eq1_pulse.schema import JSON_SCHEMA_FILE, OPENAPI_FILE, main, schema_files
 
 SCHEMA_DIR = Path(__file__).parent.parent / "schema"
@@ -55,3 +56,38 @@ def test_a_built_program_validates_against_the_exported_schema():
 
     schema = json.loads(schema_files()[JSON_SCHEMA_FILE])
     jsonschema.Draft202012Validator(schema).validate(doc.model_dump(mode="json"))
+
+
+def test_program_arguments_are_defined_and_exported():
+    from eq1_pulse.models import ProgramArguments
+
+    schema = json.loads(schema_files()[JSON_SCHEMA_FILE])
+    arguments = ProgramArguments(parameters={"amp": {"mV": 1}}, sweeps=[{"tau": [4, 8]}])
+
+    jsonschema.validate(
+        arguments.model_dump(mode="json"), {"$ref": "#/$defs/ProgramArguments", "$defs": schema["$defs"]}
+    )
+
+
+@pytest.mark.parametrize("value", [{"mV": 1}, {"mV": [1, 2]}, {"ns": 4}, 1, 1.5, True])
+def test_every_symbol_value_passes_the_exported_schema(value):
+    """Branches of the value unions overlap as schemas: a real voltage is also a complex one."""
+    schema = json.loads(schema_files()[JSON_SCHEMA_FILE])
+    pulse = {
+        "pulse_type": "external",
+        "function": "lib.shape",
+        "duration": {"ns": 4},
+        "amplitude": {"mV": 1},
+        "params": {"a": value},
+    }
+    document = {
+        "eq1_pulse": "1.0",
+        "channels": {"d": {"direction": "out"}},
+        "body": [
+            {"param_decl": {"name": "p", "dtype": "float", "default": value}},
+            {"play": {"channel": "d", "pulse": pulse}},
+        ],
+    }
+
+    PulseProgram.model_validate(document)
+    jsonschema.validate(document, schema)

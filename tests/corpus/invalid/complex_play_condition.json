@@ -1,0 +1,40 @@
+{
+  "error": "a complex value is not a condition",
+  "document": {
+    "eq1_pulse": "1.0",
+    "channels": {
+      "d": {
+        "direction": "out"
+      },
+      "r": {
+        "direction": "inout"
+      }
+    },
+    "body": [
+      {
+        "var_decl": {
+          "name": "z",
+          "dtype": "complex",
+          "unit": "mV"
+        }
+      },
+      {
+        "play": {
+          "channel": "d",
+          "pulse": {
+            "pulse_type": "square",
+            "duration": {
+              "ns": 40
+            },
+            "amplitude": {
+              "mV": 100
+            }
+          },
+          "cond": {
+            "var": "z"
+          }
+        }
+      }
+    ]
+  }
+}

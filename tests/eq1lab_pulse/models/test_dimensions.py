@@ -57,6 +57,22 @@ class TestAccepted:
     def test_voltages_in_different_units_add(self) -> None:
         _doc(_assign("v", _bin("+", _sym("v"), _sym("w"))))
 
+    @pytest.mark.parametrize(
+        "operation",
+        [
+            _assign("t", _sym("u")),
+            _assign("t", {"us": 1}),
+            _assign("t", _bin("+", _sym("t"), _sym("u"))),
+            _assign("flag", _cmp(">", _sym("t"), _sym("u"))),
+        ],
+    )
+    def test_times_in_different_units(self, operation: Any) -> None:
+        _doc({"var_decl": {"dtype": "float", "unit": "us", "name": "u"}}, operation)
+
+    def test_a_loop_variable_declared_in_another_unit_of_the_sweeps_dimension(self) -> None:
+        loop = {"for": {"var": "t", "items": {"sweep": "delays"}, "body": [_wait(_sym("t"))]}}
+        _doc(_SWEEP, loop)
+
     def test_a_bare_number_combines_with_anything(self) -> None:
         _doc(_assign("v", _bin("+", _sym("v"), {"value": 1})), _assign("x", _bin("-", _sym("t"), _sym("x"))))
 
@@ -187,3 +203,16 @@ def test_a_model_in_a_list_is_checked() -> None:
     }
     with pytest.raises(ValidationError, match=r"Indices\.count is a plain number, but its value is a time"):
         _doc(zipped)
+
+
+def test_a_counter_has_no_dimension_of_an_outer_variable() -> None:
+    wait = {"wait": {"channels": ["q"], "duration": {"var": "v"}}}
+    _doc({"repeat": {"count": 2, "var": "v", "body": [wait]}})
+
+
+def test_an_undeclared_loop_variable_takes_the_dimension_of_its_own_items() -> None:
+    """Not that of an outer loop's variable of the same name."""
+    volts = {"sweep_decl": {"dtype": "float", "unit": "V", "name": "levels"}}
+    inner = {"for": {"var": "u", "items": {"sweep": "levels"}, "axis": "i", "body": []}}
+    outer = {"for": {"var": "u", "items": {"sweep": "delays"}, "axis": "o", "body": [inner]}}
+    _doc(_SWEEP, volts, outer)

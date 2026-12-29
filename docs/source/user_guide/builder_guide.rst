@@ -969,8 +969,8 @@ Example:
 Assigning Values
 ~~~~~~~~~~~~~~~~
 
-``for_``'s loop variable, ``record()``'s ``var`` and ``discriminate()``'s ``target`` each write a
-variable as a side effect of doing something else. Use ``assign()`` to write one directly -- to
+``record()``'s ``var`` and ``discriminate()``'s ``target`` each write a variable as a side effect of
+doing something else. Use ``assign()`` to write one directly -- to
 initialize it, or to store the result of a computation:
 
 .. code-block:: python
@@ -1518,9 +1518,10 @@ Matching a payload against a particular program is the job of
 automatically -- and it returns a list of
 :class:`~eq1_pulse.utilities.check_arguments.Finding` objects rather than raising on the first
 problem. The checks, in order, are name coverage, unit agreement, nesting agreement, group
-agreement, and shape and limits. Units are compared as strings and never converted: supplying
-``"V"`` for a ``"mV"`` declaration is a finding, but a value that states no unit is accepted as
-being in the declared one.
+agreement, dtypes, sweep values (none empty, none negative where it is used as a duration), and
+shape and limits. Units are compared as strings and never converted: supplying ``"V"`` for a
+``"mV"`` declaration is a finding, but a value that states no unit is accepted as being in the
+declared one.
 
 .. code-block:: python
 

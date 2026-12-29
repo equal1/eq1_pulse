@@ -29,7 +29,7 @@ from .folding import check_fold
 from .identifier_str import ExternalSymbolStr, IdentifierStr
 from .pulse_types import PulseType
 from .reference_types import VarName
-from .schema_marks import resource
+from .schema_marks import branches_overlap, resource
 
 if TYPE_CHECKING:
     from .basic_types import (
@@ -110,6 +110,7 @@ type SymbolValue = Annotated[
     | Annotated[float, Tag("float")]
     | Annotated[complex_from_tuple, Tag("complex")],
     Discriminator(_symbol_value_tag),
+    branches_overlap(),
 ]
 """The value of a declared symbol (a parameter default or external constant): dimensional, boolean,
 or plain numeric.
@@ -447,9 +448,9 @@ class Store(DataOpBase):
 class Assign(DataOpBase):
     """Assign operation: write a computed value into an already-declared variable.
 
-    ``for_``'s loop variable, :class:`~.channel_ops.Record`'s ``var`` and :class:`Discriminate`'s
-    ``target`` each write a variable as a side effect of doing something else; ``assign`` is the
-    general form, with no other effect -- computing a value and remembering it under a name.
+    :class:`~.channel_ops.Record`'s ``var`` and :class:`Discriminate`'s ``target`` each write a
+    variable as a side effect of doing something else; ``assign`` is the general form, with no other
+    effect -- computing a value and remembering it under a name.
 
     Assignment is scoped like every other operation: :attr:`target` must already be declared in
     the current context or an enclosing one, exactly as :func:`~eq1_pulse.builder.var_decl`

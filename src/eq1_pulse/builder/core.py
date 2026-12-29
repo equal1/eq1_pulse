@@ -2048,9 +2048,9 @@ def assign(
 ) -> None:
     """Write a computed value into an already-declared variable.
 
-    ``for_``'s loop variable, :func:`record`'s ``var`` and :func:`discriminate`'s ``target`` each
-    write a variable as a side effect of doing something else; ``assign()`` is the general form,
-    with no other effect -- computing a value and remembering it under a name.
+    :func:`record`'s ``var`` and :func:`discriminate`'s ``target`` each write a variable as a side
+    effect of doing something else; ``assign()`` is the general form, with no other effect --
+    computing a value and remembering it under a name.
 
     :param target: The variable to write to. Must already be declared with :func:`var_decl`
     :param value: The value to write: a literal, a variable/external reference, or an expression

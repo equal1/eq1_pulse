@@ -1,0 +1,28 @@
+{
+  "error": "sweep 'vg' is not declared",
+  "document": {
+    "eq1_pulse": "1.0",
+    "channels": {
+      "d": {
+        "direction": "out"
+      }
+    },
+    "body": [
+      {
+        "for": {
+          "var": "i",
+          "items": {
+            "count": {
+              "len_op": {
+                "operand": {
+                  "sweep": "vg"
+                }
+              }
+            }
+          },
+          "body": []
+        }
+      }
+    ]
+  }
+}

@@ -27,8 +27,8 @@ level non-empty, no name repeated across levels. Whether a given payload *fits* 
 ``check_arguments()``' job; nothing here consults a program, and no ``externals``
 mapping appears, because those are resolved by the framework rather than supplied.
 
-It imports :mod:`~.basic_types`, :mod:`~.data_ops` and :mod:`~.sweeps`, and nothing imports it
-back -- a leaf, like :mod:`~.sweeps`.
+It imports :mod:`~.basic_types`, :mod:`~.data_ops` and :mod:`~.sweeps`, and no other model
+imports it back -- a leaf, like :mod:`~.sweeps`.
 """
 
 from __future__ import annotations

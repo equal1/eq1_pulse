@@ -42,6 +42,8 @@ __all__ = (
     "Dimension",
     "ResourceKind",
     "Stage",
+    "accepts_complex",
+    "branches_overlap",
     "field_marks",
     "resource",
     "stage",
@@ -116,6 +118,29 @@ def _leaf_types(annotation: Any, seen: set[int] | None = None) -> list[Any]:
 
 def _is_subclass(leaf: Any, cls: type | types.UnionType) -> bool:
     return isinstance(leaf, type) and issubclass(leaf, cls)
+
+
+def branches_overlap() -> Any:
+    """Return metadata publishing a discriminated union as ``anyOf``, not ``oneOf``.
+
+    For a union told apart by a function, whose branches' schemas overlap: ``{"mV": 1}`` is both a
+    voltage and a complex one to a schema, and ``1`` both an integer and a number. ``oneOf`` would
+    refuse both, while validation picks one.
+
+    :return: A :func:`~pydantic.Field` to use in the union's ``Annotated``.
+    """
+
+    def publish(schema: dict[str, Any]) -> None:
+        schema["anyOf"] = schema.pop("oneOf")
+
+    return Field(json_schema_extra=publish)
+
+
+def accepts_complex(annotation: Any) -> bool:
+    """Whether a field annotated *annotation* accepts a complex value: a number or a voltage."""
+    from .basic_types import ComplexVoltage
+
+    return any(leaf is complex or _is_subclass(leaf, ComplexVoltage) for leaf in _leaf_types(annotation))
 
 
 def field_marks(annotation: Any) -> dict[str, str]:

@@ -71,7 +71,7 @@ from pydantic import BaseModel, Field, RootModel, model_validator
 from .base_models import LeanModel, NoExtrasModel
 from .channel_ops import ChannelOpBase, ChannelsOpBase, ChannelUse
 from .identifier_str import IdentifierStr
-from .program_checks import check_control_flow, check_dimensions, check_types
+from .program_checks import check_control_flow, check_declarations, check_dimensions, check_types
 from .reference_types import ChannelRef
 from .results import check_results
 from .sequence import OpSequence
@@ -269,6 +269,7 @@ class PulseProgram(NoExtrasModel):
                 )
 
         check_control_flow(self.body)
+        check_declarations(self.body)
         check_types(self.body)
         check_dimensions(self.body)
         check_results(self.body)

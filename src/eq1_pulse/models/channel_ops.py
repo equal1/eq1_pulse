@@ -75,7 +75,7 @@ from .base_models import LeanModel
 from .basic_types import Duration, Frequency, Magnitude, OpBase, OperationDiscriminator, Phase
 from .folding import check_fold
 from .identifier_str import IdentifierStr
-from .pulse_types import PulseType
+from .pulse_types import PulseType, check_ramps
 from .reference_types import ChannelRef, ChannelTarget, PulseRef, VarName
 from .schema_marks import resource
 
@@ -783,6 +783,7 @@ class CompensateDC(ChannelsOpBase):
             raise ValueError("dc_comp: a 'reset' plays nothing, so it takes no max_amp, rise_time or fall_time")
         if self.duration == "auto" and self.max_amp is None:
             raise ValueError("dc_comp: an 'auto' duration is the shortest one within max_amp, so it needs max_amp")
+        check_ramps("dc_comp", self.duration, rise_time=self.rise_time, fall_time=self.fall_time)
         return self
 
 

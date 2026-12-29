@@ -1,0 +1,41 @@
+{
+  "error": "a demodulated result is complex",
+  "document": {
+    "eq1_pulse": "1.0",
+    "channels": {
+      "d": {
+        "direction": "out"
+      },
+      "r": {
+        "direction": "inout"
+      }
+    },
+    "body": [
+      {
+        "var_decl": {
+          "name": "x",
+          "dtype": "float",
+          "unit": "mV"
+        }
+      },
+      {
+        "measure": {
+          "channel": "r",
+          "var": "x",
+          "pulse": {
+            "pulse_type": "square",
+            "duration": {
+              "ns": 40
+            },
+            "amplitude": {
+              "mV": 100
+            }
+          },
+          "integration": {
+            "integration_type": "demod"
+          }
+        }
+      }
+    ]
+  }
+}
