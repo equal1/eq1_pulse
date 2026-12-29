@@ -48,7 +48,6 @@ if TYPE_CHECKING:
 __all__ = (
     "ChannelRef",
     "ChannelRefLike",
-    "ChannelTarget",
     "ExtRefDict",
     "ExternalRef",
     "PulseRef",
@@ -509,19 +508,8 @@ type SymbolRefLike = VariableRefLike | ExternalRef | ExtRefDict
 """Type alias for valid arguments to create :obj:`SymbolRef` values."""
 
 
-type ChannelTarget = Annotated[ChannelRef | ExternalRef, ReferenceDiscriminator()]
-"""A channel, named directly or supplied externally: ``"q0_drive"`` or ``{"ext": "q0.drive"}``.
-
-The two are told apart by JSON type -- string versus object -- by
-:class:`ReferenceDiscriminator`, so a malformed channel produces one error naming which of the two
-it failed to be.
-
-An external channel is for a name the calibration store owns: which physical line drives ``q0``
-should no more be hard-coded than ``q0.f01`` is.
-"""
-
-type ChannelRefLike = str | ChannelRef | ExternalRef | ExtRefDict
-"""Type alias for valid arguments to denote a :obj:`ChannelTarget`.
+type ChannelRefLike = str | ChannelRef
+"""Type alias for valid arguments to denote a :class:`ChannelRef`.
 
 The bare :obj:`str` here is the canonical wire form of a channel, not a convenience -- unlike the
 strings the other ``*Like`` aliases dropped.

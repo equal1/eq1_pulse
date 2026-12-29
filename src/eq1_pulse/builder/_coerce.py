@@ -6,8 +6,7 @@ work (issue #10) the models validate the canonical object form and nothing else,
 and zero spellings survive as *constructor* arguments -- which is what these functions use.
 
 None of these functions touch the context stack except :func:`as_symbol_ref`, which keeps the
-declaration checks that already lived on this logic before it moved here, and
-:func:`as_channel_ref`, which applies the same check to an externally supplied channel name.
+declaration checks that already lived on this logic before it moved here.
 """
 
 from __future__ import annotations
@@ -22,7 +21,7 @@ from ._state import _check_external_declared, _check_variable_declared, _is_vari
 if TYPE_CHECKING:
     from ..models.basic_types import AmplitudeLike, DurationLike, FrequencyLike, MagnitudeLike, PhaseLike, ThresholdLike
     from ..models.data_ops import SymbolValue, SymbolValueLike
-    from ..models.reference_types import ChannelRefLike, ChannelTarget, PulseRefLike, SymbolRef, SymbolRefLike
+    from ..models.reference_types import ChannelRefLike, PulseRefLike, SymbolRef, SymbolRefLike
 
 __all__ = (
     "as_amplitude",
@@ -109,32 +108,19 @@ def as_symbol_value(value: SymbolValueLike) -> SymbolValue:
     raise ValueError(f"{value!r} is not a number followed by one of the known units")
 
 
-def as_channel_ref(value: ChannelRefLike) -> ChannelTarget:
-    """Coerce a channel-like value to the :obj:`ChannelTarget` it denotes.
+def as_channel_ref(value: ChannelRefLike) -> ChannelRef:
+    """Coerce a channel-like value to the :class:`ChannelRef` it denotes.
 
-    A bare name -- the canonical wire form of a channel -- becomes a :class:`ChannelRef`. The
-    ``{"ext": ...}`` forms become an :class:`ExternalRef`, for a channel whose name the calibration
-    store owns; like every other external symbol it must have been declared, and this is where that
-    is checked.
-
-    :param value: A channel name, a :class:`ChannelRef`, or either external form.
-    :return: The :class:`ChannelRef` or :class:`ExternalRef` *value* denotes.
-    :raises RuntimeError: If an external channel names an undeclared external symbol.
-    :raises TypeError: If *value* is not one of the channel forms.
+    :param value: A channel name or a :class:`ChannelRef`.
+    :return: The :class:`ChannelRef` *value* denotes.
+    :raises TypeError: If *value* is neither: a channel can't be an external reference.
     """
-    if isinstance(value, ChannelRef | str):
-        return value if isinstance(value, ChannelRef) else ChannelRef(value)
-
-    if isinstance(value, ExternalRef):
-        _check_external_declared(value.ext)
+    if isinstance(value, ChannelRef):
         return value
+    if isinstance(value, str):
+        return ChannelRef(value)
 
-    if isinstance(value, dict) and "ext" in value:
-        ext_ref = ExternalRef(**value)
-        _check_external_declared(ext_ref.ext)
-        return ext_ref
-
-    raise TypeError(f"{value!r} is not a channel name, a ChannelRef, or an external channel reference")
+    raise TypeError(f"{value!r} is not a channel name or a ChannelRef: a channel can't be an external reference")
 
 
 def as_pulse_ref(value: str | PulseRefLike) -> PulseRef:

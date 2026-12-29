@@ -69,9 +69,8 @@ A program, stored, is a JSON document with one object at its root:
     ``inout`` (see `Channels, Lines and Frames`_). An operation naming a channel that isn't
     declared is refused, and so is one whose direction the declaration doesn't allow: a ``play`` on
     an ``in`` channel, a ``record`` on an ``out`` one. A declared channel no operation uses is
-    allowed: an external block may reserve it. A channel given as an external reference,
-    ``{"ext": "q1.drive"}``, is known only once it is resolved, and a consumer checks it against the
-    declarations then.
+    allowed: an external block may reserve it. A channel is always a name: which line and frame
+    stand behind it is the channel map's business, so it can't be an external reference.
 
 ``durations``
     ``"round"`` (the default, left out of the wire form) or ``"exact"``: what a consumer does with a

@@ -85,7 +85,7 @@ from eq1_pulse.models import (
     Wait,
     WaitForTrigger,
 )
-from eq1_pulse.models.reference_types import ChannelRef, ExternalRef
+from eq1_pulse.models.reference_types import ChannelRef
 
 
 class TestBuildSequence:
@@ -922,20 +922,13 @@ class TestExternalBlock:
         assert op.results is not None
         assert op.results["iq"].var == "iq"
 
-    def test_channels_accept_an_externally_supplied_name(self):
-        """A channel name the calibration store owns is an ``ext()``, declared like any other."""
-        with build_sequence() as seq:
+    def test_an_external_channel_is_rejected(self):
+        """A channel is always a name, declared external constant or not."""
+        with build_sequence():
             extern_decl("q0.drive", "float")
-            external_block(program="eq1.cal.cz", channels={"drive": ext("q0.drive"), "readout": "q0_ro"})
-
-        op = seq.items[1]
-        assert isinstance(op, ExternalBlock)
-        assert op.channels == {"drive": ExternalRef("q0.drive"), "readout": ChannelRef("q0_ro")}
-
-    def test_an_undeclared_external_channel_is_rejected(self):
-        """The declaration check that guards every other external symbol guards this one too."""
-        with build_sequence(), pytest.raises(RuntimeError, match="has not been declared"):
-            external_block(program="eq1.cal.cz", channels={"drive": ext("q0.drive")})
+            with pytest.raises(TypeError, match="can't be an external reference"):
+                # What the type refuses, the call refuses too.
+                external_block(program="eq1.cal.cz", channels={"drive": ext("q0.drive")})  # type: ignore[dict-item]
 
     def test_positional_channels_form(self):
         """Test the positional channels form generates deterministic role keys."""

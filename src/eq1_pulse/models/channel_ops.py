@@ -76,7 +76,7 @@ from .basic_types import Duration, Frequency, Magnitude, OpBase, OperationDiscri
 from .folding import check_fold
 from .identifier_str import IdentifierStr
 from .pulse_types import PulseType, check_ramps
-from .reference_types import ChannelRef, ChannelTarget, PulseRef, VarName
+from .reference_types import ChannelRef, PulseRef, VarName
 from .schema_marks import resource
 
 if TYPE_CHECKING:
@@ -168,7 +168,7 @@ class ChannelOpBase(OpBase):
     A :class:`~.pulse_program.PulseProgram` refuses an operation whose channel is declared without it.
     """
 
-    channel: ChannelTarget
+    channel: ChannelRef
     """The channel on which the operation is performed."""
 
     def __init__(self, channel: ChannelRefLike, **data):  # noqa: D107
@@ -202,7 +202,7 @@ class ChannelsOpBase(OpBase):
     _channel_use_: ClassVar[ChannelUse | None] = None
     """The direction this operation needs each of its channels to have, or :obj:`None` for either."""
 
-    channels: list[ChannelTarget]
+    channels: list[ChannelRef]
     """The channels involved in the operation."""
 
     def __init__(self, *channels: ChannelRefLike, **data):
@@ -420,7 +420,7 @@ class ResetPhase(ChannelsOpBase):
 
     op_type: Literal["reset_phase"] = "reset_phase"
     """The type discriminator, always "reset_phase"."""
-    channels: list[ChannelTarget] = Field(default_factory=list)
+    channels: list[ChannelRef] = Field(default_factory=list)
     """The channels whose frames reset; every channel the program declares when empty."""
     duration: Duration | ValueRef | None = None
     """The time the reset occupies on every listed channel; none in the program when not given."""
@@ -446,7 +446,7 @@ class ResetPhase(ChannelsOpBase):
 
     @model_validator(mode="after")
     def _validate_channels(self) -> Self:
-        names = [ch.root for ch in self.channels if isinstance(ch, ChannelRef)]
+        names = [ch.root for ch in self.channels]
         if len(names) != len(set(names)):
             raise ValueError(f"reset_phase names a channel twice: {names}")
         return self
@@ -770,7 +770,7 @@ class CompensateDC(ChannelsOpBase):
     def _validate_channels(self) -> Self:
         if not self.channels:
             raise ValueError("dc_comp needs at least one channel")
-        names = [ch.root for ch in self.channels if isinstance(ch, ChannelRef)]
+        names = [ch.root for ch in self.channels]
         if len(names) != len(set(names)):
             raise ValueError(f"dc_comp names a channel twice: {names}")
         return self

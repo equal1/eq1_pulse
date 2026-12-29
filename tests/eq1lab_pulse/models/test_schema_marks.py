@@ -8,7 +8,7 @@ import pytest
 
 from eq1_pulse.models.basic_types import Amplitude, Duration, Frequency, Phase
 from eq1_pulse.models.expressions import ValueRef
-from eq1_pulse.models.reference_types import ChannelTarget, ExternalRef, SymbolRef, VarName
+from eq1_pulse.models.reference_types import ChannelRef, ExternalRef, SymbolRef, VarName
 from eq1_pulse.models.schema_marks import DIMENSION_KEY, RESOURCE_KEY, STAGE_KEY, field_marks
 from eq1_pulse.schema import JSON_SCHEMA_FILE, schema_files
 
@@ -33,8 +33,8 @@ QUANTITY_DEFS = {
         (Frequency | ValueRef, {DIMENSION_KEY: "frequency", STAGE_KEY: "run"}),
         (Phase, {DIMENSION_KEY: "angle"}),
         (Amplitude | ValueRef | None, {DIMENSION_KEY: "voltage", STAGE_KEY: "run"}),
-        (ChannelTarget, {RESOURCE_KEY: "channel", STAGE_KEY: "bind"}),
-        (list[ChannelTarget], {RESOURCE_KEY: "channel", STAGE_KEY: "bind"}),
+        (ChannelRef, {RESOURCE_KEY: "channel"}),
+        (list[ChannelRef], {RESOURCE_KEY: "channel"}),
         (int | ValueRef, {DIMENSION_KEY: "none", STAGE_KEY: "run"}),
         (Duration | ExternalRef, {DIMENSION_KEY: "time", STAGE_KEY: "bind"}),
         (SymbolRef, {STAGE_KEY: "run"}),
@@ -92,7 +92,7 @@ def test_every_channel_field_is_a_channel_resource(exported):
     unmarked = [
         path
         for path, prop in _properties(exported)
-        if _refs(prop) & {"ChannelRef", "ChannelTarget"} and prop.get(RESOURCE_KEY) != "channel"
+        if _refs(prop) & {"ChannelRef"} and prop.get(RESOURCE_KEY) != "channel"
     ]
     assert not unmarked
 

@@ -289,13 +289,13 @@ def test_tagged_references_publish_one_object_definition(generated_schemas):
         assert f"{name}-Input" not in generated_schemas, f"{name} still differs between modes"
 
 
-def test_a_channel_publishes_the_bare_name_and_its_external_alternative(generated_schemas):
-    """``ChannelRef`` is the channel name itself; a channel field offers it or an ``ExternalRef``."""
+def test_a_channel_publishes_the_bare_name(generated_schemas):
+    """``ChannelRef`` is the channel name itself, and a channel field takes nothing else."""
     assert generated_schemas["ChannelRef"]["$ref"].endswith("IdentifierStr")
     assert "ChannelRef-Input" not in generated_schemas
 
-    branches = generated_schemas["ChannelTarget"]["oneOf"]
-    assert [branch["$ref"].rsplit("/", 1)[-1] for branch in branches] == ["ChannelRef", "ExternalRef"]
+    channel = generated_schemas["Play"]["properties"]["play"]["properties"]["channel"]
+    assert channel["$ref"].rsplit("/", 1)[-1] == "ChannelRef"
 
 
 def test_symbol_declarations_are_in_the_schema(generated_schemas):

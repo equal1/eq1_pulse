@@ -47,13 +47,6 @@ def test_a_parameter_and_a_named_pulse_are_declared() -> None:
     )
 
 
-def test_a_declared_external_constant_names_a_channel() -> None:
-    _doc(
-        {"extern_decl": {"name": "q1.drive", "dtype": "int"}},
-        {"barrier": {"channels": [{"ext": "q1.drive"}]}},
-    )
-
-
 @pytest.mark.parametrize("dtype", ["float", "complex"])
 def test_an_amplitude_takes_a_complex_variable(dtype: str) -> None:
     _doc(_var("a", dtype), _play({"var": "a"}))

@@ -87,7 +87,7 @@ from ..models.pulse_program import (
     infer_channel_directions,
 )
 from ..models.pulse_types import PulseType
-from ..models.reference_types import ChannelTarget, ExternalRef, PulseRef, VariableRef
+from ..models.reference_types import ChannelRef, ExternalRef, PulseRef, VariableRef
 from ..models.sequence import (
     Conditional,
     Iteration,
@@ -2098,7 +2098,7 @@ def _measurement_pulse(
     return square_pulse(duration=duration, amplitude=amplitude)
 
 
-def _measurement_channel(channel: Any, context: str) -> ChannelTarget:
+def _measurement_channel(channel: Any, context: str) -> ChannelRef:
     if isinstance(channel, tuple):
         raise TypeError(
             f"{context} measures on one inout channel. To play on one channel and record on another, "
