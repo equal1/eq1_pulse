@@ -969,8 +969,8 @@ Example:
 Assigning Values
 ~~~~~~~~~~~~~~~~
 
-``for_``'s loop variable, ``record()``'s ``var`` and ``discriminate()``'s ``target`` each write a
-variable as a side effect of doing something else. Use ``assign()`` to write one directly -- to
+``record()``'s ``var`` and ``discriminate()``'s ``target`` each write a variable as a side effect of
+doing something else. Use ``assign()`` to write one directly -- to
 initialize it, or to store the result of a computation:
 
 .. code-block:: python

@@ -448,9 +448,9 @@ class Store(DataOpBase):
 class Assign(DataOpBase):
     """Assign operation: write a computed value into an already-declared variable.
 
-    ``for_``'s loop variable, :class:`~.channel_ops.Record`'s ``var`` and :class:`Discriminate`'s
-    ``target`` each write a variable as a side effect of doing something else; ``assign`` is the
-    general form, with no other effect -- computing a value and remembering it under a name.
+    :class:`~.channel_ops.Record`'s ``var`` and :class:`Discriminate`'s ``target`` each write a
+    variable as a side effect of doing something else; ``assign`` is the general form, with no other
+    effect -- computing a value and remembering it under a name.
 
     Assignment is scoped like every other operation: :attr:`target` must already be declared in
     the current context or an enclosing one, exactly as :func:`~eq1_pulse.builder.var_decl`

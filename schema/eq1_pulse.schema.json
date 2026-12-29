@@ -111,7 +111,7 @@
     },
     "Assign": {
       "additionalProperties": false,
-      "description": "Assign operation: write a computed value into an already-declared variable.\n\n``for_``'s loop variable, :class:`~.channel_ops.Record`'s ``var`` and :class:`Discriminate`'s\n``target`` each write a variable as a side effect of doing something else; ``assign`` is the\ngeneral form, with no other effect -- computing a value and remembering it under a name.\n\nAssignment is scoped like every other operation: :attr:`target` must already be declared in\nthe current context or an enclosing one, exactly as :func:`~eq1_pulse.builder.var_decl`\nrequires for any other read or write of a variable.",
+      "description": "Assign operation: write a computed value into an already-declared variable.\n\n:class:`~.channel_ops.Record`'s ``var`` and :class:`Discriminate`'s ``target`` each write a\nvariable as a side effect of doing something else; ``assign`` is the general form, with no other\neffect -- computing a value and remembering it under a name.\n\nAssignment is scoped like every other operation: :attr:`target` must already be declared in\nthe current context or an enclosing one, exactly as :func:`~eq1_pulse.builder.var_decl`\nrequires for any other read or write of a variable.",
       "properties": {
         "assign": {
           "additionalProperties": false,

@@ -185,9 +185,13 @@ nested sequences, branches and loop bodies inside it. One written in a nested bo
 body, and may shadow an outer declaration of the same name while it lasts.
 
 A loop binds its own variables for its body: a ``repeat``'s counter and a ``for``'s variables. A
-``var_decl`` may also declare a ``for``'s variable, to give it a ``dtype`` or a ``unit``. Reading a
-variable, parameter, external constant or sweep, or playing a named pulse, where none is declared is
-refused, and so is writing to an undeclared variable.
+``var_decl`` may give a ``for``'s variable its ``dtype`` and ``unit``. The loop's variable exists
+only in its body, and a write to its name there, as by ``assign`` or ``record``, writes that
+variable. The loop doesn't write the declared variable, which keeps the value it had before, or
+none: it doesn't hold the loop's last value.
+
+Reading a variable, parameter, external constant or sweep, or playing a named pulse, where none is
+declared is refused, and so is writing to an undeclared variable.
 
 **References.** A variable or a parameter is read as ``{"var": "amp"}``, an external constant as
 ``{"ext": "q1.f01"}``, and a sweep, only as a loop's items, as ``{"sweep": "vg"}``. A field typed as
