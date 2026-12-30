@@ -3,8 +3,8 @@
 Channels run independently until something aligns them, so a program that plays on a drive
 channel and then measures on a readout channel measures *while* the pulse plays, unless a
 ``barrier`` (or another aligning operation) sits between them. The same holds the other way: a play
-after a measurement on another channel starts without waiting for it, as the next shot of a loop
-does when nothing aligns the channels at the end of a pass.
+after a measurement on another channel starts without waiting for it. A loop aligns the channels its
+body uses, at the start of every pass and at its end.
 
 :func:`unaligned` walks a sequence and reports both cases. It is a lint for the examples, not a
 rule of the format: concurrent operations on different channels are legal. Two measurements on
@@ -66,6 +66,14 @@ class _Walk:
             played, acquired = self.item(item, played, acquired)
         return played, acquired
 
+    def loop(self, passes: list[OpSequence], played: _Since, acquired: _Since) -> tuple[_Since, _Since]:
+        channels = _names(passes)
+        for body in passes:
+            self.align((played, acquired), channels)
+            played, acquired = self.sequence(body, played, acquired)
+        self.align((played, acquired), channels)
+        return played, acquired
+
     def branches(self, bodies: list[OpSequence], played: _Since, acquired: _Since) -> tuple[_Since, _Since]:
         ends = [self.sequence(body, dict(played), dict(acquired)) for body in bodies]
         return _merge([end[0] for end in ends]), _merge([end[1] for end in ends])
@@ -95,8 +103,7 @@ class _Walk:
         elif isinstance(item, Repetition | Iteration | While):
             if isinstance(item, While) and _reads_a_variable(item.cond):
                 acquired = {}
-            for _ in range(2):  # the second pass sees what the first leaves for the next one
-                played, acquired = self.sequence(item.body, played, acquired)
+            played, acquired = self.loop([item.body, item.body], played, acquired)
         elif isinstance(item, Conditional):
             if _reads_a_variable(item.cond):
                 acquired = {}
@@ -107,8 +114,7 @@ class _Walk:
             bodies = [case.body for case in item.cases] + [item.default or OpSequence([])]
             played, acquired = self.branches(bodies, played, acquired)
         elif isinstance(item, Unrolled):
-            for body in item.bodies:
-                played, acquired = self.sequence(body, played, acquired)
+            played, acquired = self.loop(item.bodies, played, acquired)
         return played, acquired
 
 

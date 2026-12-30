@@ -1,0 +1,23 @@
+{
+  "error": "pulse_type",
+  "document": {
+    "eq1_pulse": "1.0",
+    "channels": {
+      "p": {
+        "direction": "out"
+      }
+    },
+    "body": [
+      {
+        "play": {
+          "channel": "p",
+          "pulse": {
+            "duration": {
+              "ns": 20
+            }
+          }
+        }
+      }
+    ]
+  }
+}

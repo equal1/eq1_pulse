@@ -346,8 +346,8 @@ Anything may go inside. A consumer refuses what it cannot keep gapless: a branch
 in length as written (made equal with ``wait`` operations, the branch runs at that length, with no
 residual on the skipped path); an operation that depends on a measured result before the target
 delivers it (write a ``wait`` covering the latency before it); an operation shorter than the target's minimum that it can't merge into a neighbour; a
-``barrier``, or a ``reset_phase`` or ``dc_comp`` over several channels, unless the channels have
-already reached the same point; and an operation that needs time the program doesn't give it, such
+``barrier``, a ``reset_phase`` or ``dc_comp`` over several channels, or the start of a loop's pass or
+its end, unless the channels have already reached the same point; and an operation that needs time the program doesn't give it, such
 as a ``reset_phase`` without a ``duration`` that the target can't fold into a play. Strict blocks
 nest, and an inner one adds nothing to the outer. A strict block is neither a loop nor a branch:
 results stored inside it keep their axes.
@@ -770,8 +770,9 @@ another length or offset is a ``play()`` on one channel and a ``record()`` on an
 ``barrier()`` on both.
 
 Channels run independently until something aligns them, so a measurement written after a pulse on
-another channel would run during it. Put a ``barrier()`` on both channels before the measurement,
-and, in a loop, another after it, so the next pass's pulse waits for the measurement.
+another channel would run during it. Put a ``barrier()`` on both channels before the measurement. In
+a loop, the next pass's pulse waits for the measurement by itself: a loop aligns its channels (see
+`Control Flow`_).
 
 Example:
 
@@ -1376,7 +1377,6 @@ the store doesn't fold is an axis of the result (see `Storing Results`_):
             measure("readout", result_var="iq", duration="1us", amplitude="30mV",
                     integration=full_integration())
             store("iq", "iq", mode="average", fold=["shot"])  # shape: (len(amps),)
-            barrier("qubit", "readout")
 
 Affine Transforms and Materialisation
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -1545,6 +1545,12 @@ declared one.
 Control Flow
 ------------
 
+Every loop aligns the channels its body uses: each pass starts with all of them together, as after a
+``barrier()``, and what follows the loop on any of them starts when the last of them is done. Within a
+pass they run independently, as anywhere. Channels the loop doesn't use aren't held up, so two loops
+in a row on different channels run side by side. Channels that should loop independently of each other
+need a loop each.
+
 Repetition (repeat)
 ~~~~~~~~~~~~~~~~~~~
 
@@ -1609,7 +1615,7 @@ Example:
                 integration=demod_integration(),
             )
             store("spectrum", "result")  # shape: (101,)
-            barrier("qubit", "readout")  # the next pulse after the measurement
+            # The next pass's pulse waits for the measurement: the loop aligns its channels
 
 **Several variables in lock-step.** A list of variables and a list of iterables advance together,
 like Python's ``zip()``. Such a loop has no single variable to name its axis, so ``axis`` is
@@ -1652,11 +1658,23 @@ Use it when the body differs per value in ways one loop body can't express, such
     var_decl("iq", "complex", unit="mV")
     for q in unrolled("qubit", ["q1", "q2"]):
         play(f"{q}_drive", pulse)
-        barrier("q1_drive", "q2_drive", "q1_readout", "q2_readout")
+        barrier(f"{q}_drive", f"{q}_readout")
         measure(f"{q}_readout", result_var="iq", duration="1us", amplitude="30mV",
                 integration=full_integration())
         store("iq", "iq")  # shape: (2,), its axis "qubit"
-        barrier("q1_drive", "q2_drive", "q1_readout", "q2_readout")
+
+The copies run one after another, as a loop's passes do: ``q2`` starts when ``q1`` is measured,
+though the two share no channel. For qubits measured side by side, use a plain Python loop, and
+``unrolled()`` only around the stores, which use no channel:
+
+.. code-block:: python
+
+    for q in ["q1", "q2"]:
+        var_decl(f"iq_{q}", "complex", unit="mV")
+        measure(f"{q}_readout", result_var=f"iq_{q}", duration="1us", amplitude="30mV",
+                integration=full_integration())
+    for q in unrolled("qubit", ["q1", "q2"]):
+        store("iq", f"iq_{q}")  # shape: (2,), its axis "qubit"
 
 A key stored in exactly one copy has no such axis, and one stored in some copies but not all is
 refused.
@@ -1873,7 +1891,6 @@ Example:
             integration=full_integration(),
         )
         store("rabi_data", "result")  # one value per amplitude: the loop is an axis
-        barrier("qubit", "readout")
 
 Advanced Patterns
 -----------------

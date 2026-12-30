@@ -13,6 +13,7 @@ from eq1_pulse.builder import (
     repeat,
     square_pulse,
     sub_sequence,
+    unrolled,
     var_decl,
 )
 
@@ -44,14 +45,43 @@ def test_a_barrier_between_them_aligns_them():
     assert unaligned(seq) == []
 
 
-def test_the_next_pass_of_a_loop_is_checked():
+def test_a_loop_aligns_its_channels_at_each_pass_and_at_its_end():
     with build_sequence() as seq:
         var_decl("iq", "complex", unit="mV")
         with repeat(10, var="shot"):
             play("drive", _pulse())
             barrier("drive", "readout")
             _measure()
+        play("drive", _pulse())
+    assert unaligned(seq) == []
+
+
+def test_the_operations_of_one_pass_are_not_aligned_by_the_loop():
+    with build_sequence() as seq:
+        var_decl("iq", "complex", unit="mV")
+        with repeat(10, var="shot"):
+            play("drive", _pulse())
+            _measure()
+    assert unaligned(seq) == ["measure on 'readout' after a play on 'drive', with no barrier between"]
+
+
+def test_a_loop_does_not_align_a_channel_it_does_not_use():
+    with build_sequence() as seq:
+        var_decl("iq", "complex", unit="mV")
+        with repeat(10, var="shot"):
+            _measure()
+        play("drive", _pulse())
     assert unaligned(seq) == ["play on 'drive' after a measurement on 'readout', with no barrier between"]
+
+
+def test_the_copies_of_an_unrolled_loop_run_one_after_another():
+    with build_sequence() as seq:
+        var_decl("iq", "complex", unit="mV")
+        for q in unrolled("qubit", ["q1", "q2"]):
+            play(f"{q}_drive", _pulse())
+            barrier(f"{q}_drive", f"{q}_readout")
+            _measure(f"{q}_readout")
+    assert unaligned(seq) == []
 
 
 def test_simultaneous_readouts_are_not_reported():

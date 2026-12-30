@@ -31,7 +31,7 @@ from .complex import complex_from_tuple
 from .identifier_str import FullyQualifiedIdentifier
 from .nd_array import NumpyArray, NumpyComplexArray1D, NumpyFloatArray1D
 from .reference_types import ExternalRef, ExtRefDict, PulseRef, VariableRef
-from .schema_marks import branches_overlap
+from .schema_marks import branches_overlap, tag_is_required
 
 if TYPE_CHECKING:
     from .basic_types import AngleLike, ComplexVoltageLike, FrequencyLike, TimeLike, VoltageLike
@@ -85,6 +85,8 @@ class PulseBase(_LeanModel):
     """The type discriminator for pulse types."""
     duration: Duration | ValueRef
     """The duration of the pulse."""
+
+    model_config = ConfigDict(json_schema_extra=tag_is_required("pulse_type"))
 
     if TYPE_CHECKING:
 

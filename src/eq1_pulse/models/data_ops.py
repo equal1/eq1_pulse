@@ -298,6 +298,9 @@ class PulseDecl(DataOpBase):
 
     Pulses must be declared before they can be referred to.
     Pulse declarations are scoped to the surrounding context and its children.
+
+    The declaration reads the variables in its pulse, with the values they have where it is written;
+    a play of the pulse uses those values, whatever was assigned since.
     """
 
     op_type: Literal["pulse_decl"] = "pulse_decl"

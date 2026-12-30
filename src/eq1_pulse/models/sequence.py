@@ -6,7 +6,8 @@ manipulating sequences of operations in pulse programming.
 The timing of the operations in a sequence is implicit, scheduling is done by
 earliest possible start time. Operations on one channel run one after another; operations on
 different channels run independently until something aligns them, such as a
-:class:`~.channel_ops.Barrier`. A pulse played and recorded together on one channel is one
+:class:`~.channel_ops.Barrier`. A loop does: each of its passes starts as after a barrier on every
+channel its body uses, and the loop ends with one. A pulse played and recorded together on one channel is one
 operation, a :class:`~.channel_ops.Measure` (or :class:`~.channel_ops.MeasureTrace`): a
 :class:`~.channel_ops.Play` followed by a :class:`~.channel_ops.Record` on the same channel records
 after the pulse.

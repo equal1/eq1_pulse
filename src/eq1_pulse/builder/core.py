@@ -1298,6 +1298,9 @@ def pulse_decl(
     :func:`pulse_ref`. This allows reusing the same pulse definition multiple
     times without repeating the full definition.
 
+    The declaration reads the variables in *pulse*, with the values they have where it is written;
+    a play of the pulse uses those values, whatever was assigned since.
+
     :param name: Name of the pulse (must be a valid identifier)
     :param pulse: The pulse definition (e.g., from :func:`square_pulse`, :func:`sine_pulse`)
 
@@ -2082,8 +2085,8 @@ def assign(
 
 def _measurement_pulse(
     pulse: PulseType | str | PulseRefLike | None,
-    duration: DurationLike | None,
-    amplitude: AmplitudeLike | None,
+    duration: DurationLike | SymbolRefLike | ExprLike | None,
+    amplitude: AmplitudeLike | SymbolRefLike | ExprLike | None,
     context: str,
 ) -> PulseType | PulseRef:
     """The pulse a measurement plays: *pulse*, or a square pulse of *duration* and *amplitude*."""
@@ -2113,8 +2116,8 @@ def measure(
     *,
     result_var: str | VariableRefLike,
     integration: FullIntegration | DemodIntegration,
-    duration: DurationLike | None = None,
-    amplitude: AmplitudeLike | None = None,
+    duration: DurationLike | SymbolRefLike | ExprLike | None = None,
+    amplitude: AmplitudeLike | SymbolRefLike | ExprLike | None = None,
     scale_amp: float | complex | str | SymbolRefLike | ExprLike | None = None,
     time_of_flight: DurationLike | SymbolRefLike | ExprLike | None = None,
 ) -> None:
@@ -2180,8 +2183,8 @@ def measure_trace(
     pulse: PulseType | str | PulseRefLike | None = None,
     *,
     key: str,
-    duration: DurationLike | None = None,
-    amplitude: AmplitudeLike | None = None,
+    duration: DurationLike | SymbolRefLike | ExprLike | None = None,
+    amplitude: AmplitudeLike | SymbolRefLike | ExprLike | None = None,
     scale_amp: float | complex | str | SymbolRefLike | ExprLike | None = None,
     time_of_flight: DurationLike | SymbolRefLike | ExprLike | None = None,
     dtype: TraceDType = "float",

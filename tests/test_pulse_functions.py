@@ -7,9 +7,19 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from eq1_pulse.builder import arbitrary_pulse, build_program, external_pulse, phase, play, sine_pulse, square_pulse
-from eq1_pulse.models import ExternalPulse, ExternalRef, PulseProgram
-from eq1_pulse.models.basic_types import Amplitude
+from eq1_pulse.builder import (
+    arbitrary_pulse,
+    build_program,
+    external_pulse,
+    phase,
+    play,
+    sine_pulse,
+    square_pulse,
+    step_pulse,
+    trigger_pulse,
+)
+from eq1_pulse.models import ExternalPulse, ExternalRef, PulseProgram, SquarePulse
+from eq1_pulse.models.basic_types import Amplitude, Time
 from eq1_pulse.pulse_functions import (
     ParamSpec,
     clip_to_unit,
@@ -270,9 +280,51 @@ class TestSampleArbitrary:
             sample(arbitrary_pulse([0.0, 2.0], duration="4ns", amplitude="1V"), "1ns")
 
 
-def test_other_pulses_are_refused() -> None:
-    with pytest.raises(TypeError, match="external, sine or arbitrary pulse"):
-        sample(square_pulse(duration="20ns", amplitude="1mV"), "1ns")  # type: ignore[arg-type]
+class TestSampleSquare:
+    def test_without_ramps_it_is_constant(self) -> None:
+        samples = sample(square_pulse(duration="4ns", amplitude="100mV"), "1ns")
+        assert samples.dtype == np.float64
+        assert np.allclose(samples, [0.1] * 4)
+
+    def test_ramps_are_sampled_in_the_middle_of_each_interval(self) -> None:
+        pulse = square_pulse(duration="8ns", amplitude="1V", rise_time="4ns", fall_time="2ns")
+        assert np.allclose(sample(pulse, "1ns"), [1 / 8, 3 / 8, 5 / 8, 7 / 8, 1, 1, 3 / 4, 1 / 4])
+
+    @pytest.mark.parametrize("period", ["1ns", "500ps", "250ps"])
+    def test_the_area_does_not_depend_on_the_sample_rate(self, period: str) -> None:
+        pulse = square_pulse(duration="20ns", amplitude="100mV", rise_time="3ns", fall_time="8ns")
+        area = sample(pulse, period).sum() * Time(period).s  # type: ignore[arg-type]
+        assert area == pytest.approx(0.1 * (20e-9 - 1.5e-9 - 4e-9), rel=1e-12)
+
+    def test_a_ramp_off_the_sample_grid_is_read_at_the_same_points(self) -> None:
+        pulse = square_pulse(duration="5ns", amplitude="1V", rise_time="2500ps")
+        assert np.allclose(sample(pulse, "1ns"), [0.2, 0.6, 1, 1, 1])
+
+    def test_a_pulse_rounded_up_to_a_whole_sample_ends_at_zero(self) -> None:
+        pulse = square_pulse(duration="2500ps", amplitude="1V", fall_time="2ns")
+        assert np.allclose(sample(pulse, "1ns"), [1, 0.5, 0], atol=1e-12)
+
+    def test_a_ramp_of_no_time_is_no_ramp(self) -> None:
+        assert np.allclose(sample(square_pulse(duration="2ns", amplitude="1V", rise_time="0ns"), "1ns"), [1, 1])
+
+    def test_an_unbound_ramp_is_refused(self) -> None:
+        pulse = SquarePulse(duration={"ns": 20}, amplitude={"mV": 1}, rise_time=ExternalRef("cal.rise"))
+        with pytest.raises(ValueError, match=r"rise_time is .* bind the program"):
+            sample(pulse, "1ns")
+
+
+class TestSampleStep:
+    def test_without_a_ramp_the_level_is_reached_at_the_start(self) -> None:
+        assert np.allclose(sample(step_pulse(duration="3ns", amplitude="-50mV"), "1ns"), [-0.05] * 3)
+
+    def test_the_ramp_is_sampled_as_a_squares(self) -> None:
+        pulse = step_pulse(duration="6ns", amplitude="1V", ramp_time="4ns")
+        assert np.allclose(sample(pulse, "1ns"), [1 / 8, 3 / 8, 5 / 8, 7 / 8, 1, 1])
+
+
+def test_a_trigger_is_refused() -> None:
+    with pytest.raises(TypeError, match="a pulse with an amplitude, not DigitalTriggerPulse"):
+        sample(trigger_pulse(duration="20ns"), "1ns")  # type: ignore[arg-type]
 
 
 def test_sample_count_rounds_a_tie_away_from_zero() -> None:

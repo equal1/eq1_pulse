@@ -135,8 +135,9 @@ class StrictBase[BodyT](OpBase):
     - rounding that separates two points that coincide as written;
     - an operation shorter than the target's minimum instruction length that it cannot merge into a
       neighbour without moving a point in time;
-    - an operation that aligns channels -- a ``barrier``, or a ``reset_phase`` or ``dc_comp`` over
-      several channels -- unless they have already reached the same point;
+    - whatever aligns channels -- a ``barrier``, a ``reset_phase`` or ``dc_comp`` over several
+      channels, the start of a loop's pass or its end -- unless they have already reached the same
+      point;
     - an operation whose realisation takes time the program does not give it, such as a
       ``reset_phase`` without a ``duration`` that the target cannot fold into a play. A
       ``duration`` covering the cost makes it legal;

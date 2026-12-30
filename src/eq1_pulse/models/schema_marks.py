@@ -31,6 +31,7 @@ states its mark explicitly with :func:`resource` or :func:`stage`.
 from __future__ import annotations
 
 import types
+from collections.abc import Callable
 from typing import Annotated, Any, Final, Literal, TypeAliasType, Union, get_args, get_origin
 
 from pydantic import Field
@@ -47,6 +48,7 @@ __all__ = (
     "field_marks",
     "resource",
     "stage",
+    "tag_is_required",
 )
 
 RESOURCE_KEY: Final = "x-eq1-resource"
@@ -134,6 +136,23 @@ def branches_overlap() -> Any:
         schema["anyOf"] = schema.pop("oneOf")
 
     return Field(json_schema_extra=publish)
+
+
+def tag_is_required(tag: str) -> Callable[[dict[str, Any]], None]:
+    """Return a ``json_schema_extra`` publishing the field *tag* as required, without its default.
+
+    For the members of a union told apart by a field, such as ``pulse_type``: the field has a default
+    so that Python code needn't give it, but validation refuses a document without it.
+
+    :param tag: The field the union is told apart by.
+    :return: The function to set as ``json_schema_extra`` in the model's configuration.
+    """
+
+    def publish(schema: dict[str, Any]) -> None:
+        schema["properties"][tag].pop("default", None)
+        schema["required"] = [tag, *(name for name in schema.get("required", ()) if name != tag)]
+
+    return publish
 
 
 def accepts_complex(annotation: Any) -> bool:

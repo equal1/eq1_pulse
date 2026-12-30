@@ -648,6 +648,26 @@ class TestMeasurement:
             with pytest.raises(TypeError, match="give a pulse, or a duration and an amplitude"):
                 measure("readout", result_var="result", duration="1us", integration=full_integration())
 
+    def test_a_measurement_takes_a_swept_duration_and_amplitude(self) -> None:
+        """measure() and measure_trace() take what square_pulse() takes; mypy and pyright check these calls."""
+        with build_sequence() as seq:
+            z = var_decl("z", "complex", unit="V")
+            a = var_decl("a", "float", unit="V")
+            t = var_decl("t", "int", unit="ns")
+            with for_([t, a], [[100, 200], [0.1, 0.2]], axis="point"):
+                measure("readout", duration=t, amplitude=a, result_var=z, integration=demod_integration())
+                measure("readout", duration="1us", amplitude=expr(a) * 2, result_var=z, integration=demod_integration())
+                measure_trace("readout", key="adc", duration=t, amplitude=expr(a) / 2)
+                pulses = [
+                    square_pulse(duration=t, amplitude=a),
+                    square_pulse(duration="1us", amplitude=expr(a) * 2),
+                    square_pulse(duration=t, amplitude=expr(a) / 2),
+                ]
+
+        loop = seq.items[3]
+        assert isinstance(loop, Iteration)
+        assert [op.pulse for op in loop.body.items if isinstance(op, Measure | MeasureTrace)] == pulses
+
     def test_measure_refuses_a_channel_pair(self):
         """A measurement is on one inout channel; a pair is a play and a record after a barrier."""
         with build_sequence():

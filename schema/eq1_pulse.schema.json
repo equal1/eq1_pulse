@@ -74,7 +74,6 @@
         },
         "pulse_type": {
           "const": "arbitrary",
-          "default": "arbitrary",
           "title": "Pulse Type",
           "type": "string"
         },
@@ -102,6 +101,7 @@
         }
       },
       "required": [
+        "pulse_type",
         "duration",
         "amplitude",
         "samples"
@@ -693,12 +693,12 @@
         },
         "pulse_type": {
           "const": "trigger",
-          "default": "trigger",
           "title": "Pulse Type",
           "type": "string"
         }
       },
       "required": [
+        "pulse_type",
         "duration"
       ],
       "title": "DigitalTriggerPulse",
@@ -1228,12 +1228,12 @@
         },
         "pulse_type": {
           "const": "external",
-          "default": "external",
           "title": "Pulse Type",
           "type": "string"
         }
       },
       "required": [
+        "pulse_type",
         "duration",
         "amplitude",
         "function"
@@ -2261,7 +2261,7 @@
     },
     "PulseDecl": {
       "additionalProperties": false,
-      "description": "Pulse declaration operation.\n\nPulses must be declared before they can be referred to.\nPulse declarations are scoped to the surrounding context and its children.",
+      "description": "Pulse declaration operation.\n\nPulses must be declared before they can be referred to.\nPulse declarations are scoped to the surrounding context and its children.\n\nThe declaration reads the variables in its pulse, with the values they have where it is written;\na play of the pulse uses those values, whatever was assigned since.",
       "properties": {
         "pulse_decl": {
           "additionalProperties": false,
@@ -2835,7 +2835,6 @@
         },
         "pulse_type": {
           "const": "sine",
-          "default": "sine",
           "title": "Pulse Type",
           "type": "string"
         },
@@ -2858,6 +2857,7 @@
         }
       },
       "required": [
+        "pulse_type",
         "duration",
         "amplitude",
         "frequency"
@@ -2914,7 +2914,6 @@
         },
         "pulse_type": {
           "const": "square",
-          "default": "square",
           "title": "Pulse Type",
           "type": "string"
         },
@@ -2937,6 +2936,7 @@
         }
       },
       "required": [
+        "pulse_type",
         "duration",
         "amplitude"
       ],
@@ -2975,7 +2975,6 @@
         },
         "pulse_type": {
           "const": "step",
-          "default": "step",
           "title": "Pulse Type",
           "type": "string"
         },
@@ -2998,6 +2997,7 @@
         }
       },
       "required": [
+        "pulse_type",
         "duration",
         "amplitude"
       ],

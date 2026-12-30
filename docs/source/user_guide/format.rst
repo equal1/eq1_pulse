@@ -196,6 +196,12 @@ declared is refused, and so is writing to an undeclared variable.
 ``{"ext": "q1.f01"}``, and a sweep, only as a loop's items, as ``{"sweep": "vg"}``. A field typed as
 a bare variable name, such as ``record``'s ``var``, holds the name itself.
 
+**A named pulse is a definition.** A ``pulse_decl`` reads the variables in its pulse where it is
+written, with the values they have there. A play of it uses those values, whatever was assigned
+since, so a later assignment doesn't supply a value that was missing either. A declaration in a
+loop's body reads its variables again on every pass. What should vary from play to play goes into
+the play: its ``scale_amp``, or the pulse itself in place of a name.
+
 **Sweeps are contracts.** A sweep declaration states a list-valued argument the caller supplies,
 and only a ``for`` loop consumes it; a sweep read anywhere else is refused. A declared sweep that no
 loop iterates is refused, naming it. A sweep may be iterated by several loops, each its own axis. A
@@ -260,16 +266,30 @@ Time
 
 Operations on one channel run one after another, each starting when the previous one ends;
 operations on different channels run independently until something aligns them: a ``barrier``, a
-frame operation on a shared frame, or a ``reset_phase``, ``dc_comp`` or external block over several
-channels. An acquisition's window opens a time of flight after the operation starts and stays open
+loop, a strict block, a frame operation on a shared frame, or a ``reset_phase``, ``dc_comp`` or
+external block over several channels. An acquisition's window opens a time of flight after the operation starts and stays open
 that long after the channel moves on, and whatever aligns the channel waits for it to close (see
 `Acquisition`_). A ``wait`` on several channels doesn't align them: each starts its wait when it
-can. Nothing is padded implicitly: an
+can. No path is padded to the length of another: an
 ``if`` whose branch is skipped, a ``switch`` case not taken and a loop left early take only the
 time of the path that runs. Where a target can't skip outright, a compiler may leave a residual on
 the skipped path, a few nanoseconds per skipped instruction, so a longer body leaves more (Qblox's
 conditional execution turns each skipped instruction into a wait of at least 4 ns), and reports
 it, naming the conditional.
+
+**A loop aligns its channels.** The channels of a loop (a ``repeat``, ``for``, ``while`` or
+``unrolled``) are all those an operation in its body uses, one in a nested loop or in a branch not
+taken included; for an ``unrolled``, in any of its bodies.
+
+* Every pass starts as after a barrier on the loop's channels, and the loop ends with one, even if no
+  pass ran: what follows it on any of them starts when the last of them is done.
+* A ``continue`` ends the pass where it is written, and a ``break`` the loop. The operations before it
+  run to their end, and the channels then align as after any other pass.
+* ``unroll`` changes none of this: it is how a compiler writes the loop, not what the loop means.
+* Channels the loop doesn't use aren't held up. What is written on them before or after the loop runs
+  alongside it, and so do two loops in a row that share no channel.
+
+Channels that should loop independently of each other therefore need a loop each.
 
 **A result can't be used before the target delivers it.** An operation that depends on a measured
 result -- a branch on it, a ``play`` whose ``cond`` reads it -- starts no earlier than the result
@@ -317,7 +337,8 @@ operation inside it uses, start together, as after a barrier on all of them. Eac
 operations then run back to back: a consumer inserts no time inside the block, moves nothing into
 or out of it, and refuses the program, naming the block, the channel and the operation, rather than
 add a gap. Any operation may sit inside, and strict blocks nest, an inner one adding nothing. For
-the result rules, a strict block is neither a loop nor a branch.
+the result rules, a strict block is neither a loop nor a branch. A strict block inside a loop says
+nothing about the time between passes; for passes without a gap, the loop goes inside the block.
 
 Strict is about gaps, not rounding: durations inside the block are rounded as the program's
 ``"durations"`` says. Rounding keeps every coincidence, though. Two points in time that coincide as
@@ -327,8 +348,9 @@ as kept only when both sides are the same expression. Inside a strict block, a c
 refuses:
 
 * an operation shorter than its target's minimum that it cannot merge without moving a point;
-* a ``barrier``, or a ``reset_phase`` or ``dc_comp`` over several channels, unless the channels
-  have already reached the same point;
+* a ``barrier``, a ``reset_phase`` or ``dc_comp`` over several channels, or the start of a loop's pass
+  or its end, unless the channels have already reached the same point: the channels of a loop inside
+  the block take equally long in each pass, as written;
 * an operation whose realisation needs time the program doesn't give it, such as a frame change a
   target can't apply for free; a ``duration`` covering the cost makes it legal;
 * a branch whose paths differ in length as written. With the paths made equal by explicit
@@ -396,13 +418,14 @@ pulse's shape. Every pulse is played over the channel's carrier (see `Frames`_).
 
 ``square``
     A constant ``amplitude``, with optional linear ``rise_time`` and ``fall_time`` inside the
-    duration: together they may not exceed it.
+    duration: together they may not exceed it. :ref:`Sampling <format-sampling>` says where the ramps'
+    samples lie.
 
 ``step``
     A level the channel holds afterwards: ``amplitude`` is absolute, the level after the step, and
     a channel holds 0 before its first step. With ``ramp_time`` the channel ramps linearly, inside
     the step's ``duration``, from the level it holds to ``amplitude``; a ramp to zero is a step to 0
-    with a ``ramp_time``. The level may be a run-time value.
+    with a ``ramp_time``. The level may be a run-time value. The ramp is sampled as a ``square``'s.
 
 ``sine``
     A complex envelope, also used for chirps from ``frequency`` to ``to_frequency``. With amplitude
@@ -438,14 +461,31 @@ pulse's shape. Every pulse is played over the channel's carrier (see `Frames`_).
     A digital trigger line held high for the ``duration``; it has no amplitude, and nothing persists
     past it.
 
+.. _format-sampling:
+
 **Sampling.** :func:`~eq1_pulse.pulse_functions.sample` is the reference for a pulse's samples: an
-external pulse's from its registered function, a sine pulse's from its formula, and an arbitrary
-pulse resampled by its interpolation. One rule holds for every consumer: a normalised sample whose
+external pulse's from its registered function, a sine pulse's from its formula, a square or step
+pulse's with its ramps, and an arbitrary pulse resampled by its interpolation. One rule holds for every consumer: a normalised sample whose
 magnitude rounds past 1 by at most :math:`10^{-9}` is clipped to exactly 1, keeping its sign or
 phase, and one further past 1, or one that isn't finite, is refused. A full-scale complex sinusoid
 lands a rounding step past 1 at some samples, so the clipping matters. A consumer that applies the
 amplitude itself, as a gain known only at run time or rescaled to each output's full scale,
 samples a copy of the pulse with an amplitude of 1 V: its samples are the normalised envelope.
+
+**A linear ramp is sampled in the middle of each sample's interval.** This holds for the
+``rise_time`` and ``fall_time`` of a ``square`` or a ``dc_comp`` and for a ``step``'s ``ramp_time``:
+sample :math:`k` of the pulse has the value the pulse has at :math:`t = (k + 1/2) / f_s`. A rise of :math:`n` whole samples to an amplitude
+:math:`A` is
+
+.. math::
+
+    s_i = A \, \frac{i + 1/2}{n}, \qquad i = 0 \ldots n - 1,
+
+and a fall the same samples in reverse. The area of such a ramp is exactly :math:`A T / 2` for a ramp
+time :math:`T`, so a compensation computed from the durations cancels what was played. The area of a
+ramp that isn't a whole number of samples differs slightly from that, so its compensation is computed
+from the samples. A ``step``'s ramp runs from the level :math:`L` the channel holds:
+:math:`L + (A - L)(i + 1/2) / n`.
 
 Frames
 ------
@@ -528,7 +568,7 @@ gap, while the window stays open, hidden, for up to its time of flight:
 Whatever aligns the channel waits for the window to close: a ``barrier``, a frame change on its
 frame (delaying the play the change is held to), a ``reset_phase``, ``dc_comp`` or external block
 over it, and every control-flow boundary: a loop, conditional or ``unrolled`` block is entered with
-no window open, and each of its passes, branches and bodies ends with none. A ``play`` or a
+no window open on its channels, and each of its passes, branches and bodies ends with none. A ``play`` or a
 ``wait`` on the channel doesn't wait for it; a ``wait`` with ``"duration": "stretch"`` waits
 exactly until it closes.
 
@@ -605,6 +645,8 @@ which side of the circle is true.
 
 Control Flow
 ------------
+
+Every loop aligns the channels its body uses, at the start of each pass and at its end (see `Time`_).
 
 ``repeat``
     ``{"repeat": {"count": n, "var": "shot", "body": [...]}}``. ``var`` is required: an integer
@@ -772,7 +814,8 @@ on the line:
   nothing, takes no time and aligns nothing.
 * The channels start aligned and end aligned, as between two barriers, each compensated from its
   own accumulator. ``rise_time`` and ``fall_time`` add linear ramps at the start and end of each
-  compensating pulse, counted in its area and its duration, which they may not exceed.
+  compensating pulse, counted in its area and its duration, which they may not exceed. They are
+  sampled as a ``square``'s (see :ref:`Sampling <format-sampling>`).
 
 External Blocks
 ---------------
