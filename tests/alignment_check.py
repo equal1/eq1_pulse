@@ -10,6 +10,10 @@ body uses, at the start of every pass and at its end.
 rule of the format: concurrent operations on different channels are legal. Two measurements on
 different channels are not reported (simultaneous readout is the point), and a play inside a branch
 on a run-time value is taken to wait for the result it reads, as a compiler delays it.
+
+It reads every body as written, without asking whether an operation can be reached: the body of a
+loop with no passes, and what follows a ``break`` or ``continue``, are reported like any other. That
+is on purpose: a barrier missing there is still a mistake in an example.
 """
 
 from __future__ import annotations
