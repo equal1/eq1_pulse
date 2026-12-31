@@ -58,6 +58,13 @@ def test_a_built_program_validates_against_the_exported_schema():
     jsonschema.Draft202012Validator(schema).validate(doc.model_dump(mode="json"))
 
 
+def test_the_schema_requires_a_pulse_s_type():
+    """Validation refuses a pulse without its ``pulse_type``, so the published schema does too."""
+    case = json.loads((Path(__file__).parent / "corpus" / "invalid" / "pulse_without_pulse_type.json").read_text())
+    schema = json.loads(schema_files()[JSON_SCHEMA_FILE])
+    assert not jsonschema.Draft202012Validator(schema).is_valid(case["document"])
+
+
 def test_program_arguments_are_defined_and_exported():
     from eq1_pulse.models import ProgramArguments
 

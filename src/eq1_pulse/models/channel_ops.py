@@ -46,7 +46,8 @@ time of flight:
 - Whatever aligns the channel waits for the window to close: a :class:`Barrier`, a frame change on
   its frame (delaying the play the change is held to), a :class:`ResetPhase`, :class:`CompensateDC`
   or external block over it, and every control-flow boundary -- a loop, conditional or ``unrolled``
-  block is entered with no window open, and each of its passes, branches and bodies ends with none.
+  block is entered with no window open on its channels, and each of its passes, branches and bodies
+  ends with none.
 - On the channel, the next window opens no earlier than the open one closes. Each window opens at
   its own operation's start plus that operation's time of flight, so back to back the times of
   flight set the gap exactly: with equal ones the windows meet; with a longer second one the windows

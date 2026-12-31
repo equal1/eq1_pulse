@@ -26,8 +26,10 @@ Discovery of functions from installed packages (entry points) comes with the ext
 in 1.1.
 
 :func:`sample` also samples a :class:`~eq1_pulse.models.pulse_types.SinePulse`, the reference for
-its formula, and resamples an :class:`~eq1_pulse.models.pulse_types.ArbitrarySampledPulse` onto the
-sample period: see :func:`sample` for the conventions.
+its formula, and a :class:`~eq1_pulse.models.pulse_types.SquarePulse` or
+:class:`~eq1_pulse.models.pulse_types.StepPulse`, the reference for their ramps, and resamples an
+:class:`~eq1_pulse.models.pulse_types.ArbitrarySampledPulse` onto the sample period: see
+:func:`sample` for the conventions.
 """
 
 from __future__ import annotations
@@ -41,7 +43,14 @@ from pydantic import BaseModel, RootModel
 
 from .models.arithmetic import round_half_away
 from .models.basic_types import Angle, ComplexVoltage, Frequency, Time, Voltage
-from .models.pulse_types import ArbitrarySampledPulse, ExternalPulse, SinePulse
+from .models.pulse_types import (
+    AnalogPulseBase,
+    ArbitrarySampledPulse,
+    ExternalPulse,
+    SinePulse,
+    SquarePulse,
+    StepPulse,
+)
 from .models.reference_types import PulseRef
 
 if TYPE_CHECKING:
@@ -281,6 +290,24 @@ def _sine(pulse: SinePulse, duration_s: float, sample_period_s: float) -> NDArra
     return np.asarray(np.exp(1j * phase), dtype=np.complex128)
 
 
+def _ramp(value: Any, distance_s: NDArray[np.floating[Any]], where: str) -> NDArray[np.floating[Any]]:
+    """A linear ramp from 0 to 1 over the time *value*, *distance_s* from its start; 1 without a ramp."""
+    ramp_s = 0.0 if value is None else _si(value, where)
+    if not ramp_s:
+        return np.ones_like(distance_s)
+    return np.clip(distance_s / ramp_s, 0.0, 1.0)
+
+
+def _level(pulse: SquarePulse | StepPulse, duration_s: float, sample_period_s: float) -> NDArray[np.floating[Any]]:
+    """The envelope of a square or step pulse, read in the middle of each sample's interval."""
+    middle = (np.arange(sample_count(duration_s, sample_period_s)) + 0.5) * sample_period_s
+    if isinstance(pulse, StepPulse):
+        return _ramp(pulse.ramp_time, middle, "the step pulse's ramp_time")
+    rise = _ramp(pulse.rise_time, middle, "the square pulse's rise_time")
+    fall = _ramp(pulse.fall_time, duration_s - middle, "the square pulse's fall_time")
+    return np.asarray(np.minimum(rise, fall))
+
+
 _INTERPOLATIONS = ("linear", "nearest", "previous", "cubic")
 """The ``interpolation`` values :func:`sample` knows; :obj:`None` is ``linear``."""
 
@@ -347,7 +374,10 @@ def _resample(pulse: ArbitrarySampledPulse, duration_s: float, sample_period_s: 
     return np.asarray(np.interp(at, source, values))
 
 
-def sample(pulse: ExternalPulse | SinePulse | ArbitrarySampledPulse, sample_period: Time | str | float) -> NDArray[Any]:
+def sample(
+    pulse: ExternalPulse | SinePulse | ArbitrarySampledPulse | SquarePulse | StepPulse,
+    sample_period: Time | str | float,
+) -> NDArray[Any]:
     """Sample *pulse*, scaled by its amplitude, at *sample_period*.
 
     An external pulse's envelope comes from its registered function, which must have a sampler; a
@@ -361,6 +391,13 @@ def sample(pulse: ExternalPulse | SinePulse | ArbitrarySampledPulse, sample_peri
     them its ``interpolation`` applies: ``linear`` (the default), ``nearest``, ``previous`` (each
     sample held until the next) or ``cubic`` (a natural cubic spline). Past the last sample, the
     last value is held.
+
+    A square or step pulse has as many samples as a sine, each the pulse's value in the middle of its
+    interval, ``t = (k + 1/2) * sample_period``, or just before the pulse's end where that is exactly
+    the end. A ramp of ``n`` whole samples is therefore
+    ``(i + 1/2) / n`` of the way at its sample ``i``, and its area exactly half of its time times its
+    height. A step is sampled as from a level of 0. On a channel holding ``L``, a step to ``A`` plays
+    ``L + (A - L) * s``, with ``s`` its normalised envelope.
 
     :param pulse: The pulse; its duration, amplitude and parameters must be literal values
     :param sample_period: The sample period: a :class:`~eq1_pulse.models.basic_types.Time`, a string
@@ -378,6 +415,8 @@ def sample(pulse: ExternalPulse | SinePulse | ArbitrarySampledPulse, sample_peri
     period_s = sample_period if isinstance(sample_period, float | int) else Time(sample_period).s  # type: ignore[arg-type]
     if period_s <= 0:
         raise ValueError(f"sample period {sample_period!r} is not positive")
+    if not isinstance(pulse, AnalogPulseBase):
+        raise TypeError(f"sample() takes a pulse with an amplitude, not {type(pulse).__name__}")
     duration_s = _si(pulse.duration, "the pulse's duration")
     amplitude = _si(pulse.amplitude, "the pulse's amplitude")
 
@@ -385,6 +424,8 @@ def sample(pulse: ExternalPulse | SinePulse | ArbitrarySampledPulse, sample_peri
         envelope: NDArray[Any] = _sine(pulse, duration_s, period_s)
     elif isinstance(pulse, ArbitrarySampledPulse):
         envelope = _resample(pulse, duration_s, period_s)
+    elif isinstance(pulse, SquarePulse | StepPulse):
+        envelope = _level(pulse, duration_s, period_s)
     elif isinstance(pulse, ExternalPulse):
         function = _REGISTRY.get(str(pulse.function))
         if function is None:
@@ -403,7 +444,7 @@ def sample(pulse: ExternalPulse | SinePulse | ArbitrarySampledPulse, sample_peri
         if not function.iq and np.iscomplexobj(envelope) and np.any(np.imag(envelope)):
             raise ValueError(f"pulse function {function.name!r} is registered real but returned complex samples")
     else:
-        raise TypeError(f"sample() takes an external, sine or arbitrary pulse, not {type(pulse).__name__}")
+        raise TypeError(f"sample() doesn't know how to sample {type(pulse).__name__}")
 
     if not np.all(np.isfinite(envelope)):
         raise ValueError("the envelope has a sample that is not a finite number (NaN or infinite)")
