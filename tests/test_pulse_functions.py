@@ -300,7 +300,11 @@ class TestSampleSquare:
         pulse = square_pulse(duration="5ns", amplitude="1V", rise_time="2500ps")
         assert np.allclose(sample(pulse, "1ns"), [0.2, 0.6, 1, 1, 1])
 
-    def test_a_pulse_rounded_up_to_a_whole_sample_ends_at_zero(self) -> None:
+    def test_a_pulse_rounded_up_to_a_whole_sample_plays_it_in_full(self) -> None:
+        # The last sample is read exactly at the pulse's end, and has the value just before it.
+        assert np.allclose(sample(square_pulse(duration="2500ps", amplitude="1V"), "1ns"), [1, 1, 1])
+
+    def test_a_fall_in_a_pulse_rounded_up_to_a_whole_sample_ends_at_zero(self) -> None:
         pulse = square_pulse(duration="2500ps", amplitude="1V", fall_time="2ns")
         assert np.allclose(sample(pulse, "1ns"), [1, 0.5, 0], atol=1e-12)
 

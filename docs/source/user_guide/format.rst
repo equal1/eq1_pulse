@@ -474,8 +474,10 @@ samples a copy of the pulse with an amplitude of 1 V: its samples are the normal
 
 **A linear ramp is sampled in the middle of each sample's interval.** This holds for the
 ``rise_time`` and ``fall_time`` of a ``square`` or a ``dc_comp`` and for a ``step``'s ``ramp_time``:
-sample :math:`k` of the pulse has the value the pulse has at :math:`t = (k + 1/2) / f_s`. A rise of :math:`n` whole samples to an amplitude
-:math:`A` is
+sample :math:`k` of the pulse has the value the pulse has at :math:`t = (k + 1/2) / f_s`. Where that
+is exactly the pulse's end, as for the last sample of 2.5 ns at one sample per nanosecond, it is the
+value just before the end: a pulse without a ``fall_time`` plays its full amplitude there. A rise of
+:math:`n` whole samples to an amplitude :math:`A` is
 
 .. math::
 

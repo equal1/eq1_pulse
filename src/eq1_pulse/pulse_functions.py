@@ -393,7 +393,8 @@ def sample(
     last value is held.
 
     A square or step pulse has as many samples as a sine, each the pulse's value in the middle of its
-    interval, ``t = (k + 1/2) * sample_period``. A ramp of ``n`` whole samples is therefore
+    interval, ``t = (k + 1/2) * sample_period``, or just before the pulse's end where that is exactly
+    the end. A ramp of ``n`` whole samples is therefore
     ``(i + 1/2) / n`` of the way at its sample ``i``, and its area exactly half of its time times its
     height. A step is sampled as from a level of 0. On a channel holding ``L``, a step to ``A`` plays
     ``L + (A - L) * s``, with ``s`` its normalised envelope.
